@@ -2,6 +2,7 @@
 //! La fenêtre n'existe que quand elle est ouverte : fermée, elle ne coûte plus rien.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tao::dpi::{LogicalSize, PhysicalSize};
 use tao::event::{Event, StartCause, WindowEvent};
@@ -16,6 +17,12 @@ pub enum Msg {
 }
 
 static PROXY: OnceLock<Mutex<EventLoopProxy<Msg>>> = OnceLock::new();
+static OPEN: AtomicBool = AtomicBool::new(false);
+
+/// La fenêtre est-elle ouverte en ce moment ?
+pub fn is_open() -> bool {
+    OPEN.load(Ordering::Relaxed)
+}
 
 /// Ouvre la fenêtre (ou la ramène devant si elle est déjà ouverte).
 pub fn show() {
@@ -59,6 +66,7 @@ pub fn run(open_now: bool) -> ! {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => open = None,
             _ => {}
         }
+        OPEN.store(open.is_some(), Ordering::Relaxed);
     })
 }
 

@@ -23,7 +23,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const MANIFEST_ASSET: &str = "afk-pick-manifest.json";
 /// Ce qui est signé commence par ce préfixe : une signature faite pour autre chose ne passe pas.
 const CONTEXT: &[u8] = b"afk-pick-update-v1.";
-const FIRST_CHECK: Duration = Duration::from_secs(20);
+const FIRST_CHECK: Duration = Duration::from_secs(5);
 const CHECK_EVERY: Duration = Duration::from_secs(3600);
 const MAX_EXE: usize = 50 * 1024 * 1024;
 /// Taille maximale de la fiche de version GitHub et du manifeste signé.
@@ -77,9 +77,19 @@ pub fn spawn(sh: Arc<Shared>) {
             wait = CHECK_EVERY;
             cleanup();
             sh.lock().update = "checking".into();
-            let Some((version, exe)) = check() else {
-                sh.lock().update = if manual { "uptodate".into() } else { String::new() };
-                continue;
+            let (version, exe) = match check() {
+                Ok(Some(found)) => found,
+                Ok(None) => {
+                    sh.lock().update = if manual { "uptodate".into() } else { String::new() };
+                    continue;
+                }
+                Err(why) => {
+                    // Visible dans « Ce qui s'est passé » : sinon on ne sait jamais pourquoi rien n'arrive.
+                    sh.lock().update = "error".into();
+                    sh.log(format!("Mise à jour : {why}, on réessaie plus tard"));
+                    wait = Duration::from_secs(600);
+                    continue;
+                }
             };
             // On n'interrompt jamais une file, une partie trouvée ou une sélection.
             while matches!(sh.lock().phase.as_str(), "Matchmaking" | "ReadyCheck" | "ChampSelect") {
@@ -89,7 +99,8 @@ pub fn spawn(sh: Arc<Shared>) {
             sh.log(format!("Mise à jour vers la version {version}"));
             // Laisse à la page le temps d'afficher le message avant le redémarrage.
             std::thread::sleep(Duration::from_millis(1500));
-            if let Err(e) = install(&exe, manual) {
+            // Fenêtre ouverte : la nouvelle version la rouvre (sinon elle semble se fermer toute seule).
+            if let Err(e) = install(&exe, manual || crate::app::is_open()) {
                 sh.lock().update = "error".into();
                 sh.log(format!("Mise à jour {version} impossible : {e}"));
             }
@@ -109,28 +120,29 @@ fn exe_path() -> Option<PathBuf> {
     std::env::current_exe().ok()
 }
 
-/// Cherche une version plus récente, la télécharge et la vérifie. Renvoie (version, .exe).
-fn check() -> Option<(String, Vec<u8>)> {
-    let api = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let release: Value = serde_json::from_slice(&get_url(&api, "application/vnd.github+json", SMALL)?).ok()?;
-    let tag = release["tag_name"].as_str()?.trim_start_matches('v');
-    if !newer(tag, VERSION) {
-        return None;
+/// Cherche une version plus récente, la télécharge et la vérifie.
+/// `Ok(None)` : déjà à jour. `Err` : impossible de vérifier (raison lisible).
+/// Passe par les liens de téléchargement directs de GitHub, pas par son API
+/// (limitée à 60 requêtes par heure et par connexion internet).
+fn check() -> Result<Option<(String, Vec<u8>)>, &'static str> {
+    let base = format!("https://github.com/{REPO}/releases");
+    let raw = get_url(&format!("{base}/latest/download/{MANIFEST_ASSET}"), "application/octet-stream", SMALL)
+        .ok_or("GitHub ne répond pas")?;
+    let manifest: Value = serde_json::from_slice(&raw).map_err(|_| "fiche de version illisible")?;
+    let key = modulus(UPDATE_MODULUS_HEX).ok_or("clé invalide")?;
+    let m = verify_manifest(&manifest, &key).ok_or("signature refusée")?;
+    if !newer(&m.version, VERSION) {
+        return Ok(None);
     }
-    let assets = release["assets"].as_array()?;
-    let url_of = |name: &str| {
-        assets.iter().find(|a| a["name"] == name).and_then(|a| a["browser_download_url"].as_str())
-    };
-    let manifest: Value = serde_json::from_slice(&get_url(url_of(MANIFEST_ASSET)?, "application/octet-stream", SMALL)?).ok()?;
-    let m = verify_manifest(&manifest, &modulus(UPDATE_MODULUS_HEX)?)?;
-    if m.version != tag || !newer(&m.version, VERSION) || m.size > MAX_EXE {
-        return None;
+    if m.size > MAX_EXE {
+        return Err("fichier trop gros");
     }
-    let exe = get_url(url_of(&m.asset_name)?, "application/octet-stream", m.size)?;
-    if exe.len() != m.size || hex(&sha256(&exe)?) != m.sha256 {
-        return None;
+    let url = format!("{base}/download/v{}/{}", m.version, m.asset_name);
+    let exe = get_url(&url, "application/octet-stream", m.size).ok_or("téléchargement raté")?;
+    if exe.len() != m.size || sha256(&exe).map(|h| hex(&h)) != Some(m.sha256.clone()) {
+        return Err("fichier téléchargé abîmé");
     }
-    Some((m.version, exe))
+    Ok(Some((m.version, exe)))
 }
 
 /// Remplace le .exe en cours puis relance la nouvelle version.
