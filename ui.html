@@ -122,27 +122,45 @@
   .hint { margin: -8px 0 0; color: var(--muted); font-size: 16px; min-height: 22px; }
 
   .slots { display: flex; gap: 22px; margin-top: 4px; position: relative; }
-  .slot { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 120px; }
-  .hex { width: 86px; height: 96px; display: grid; place-items: center; transition: transform .12s;
+  .slot { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 120px; position: relative;
+          transition: opacity .15s; }
+  .slots.picking .slot:not(.open) { opacity: .25; }
+  .slot.open { z-index: 20; }
+  /* Voile invisible : un clic à côté du cercle ferme le menu sans toucher ce qu'il y a dessous */
+  .veil { position: fixed; inset: 0; z-index: 11; background: rgb(1 10 19 / .6); animation: fade .15s both; }
+  @keyframes fade { from { opacity: 0; } }
+  /* L'hexagone est le bouton : on clique sur le rôle, les autres sortent autour */
+  .hex { position: relative; z-index: 12; width: 86px; height: 96px; display: grid; place-items: center; transition: transform .14s, filter .14s;
          background: linear-gradient(180deg, #f0e6d2, #c8aa6e 45%, #785a28);
          clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
   .hex > span { width: 80px; height: 89px; display: grid; place-items: center; color: var(--gold);
               background: radial-gradient(circle at 50% 35%, #12304a, #010a13 75%);
-              clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+              clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); transition: color .14s; }
   .hex .ri { width: 42px; height: 42px; }
-  .slot:hover .hex { transform: translateY(-2px); }
-  .slot:hover .hex > span { color: var(--cream); }
-  .slot small { color: var(--muted); font-size: 15px; }
-  .slot b { font: 700 17px var(--title); color: var(--cream); margin-top: -6px; display: flex; align-items: center; gap: 6px; }
-  .chev { width: 12px; height: 12px; color: var(--gold); }
+  .hex:hover { transform: scale(1.06); filter: drop-shadow(0 0 10px rgb(10 200 185 / .45)); }
+  .hex:hover > span, .slot.open .hex > span { color: var(--cream); }
+  .slot.open .hex { transform: scale(1.06); filter: drop-shadow(0 0 12px rgb(10 200 185 / .6)); }
+  .slot small { color: var(--muted); font-size: 15px; transition: opacity .12s; }
+  .slot b { font: 700 17px var(--title); color: var(--cream); margin-top: -6px; transition: opacity .12s; }
+  .slot.open small, .slot.open b { opacity: 0; }
 
-  .picker { position: absolute; top: 106px; z-index: 12; display: flex; gap: 4px; padding: 6px;
-            background: var(--bg); border: 1px solid var(--gold-dark); border-radius: 6px;
-            box-shadow: 0 14px 34px rgb(0 0 0 / .5); }
-  .picker button { width: 54px; height: 54px; border-radius: 4px; display: grid; place-items: center; color: var(--muted); }
-  .picker button:hover { background: var(--field-hi); color: var(--cream); }
-  .picker button.on { color: var(--gold); background: var(--field); }
-  .picker .ri { width: 32px; height: 32px; }
+  .ring { position: absolute; left: 60px; top: 48px; width: 0; height: 0; z-index: 12; }
+  .ring button { position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border-radius: 50%;
+                 display: grid; place-items: center; color: var(--muted);
+                 background: radial-gradient(circle at 50% 35%, #12304a, #010a13 80%);
+                 border: 2px solid var(--gold-dark); box-shadow: 0 8px 20px rgb(0 0 0 / .55);
+                 transform: translate(var(--x), var(--y));
+                 animation: pop .26s cubic-bezier(.3, 1.5, .5, 1) both; animation-delay: var(--d);
+                 transition: color .12s, border-color .12s, transform .12s; }
+  .ring button:hover { color: var(--cream); border-color: var(--gold); transform: translate(var(--x), var(--y)) scale(1.12); }
+  .ring button.on { color: var(--gold); border-color: var(--gold); }
+  .ring .ri { width: 26px; height: 26px; }
+  .ring button::after { content: attr(data-name); position: absolute; top: 100%; left: 50%; margin-top: 6px;
+                        transform: translateX(-50%); padding: 3px 8px; border-radius: 3px; white-space: nowrap;
+                        background: var(--bg); border: 1px solid var(--gold-dark); color: var(--cream);
+                        font: 600 14px var(--body, inherit); opacity: 0; pointer-events: none; transition: opacity .1s; }
+  .ring button:hover::after { opacity: 1; }
+  @keyframes pop { from { transform: translate(0, 0) scale(.3); opacity: 0; } }
 
   /* Pilote automatique : un interrupteur qui dit ce qu'il fait */
   .auto { width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin-top: 6px;
@@ -312,13 +330,22 @@ function render() {
       ${listHTML(k, "Ajoute tes champions, du préféré au moins préféré.")}`;
   });
   document.querySelectorAll(".side-head .ri").forEach(i => { i.style.width = i.style.height = "34px"; i.style.color = "var(--gold)"; });
-  document.getElementById("slots").innerHTML = [0, 1].map(slot => `
-    <button class="slot" data-slot="${slot}" title="Changer le rôle ${slot + 1}">
-      <span class="hex"><span>${roleIcon(cfg.roles[slot])}</span></span>
-      <small>Rôle ${slot + 1}</small><b>${ROLE_NAME[cfg.roles[slot]]} <svg class="chev" viewBox="0 0 12 12"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></b>
-    </button>`).join("") + (pickerSlot === null ? "" : `
-    <div class="picker" style="${pickerSlot === 0 ? "left:-30px" : "right:-30px"}">${ROLES.map(([k, n]) =>
-      `<button data-role="${k}" title="${n}" class="${cfg.roles[pickerSlot] === k ? "on" : ""}">${roleIcon(k)}</button>`).join("")}</div>`);
+  // Les 5 rôles en cercle autour de l'hexagone, Haut en haut puis dans le sens des aiguilles.
+  function ringHTML(slot) {
+    return `<div class="ring">${ROLES.map(([k, n], i) => {
+      const a = (-90 + i * 72) * Math.PI / 180, r = 94;
+      return `<button data-role="${k}" data-name="${n}" class="${cfg.roles[slot] === k ? "on" : ""}"
+        style="--x:${(Math.cos(a) * r).toFixed(1)}px;--y:${(Math.sin(a) * r).toFixed(1)}px;--d:${i * 25}ms">${roleIcon(k)}</button>`;
+    }).join("")}</div>`;
+  }
+  const slots = document.getElementById("slots");
+  slots.classList.toggle("picking", pickerSlot !== null);
+  slots.innerHTML = [0, 1].map(slot => `
+    <div class="slot${pickerSlot === slot ? " open" : ""}">
+      <button class="hex" data-slot="${slot}" title="Changer le rôle ${slot + 1}"><span>${roleIcon(cfg.roles[slot])}</span></button>
+      <small>Rôle ${slot + 1}</small><b>${ROLE_NAME[cfg.roles[slot]]}</b>
+      ${pickerSlot === slot ? `<div class="veil"></div>` + ringHTML(slot) : ""}
+    </div>`).join("");
   document.getElementById("fill").innerHTML = `<h3>Si tu es autofill</h3>${listHTML("FILL", "Vide : il prendra un champion de tes rôles 1 et 2 plutôt que de te faire esquiver.")}`;
   document.getElementById("bans").innerHTML = `<h2>Bans</h2>${listHTML("BAN", "Ajoute les champions à bannir, dans l'ordre. Vide : pas de ban.")}`;
   renderAuto();
@@ -413,15 +440,28 @@ stage.addEventListener("keydown", e => {
 // clic sur une suggestion : mousedown pour passer avant la perte du focus
 stage.addEventListener("mousedown", e => { if (e.target.closest(".sugg")) e.preventDefault(); });
 
-// Glisser un champion pour changer l'ordre : les autres se poussent en direct.
+// Glisser un champion pour changer l'ordre : on attrape la ligne n'importe où
+// (sauf la croix), elle se soulève, et les autres se poussent en direct.
 let drag = null;
+function lift(d) {
+  if (d.started) return;
+  clearTimeout(d.timer);
+  d.started = true; d.li.classList.add("lifted");
+  d.li.style.transition = "transform .12s ease";
+  d.li.style.transform = d.x ? "scale(1.04)" : "scale(1.02)";
+}
 stage.addEventListener("pointerdown", e => {
   const li = e.target.closest("li[data-k]");
   if (!li || e.button !== 0 || e.target.closest("button")) return;
+  e.preventDefault();
   const ol = li.parentElement, items = [...ol.children], x = ol.dataset.axis === "x";
   const gap = parseFloat(getComputedStyle(ol).gap) || 6;
+  // editing tout de suite : sinon le rafraîchissement de chaque seconde
+  // remplace la ligne pendant qu'on la tient et le glisser se perd.
+  editing = true;
   drag = { li, items, x, from: items.indexOf(li), to: items.indexOf(li), p0: x ? e.clientX : e.clientY,
            step: (x ? li.offsetWidth : li.offsetHeight) + gap, started: false };
+  drag.timer = setTimeout(() => drag && lift(drag), 160);
   li.setPointerCapture(e.pointerId);
 });
 stage.addEventListener("pointermove", e => {
@@ -429,11 +469,12 @@ stage.addEventListener("pointermove", e => {
   const d = drag, n = d.items.length, T = v => d.x ? `translateX(${v}px)` : `translateY(${v}px)`;
   let dv = (d.x ? e.clientX : e.clientY) - d.p0;
   if (!d.started) {
-    if (Math.abs(dv) < 4) return;
-    d.started = true; editing = true; d.li.classList.add("lifted");
+    if (Math.abs(dv) < 3) return;
+    lift(d);
   }
   dv = Math.max(-d.from * d.step, Math.min((n - 1 - d.from) * d.step, dv));
-  d.li.style.transform = T(dv);
+  d.li.style.transition = "none";
+  d.li.style.transform = T(dv) + (d.x ? " scale(1.04)" : " scale(1.02)");
   d.to = Math.max(0, Math.min(n - 1, Math.round(d.from + dv / d.step)));
   d.items.forEach((it, i) => {
     if (it === d.li) return;
@@ -448,7 +489,14 @@ stage.addEventListener("pointermove", e => {
 function endDrag() {
   if (!drag) return;
   const d = drag; drag = null;
-  if (!d.started) return;
+  clearTimeout(d.timer);
+  if (!d.started) { editing = false; return; }
+  if (d.to === d.from) {
+    d.li.style.transition = "transform .15s ease";
+    d.li.style.transform = "";
+    setTimeout(() => { editing = false; render(); }, 150);
+    return;
+  }
   d.li.style.transition = "transform .15s ease";
   d.li.style.transform = d.x ? `translateX(${(d.to - d.from) * d.step}px)` : `translateY(${(d.to - d.from) * d.step}px)`;
   setTimeout(() => {
