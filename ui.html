@@ -155,6 +155,8 @@
   .sgrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 0 4px 2px; }
   .sgrid button { height: 40px; padding: 0; justify-content: center; border: 1px solid transparent; }
   .sgrid button.on { border-color: var(--gold); }
+  .rmenu .locked, .rmenu .locked:hover { cursor: default; background: none; }
+  .slots2 .sk.locked { opacity: .75; }
   .sgrid img { width: 34px; height: 34px; }
   .fkey { display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 8px; font-size: 14px; color: var(--muted); }
   .fkey span { flex: 1; }
@@ -431,16 +433,18 @@ function listHTML(key, emptyText) {
 // Icône de runes d'un champion, et son menu quand il est ouvert.
 // Sorts d'un champion : deux petites icônes (vides = ceux du client), menu D / F au clic.
 function spellHTML(key, id) {
-  const pair = (cfg.spells || {})[id], open = spellMenu === key + ":" + id;
+  const sk = key + ":" + id, pair = (cfg.spells || {})[sk], open = spellMenu === sk, jg = key === "JUNGLE";
   const mini = pair ? pair.map(s => `<img src="${esc(spellIcon(s) || "")}" alt="">`).join("") : `<i></i><i></i>`;
   let menu = "";
   if (open) {
-    const slot = (n, label) => `<button data-spellslot="${n}" class="sk${spellSlot === n ? " on" : ""}"><span>${label}</span>${spellDraft[n] ? `<img src="${esc(spellIcon(spellDraft[n]) || "")}" alt="">` : "<i></i>"}</button>`;
+    // Jungle : Châtiment est verrouillé dans sa case. Ailleurs : pas de Châtiment.
+    const slot = (n, label) => `<button data-spellslot="${n}" class="sk${spellSlot === n ? " on" : ""}${jg && spellDraft[n] === 11 ? " locked" : ""}"><span>${label}</span>${spellDraft[n] ? `<img src="${esc(spellIcon(spellDraft[n]) || "")}" alt="">` : "<i></i>"}</button>`;
     const grid = spellList.length
-      ? spellList.map(s => `<button data-spellpick="${s.id}" title="${esc(s.name)}" class="${spellDraft.includes(s.id) ? "on" : ""}"><img src="${esc(s.icon)}" alt=""></button>`).join("")
+      ? spellList.filter(s => jg || s.id !== 11)
+          .map(s => `<button data-spellpick="${s.id}" title="${esc(s.name)}" class="${spellDraft.includes(s.id) ? "on" : ""}${jg && s.id === 11 ? " locked" : ""}"><img src="${esc(s.icon)}" alt=""></button>`).join("")
       : `<div class="none">Chargement…</div>`;
     menu = `<div class="rveil" data-runeclose></div><div class="rmenu smenu">
-      <button data-spellreset="${id}" class="game ${pair ? "" : "on"}">Comme dans le client</button><hr>
+      <button data-spellreset="${sk}" class="game ${pair ? "" : "on"}">Comme dans le client</button><hr>
       <div class="slots2">${slot(0, "D")}${slot(1, "F")}</div><div class="sgrid">${grid}</div><hr>
       <div class="fkey"><span>Saut éclair sur</span>${["D", "F"].map(k => `<button data-flashkey="${k}" class="${cfg.flash === k ? "on" : ""}">${k}</button>`).join("")}</div></div>`;
   }
@@ -568,17 +572,22 @@ stage.addEventListener("click", e => {
   if (b.dataset.spell) {
     const open = spellMenu !== b.dataset.spell;
     spellMenu = open ? b.dataset.spell : null; runeMenu = null; editing = open;
-    const [list, champ] = b.dataset.spell.split(":");
-    spellDraft = open ? [...((cfg.spells || {})[+champ] || [0, 0])] : [0, 0];
-    // Jungle sans sorts choisis : on part de Châtiment (+ Saut éclair sur sa touche si elle est réglée).
-    if (open && list === "JUNGLE" && !spellDraft[0] && !spellDraft[1]) {
-      const fk = cfg.flash === "F" ? 1 : cfg.flash === "D" ? 0 : -1;
-      if (fk >= 0) { spellDraft[fk] = 4; spellDraft[1 - fk] = 11; } else spellDraft = [11, 0];
+    const jg = b.dataset.spell.startsWith("JUNGLE:");
+    spellDraft = open ? [...((cfg.spells || {})[b.dataset.spell] || [0, 0])] : [0, 0];
+    const fk = cfg.flash === "F" ? 1 : cfg.flash === "D" ? 0 : -1;
+    if (jg && !spellDraft.includes(11)) {
+      // Jungle : Châtiment d'office, à côté de Saut éclair (sur sa touche si elle est réglée).
+      if (!spellDraft[0] && !spellDraft[1] && fk >= 0) { spellDraft[fk] = 4; spellDraft[1 - fk] = 11; }
+      else spellDraft[spellDraft[1] === 4 ? 0 : 1] = 11;
     }
-    spellSlot = spellDraft[0] ? 1 : 0;
+    if (!jg) spellDraft = spellDraft.map(s => s === 11 ? 0 : s);
+    spellSlot = jg ? 1 - spellDraft.indexOf(11) : spellDraft[0] ? 1 : 0;
     render(); return;
   }
-  if (b.dataset.spellslot) { spellSlot = +b.dataset.spellslot; render(); return; }
+  if (b.dataset.spellslot) {
+    if (b.classList.contains("locked")) return;
+    spellSlot = +b.dataset.spellslot; render(); return;
+  }
   if (b.dataset.spellreset) {
     cfg.spells = cfg.spells || {}; delete cfg.spells[b.dataset.spellreset];
     spellMenu = null; editing = false; render(); save(); return;
@@ -594,6 +603,15 @@ stage.addEventListener("click", e => {
     render(); save(); return;
   }
   if (b.dataset.spellpick) {
+    if (b.classList.contains("locked")) return;
+    if (spellMenu.startsWith("JUNGLE:")) {
+      // Jungle : le sort va à côté de Châtiment ; Saut éclair passe sur sa touche (Châtiment suit).
+      const s = +b.dataset.spellpick, free = 1 - spellDraft.indexOf(11), fk = cfg.flash === "D" ? 0 : cfg.flash === "F" ? 1 : -1;
+      spellDraft[free] = s;
+      if (s === 4 && fk >= 0 && fk !== free) spellDraft.reverse();
+      cfg.spells = cfg.spells || {}; cfg.spells[spellMenu] = [...spellDraft];
+      spellMenu = null; editing = false; render(); save(); return;
+    }
     // Saut éclair va toujours sur sa touche quand elle est réglée.
     if (+b.dataset.spellpick === 4 && cfg.flash) spellSlot = cfg.flash === "D" ? 0 : 1;
     const s = +b.dataset.spellpick, other = 1 - spellSlot;
@@ -601,8 +619,7 @@ stage.addEventListener("click", e => {
     if (spellDraft[other] === s) spellDraft[other] = spellDraft[spellSlot];
     spellDraft[spellSlot] = s;
     if (spellDraft[0] && spellDraft[1]) {
-      const champ = +spellMenu.split(":")[1];
-      cfg.spells = cfg.spells || {}; cfg.spells[champ] = [...spellDraft];
+      cfg.spells = cfg.spells || {}; cfg.spells[spellMenu] = [...spellDraft];
       save();
       if (spellSlot === 1 || other === 0) { spellMenu = null; editing = false; render(); return; }
     }

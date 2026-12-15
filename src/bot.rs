@@ -581,7 +581,12 @@ impl Bot {
         }
         let current = [me["spell1Id"].as_i64().unwrap_or(0), me["spell2Id"].as_i64().unwrap_or(0)];
         if self.spells_want.is_none() {
-            let chosen = cfg.spells.get(&champ).copied();
+            // Les sorts de ce champion dans la liste de ton poste, sinon dans une autre de tes listes.
+            let chosen = cfg
+                .spells
+                .get(&format!("{}:{champ}", pos.to_uppercase()))
+                .or_else(|| cfg.spells.iter().find(|(k, _)| k.ends_with(&format!(":{champ}"))).map(|(_, v)| v))
+                .copied();
             let mut want = chosen.unwrap_or(current);
             if want.contains(&0) {
                 self.spells_done = true;
@@ -1309,7 +1314,7 @@ mod tests {
     #[test]
     fn sorts_choisis_pour_le_champion() {
         let mut cfg = config(&[]);
-        cfg.spells.insert(64, [11, 4]);
+        cfg.spells.insert("JUNGLE:64".into(), [11, 4]);
         let sh = shared(cfg.clone());
         let f = fake(session("jungle", true, false, &[], 0));
         let mut bot = Bot::default();
@@ -1342,7 +1347,7 @@ mod tests {
     #[test]
     fn chatiment_obligatoire_en_jungle_et_flash_sur_sa_touche() {
         let mut cfg = config(&[]);
-        cfg.spells.insert(64, [4, 14]); // Saut éclair + Embrasement choisis pour Lee Sin
+        cfg.spells.insert("JUNGLE:64".into(), [4, 14]); // Saut éclair + Embrasement choisis pour Lee Sin
         cfg.flash = Some(1); // Saut éclair sur F
         let (_, spells) = spells_after(&cfg, with_spells("jungle", 4, 14));
         assert_eq!(spells, json!([11, 4]));

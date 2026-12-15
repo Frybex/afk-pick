@@ -37,8 +37,9 @@ pub struct Config {
     pub runes: BTreeMap<i64, i64>,
     /// AFK Pick s'occupe des runes (éteint si une autre appli le fait).
     pub runes_on: bool,
-    /// Sorts d'invocateur choisis pour un champion ([D, F]). Absent : on n'y touche pas.
-    pub spells: BTreeMap<i64, [i64; 2]>,
+    /// Sorts d'invocateur choisis pour un champion dans une liste (« JUNGLE:254 » → [D, F]).
+    /// Absent : ceux du client.
+    pub spells: BTreeMap<String, [i64; 2]>,
     /// Touche de Saut éclair pour tous les champions : 0 = D, 1 = F. Absent : on n'y touche pas.
     pub flash: Option<usize>,
 }
@@ -136,16 +137,19 @@ impl Config {
             Some(_) if strict => return None,
             Some(_) => true,
         };
-        // Sorts : { "254": [11, 4] }. Absent = ceux du client.
+        // Sorts : { "JUNGLE:254": [11, 4] }. Absent = ceux du client.
         let mut spells = BTreeMap::new();
         match v.get("spells") {
             None | Some(Value::Null) => {}
             Some(Value::Object(map)) => {
                 for (champ, pair) in map {
                     let ids = pair.as_array().filter(|a| a.len() == 2).and_then(|a| Some([a[0].as_i64()?, a[1].as_i64()?]));
-                    match (champ.parse::<i64>(), ids) {
-                        (Ok(c), Some([d, f])) if d != f => {
-                            spells.insert(c, [d, f]);
+                    let valid_key = champ
+                        .split_once(':')
+                        .is_some_and(|(list, id)| is_list_key(list) && list != "BAN" && id.parse::<i64>().is_ok());
+                    match ids {
+                        Some([d, f]) if d != f && valid_key => {
+                            spells.insert(champ.clone(), [d, f]);
                         }
                         _ if strict => return None,
                         _ => {}
@@ -370,11 +374,14 @@ mod tests {
 
     #[test]
     fn config_sorts_par_champion() {
-        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "spells": {"254": [11, 4]}});
+        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "spells": {"JUNGLE:254": [11, 4]}, "flash": "F"});
         let c = Config::parse(&v, true).unwrap();
-        assert_eq!(c.spells.get(&254), Some(&[11, 4]));
+        assert_eq!(c.spells.get("JUNGLE:254"), Some(&[11, 4]));
+        assert_eq!(c.flash, Some(1));
         assert_eq!(Config::parse(&c.to_json(), true).unwrap(), c);
-        assert!(Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "spells": {"254": [4, 4]}}), true).is_none());
+        let bad = |s: Value| Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "spells": s}), true);
+        assert!(bad(json!({"JUNGLE:254": [4, 4]})).is_none());
+        assert!(bad(json!({"254": [11, 4]})).is_none());
     }
 
     #[test]
