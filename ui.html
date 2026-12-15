@@ -96,9 +96,9 @@
   ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   li { display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 8px 0 12px; position: relative;
        background: var(--field); border: 1px solid transparent; border-radius: 4px;
-       cursor: grab; user-select: none; touch-action: none; transition: transform .18s ease, border-color .12s; }
+       user-select: none; touch-action: none; transition: transform .18s ease, border-color .12s; }
   li:hover { border-color: var(--line); }
-  li.lifted { transition: none; z-index: 3; cursor: grabbing; border-color: var(--blue);
+  li.lifted { transition: none; z-index: 3; border-color: var(--blue);
               background: var(--field-hi); box-shadow: 0 10px 28px rgb(0 0 0 / .45); }
   li .n { width: 18px; text-align: center; font: 700 18px var(--title); color: var(--gold); flex: none; }
   li img { width: 44px; height: 44px; border: 1px solid var(--gold-dark); flex: none; pointer-events: none; background: var(--panel); }
