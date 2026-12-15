@@ -166,41 +166,37 @@
   .ring button:hover::after { opacity: 1; }
   @keyframes pop { from { transform: translate(0, 0) scale(.3); opacity: 0; } }
 
-  /* Pilote automatique : un interrupteur qui dit ce qu'il fait */
-  .auto { width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin-top: 6px;
-          text-align: left; border-radius: 6px; background: var(--field); border: 1px solid var(--blue);
-          transition: border-color .15s, background .15s; }
-  .auto:hover { background: var(--field-hi); }
-  .auto .txt { flex: 1; min-width: 0; }
-  .auto b { display: block; font-size: 17px; }
-  .auto span { display: block; font-size: 15px; color: var(--muted); }
-  .switch { width: 52px; height: 30px; border-radius: 15px; background: var(--blue); position: relative; flex: none;
+  /* Pilote automatique : une petite pastille avec interrupteur, l'explication est au survol */
+  .auto { display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 16px 0 8px; margin-top: 2px;
+          border-radius: 20px; background: var(--field); border: 1px solid var(--line);
+          font-size: 16px; font-weight: 600; transition: border-color .15s, background .15s; }
+  .auto:hover { background: var(--field-hi); border-color: var(--gold-dark); }
+  .auto em { font-style: normal; color: var(--muted); font-weight: 500; }
+  .switch { width: 40px; height: 24px; border-radius: 12px; background: var(--blue); position: relative; flex: none;
             transition: background .15s; }
-  .switch::after { content: ""; position: absolute; top: 3px; left: 25px; width: 24px; height: 24px; border-radius: 50%;
+  .switch::after { content: ""; position: absolute; top: 3px; left: 19px; width: 18px; height: 18px; border-radius: 50%;
                    background: var(--bg); transition: left .15s; }
-  .auto.off { border-color: var(--line); }
   .auto.off .switch { background: #5b5a56; }
   .auto.off .switch::after { left: 3px; }
-
   .fill { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
   .fill h3 { margin: 0; font: 700 17px var(--title); color: var(--gold); }
   .fill li { height: 52px; }
   .fill li img { width: 38px; height: 38px; }
 
-  /* Bans : une rangée de portraits barrés, comme dans la sélection */
-  .bans { grid-area: b; padding: 16px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  /* Bans : même taille que les lignes de champions, portrait grisé, de gauche à droite */
+  .bans { grid-area: b; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .bans-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
   .bans h2 { margin: 0; font: 700 22px var(--title); color: var(--gold); flex: none; }
+  .bans-head p { margin: 0; color: var(--muted); font-size: 15px; }
+  .bans-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .bans ol { flex-direction: row; flex-wrap: wrap; gap: 8px; }
-  /* Bans : petites pastilles, portrait grisé */
-  .bans li { width: 168px; height: 44px; gap: 8px; padding: 0 10px; }
-  .bans li .n { width: auto; font-size: 15px; }
-  .bans li img { width: 32px; height: 32px; filter: grayscale(1) brightness(.75); border-color: var(--line); }
-  .bans li .name { font-size: 15px; color: var(--muted); }
-  .bans li .del { position: absolute; right: 6px; width: 26px; height: 26px; opacity: 0; background: var(--field-hi); transition: opacity .12s, background .12s, color .12s; }
+  .bans li { width: 200px; padding: 0 12px; }
+  .bans li img { filter: grayscale(1) brightness(.75); border-color: var(--line); }
+  .bans li .name { color: var(--muted); }
+  .bans li .del { position: absolute; right: 8px; opacity: 0; background: var(--field-hi); transition: opacity .12s, background .12s, color .12s; }
   .bans li:hover .del { opacity: 1; }
-  .bans li .del svg { width: 12px; height: 12px; }
   .bans .add { width: 240px; }
-  .bans .empty { padding: 0; }
+  .bans .empty { display: none; }
 
   .history { grid-area: h; padding: 14px 20px; }
   .history h2 { margin: 0 0 6px; font: 700 17px var(--title); color: var(--gold); }
@@ -251,8 +247,7 @@
     <p class="hint" id="hint"></p>
     <div class="slots" id="slots"></div>
     <button class="auto" id="auto">
-      <span class="txt"><b id="autoTitle">Pilote automatique</b><span id="autoText"></span></span>
-      <span class="switch"></span>
+      <span class="switch"></span><span>Pilote auto <em id="autoText"></em></span>
     </button>
     <div class="fill" id="fill"></div>
   </section>
@@ -346,18 +341,19 @@ function render() {
       ${pickerSlot === slot ? `<div class="veil"></div>` + ringHTML(slot) : ""}
     </div>`).join("");
   document.getElementById("fill").innerHTML = `<h3>Si tu es autofill</h3>${listHTML("FILL", "Vide : il prendra un champion de tes rôles 1 et 2 plutôt que de te faire esquiver.")}`;
-  document.getElementById("bans").innerHTML = `<h2>Bans</h2>${listHTML("BAN", "Ajoute les champions à bannir, dans l'ordre. Vide : pas de ban.")}`;
+  document.getElementById("bans").innerHTML = `<div class="bans-head"><h2>Bans</h2><p>${(cfg.champs.BAN || []).length
+    ? "Dans l'ordre : si le 1er est déjà banni ou qu'un allié veut le jouer, il passe au suivant. Mets-en 2 ou 3."
+    : "Vide : pas de ban automatique, tu bannis toi-même."}</p></div><div class="bans-row">${listHTML("BAN", "")}</div>`;
   renderAuto();
 }
 
 function renderAuto() {
-  const on = cfg.enabled;
-  document.getElementById("auto").classList.toggle("off", !on);
-  document.getElementById("autoTitle").textContent = "Pilote automatique";
-  document.getElementById("autoText").textContent = on
-    ? ((cfg.champs.BAN || []).length ? "Activé : accepte la partie, bannit et choisit ton champion pour toi"
-                                      : "Activé : accepte la partie et choisit ton champion pour toi")
-    : "En pause : ne touche à rien, tu fais tout toi-même";
+  const on = cfg.enabled, b = document.getElementById("auto");
+  b.classList.toggle("off", !on);
+  document.getElementById("autoText").textContent = on ? "activé" : "en pause";
+  b.title = on ? ((cfg.champs.BAN || []).length ? "Accepte la partie, bannit et choisit ton champion pour toi. Clique pour mettre en pause."
+                                                 : "Accepte la partie et choisit ton champion pour toi. Clique pour mettre en pause.")
+               : "Ne touche à rien : tu fais tout toi-même. Clique pour réactiver.";
 }
 
 // ---------- Actions ----------

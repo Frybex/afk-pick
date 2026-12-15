@@ -36,10 +36,12 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        let champs = ["JUNGLE", "MIDDLE", "FILL", "BAN"]
+        let mut champs: BTreeMap<String, Vec<i64>> = ["JUNGLE", "MIDDLE", "FILL"]
             .iter()
             .map(|k| (k.to_string(), Vec::new()))
             .collect();
+        // Ban par défaut tant que la personne n'a rien mis : Maître Yi (11).
+        champs.insert("BAN".into(), vec![11]);
         Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs }
     }
 }
