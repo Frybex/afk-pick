@@ -157,6 +157,7 @@
   .sgrid button.on { border-color: var(--gold); }
   .rmenu .locked, .rmenu .locked:hover { cursor: default; background: none; }
   .slots2 .sk.locked { opacity: .75; }
+  .sgrid .dim img { filter: grayscale(1); opacity: .35; }
   .sgrid img { width: 34px; height: 34px; }
   .fkey { display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 8px; font-size: 14px; color: var(--muted); }
   .fkey span { flex: 1; }
@@ -440,8 +441,7 @@ function spellHTML(key, id) {
     // Jungle : Châtiment est verrouillé dans sa case. Ailleurs : pas de Châtiment.
     const slot = (n, label) => `<button data-spellslot="${n}" class="sk${spellSlot === n ? " on" : ""}${jg && spellDraft[n] === 11 ? " locked" : ""}"><span>${label}</span>${spellDraft[n] ? `<img src="${esc(spellIcon(spellDraft[n]) || "")}" alt="">` : "<i></i>"}</button>`;
     const grid = spellList.length
-      ? spellList.filter(s => jg || s.id !== 11)
-          .map(s => `<button data-spellpick="${s.id}" title="${esc(s.name)}" class="${spellDraft.includes(s.id) ? "on" : ""}${jg && s.id === 11 ? " locked" : ""}"><img src="${esc(s.icon)}" alt=""></button>`).join("")
+      ? spellList.map(s => `<button data-spellpick="${s.id}" title="${esc(s.id === 11 && !jg ? "Châtiment : seulement en jungle" : s.name)}" class="${spellDraft.includes(s.id) ? "on" : ""}${s.id === 11 ? (jg ? " locked" : " locked dim") : ""}"><img src="${esc(s.icon)}" alt=""></button>`).join("")
       : `<div class="none">Chargement…</div>`;
     menu = `<div class="rveil" data-runeclose></div><div class="rmenu smenu">
       <button data-spellreset="${sk}" class="game ${pair ? "" : "on"}">Comme dans le client</button><hr>
