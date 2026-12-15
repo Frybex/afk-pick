@@ -91,8 +91,11 @@ pub fn spawn(sh: Arc<Shared>) {
                     continue;
                 }
             };
-            // On n'interrompt jamais une file, une partie trouvée ou une sélection.
-            while matches!(sh.lock().phase.as_str(), "Matchmaking" | "ReadyCheck" | "ChampSelect") {
+            // On n'interrompt jamais une file, une partie trouvée, une sélection ni une partie en cours.
+            while matches!(
+                sh.lock().phase.as_str(),
+                "Matchmaking" | "ReadyCheck" | "ChampSelect" | "GameStart" | "InProgress" | "Reconnect"
+            ) {
                 std::thread::sleep(Duration::from_secs(5));
             }
             sh.lock().update = "installing".into();
