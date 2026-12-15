@@ -50,18 +50,14 @@ fn banned(s: &Value) -> HashSet<i64> {
     out
 }
 
-/// Liste de champions à utiliser pour le rôle reçu.
+/// Liste de champions à utiliser pour le rôle reçu. Rôle 1 ou 2 : sa liste.
+/// Partie sans rôle, ou autofill sur un autre rôle : les listes des rôles 1 puis 2.
 fn pref_list(cfg: &Config, role: &str) -> Vec<i64> {
     let [r1, r2] = &cfg.roles;
-    let both = || [cfg.list(r1), cfg.list(r2)].concat();
     if role == r1 || role == r2 {
         cfg.list(role).to_vec()
-    } else if role.is_empty() || role == "NONE" {
-        both() // partie sans rôle (normale à l'aveugle…)
-    } else if !cfg.list("FILL").is_empty() {
-        cfg.list("FILL").to_vec()
     } else {
-        both()
+        [cfg.list(r1), cfg.list(r2)].concat()
     }
 }
 
@@ -593,7 +589,6 @@ mod tests {
         let mut c = Config::default();
         c.champs.insert("JUNGLE".into(), vec![64, 234, 121]);
         c.champs.insert("MIDDLE".into(), vec![103, 134, 61]);
-        c.champs.insert("FILL".into(), vec![1]);
         c.champs.insert("BAN".into(), ban.to_vec());
         c
     }
@@ -658,12 +653,12 @@ mod tests {
     }
 
     #[test]
-    fn cas3_autofill_support_on_prend_annie() {
+    fn cas3_autofill_support_on_prend_le_premier_du_role_1() {
         let cfg = config(&[]);
         let sh = shared(cfg.clone());
         let f = fake(session("utility", true, false, &[], 0));
         Bot::default().champ_select(&f, &sh, &cfg).unwrap();
-        assert_eq!(calls(&f), vec![c("PATCH", "7", Some(1)), c("POST", "complete", None)]);
+        assert_eq!(calls(&f), vec![c("PATCH", "7", Some(64)), c("POST", "complete", None)]);
     }
 
     #[test]

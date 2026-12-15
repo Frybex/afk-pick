@@ -10,16 +10,17 @@ bannit et choisit ton champion à ta place, selon le rôle que tu reçois.
 3. Double-clique dessus. Si Windows affiche « Windows a protégé votre ordinateur », clique sur
    **Informations complémentaires**, puis **Exécuter quand même** (le programme n'est pas signé par un éditeur payant).
 
-La page de réglages s'ouvre dans ton navigateur. Ensuite, AFK Pick vit dans l'icône turquoise
-à côté de l'horloge : un clic rouvre la page, clic droit puis **Quitter** pour l'arrêter.
+La fenêtre d'AFK Pick s'ouvre. Quand tu la fermes, il continue dans l'icône du trône à côté
+de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'arrêter.
 
 ## Régler
 
-- **Rôle 1 et Rôle 2** : tes deux rôles. AFK Pick les règle aussi dans le salon.
-- Pour chaque rôle, tes champions **du préféré au moins préféré**. S'il est banni ou pris, on passe au suivant.
-- **Si autofill** : les champions à prendre si on te donne un autre rôle.
-- **À bannir** : tes bans dans l'ordre. AFK Pick ne bannit jamais un champion qu'un allié veut jouer.
-- Le bouton **Activé / En pause** en haut arrête tout sans fermer le programme.
+- **Rôle 1 et Rôle 2** : clique sur un rôle pour le changer. AFK Pick les règle aussi dans le salon.
+- Pour chaque rôle, tes champions **du préféré au moins préféré** (glisse-les pour changer l'ordre). S'il est banni ou pris, on passe au suivant.
+- Si le jeu te met à un autre rôle (autofill), AFK Pick prend dans tes champions du rôle 1, puis du rôle 2.
+- **Bans** : dans l'ordre. Si le 1er est déjà banni ou qu'un allié veut le jouer, il passe au suivant : mets-en 2 ou 3.
+  Par défaut : Maître Yi.
+- Le gros bouton **Accepte et choisit pour toi** met tout en pause sans fermer le programme.
 
 Si tu es devant ton écran, tu gardes la main : un champion ou un ban que tu choisis toi-même est respecté.
 

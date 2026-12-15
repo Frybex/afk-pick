@@ -166,23 +166,23 @@
   .ring button:hover::after { opacity: 1; }
   @keyframes pop { from { transform: translate(0, 0) scale(.3); opacity: 0; } }
 
-  /* Pilote automatique : une petite pastille avec interrupteur, l'explication est au survol */
-  .auto { display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 16px 0 8px; margin-top: 2px;
-          border-radius: 20px; background: var(--field); border: 1px solid var(--line);
-          font-size: 16px; font-weight: 600; transition: border-color .15s, background .15s; }
-  .auto:hover { background: var(--field-hi); border-color: var(--gold-dark); }
-  .auto em { font-style: normal; color: var(--muted); font-weight: 500; }
-  .switch { width: 40px; height: 24px; border-radius: 12px; background: var(--blue); position: relative; flex: none;
-            transition: background .15s; }
-  .switch::after { content: ""; position: absolute; top: 3px; left: 19px; width: 18px; height: 18px; border-radius: 50%;
-                   background: var(--bg); transition: left .15s; }
-  .auto.off .switch { background: #5b5a56; }
-  .auto.off .switch::after { left: 3px; }
-  .fill { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
-  .fill h3 { margin: 0; font: 700 17px var(--title); color: var(--gold); }
-  .fill li { height: 52px; }
-  .fill li img { width: 38px; height: 38px; }
-
+  /* Le gros bouton façon « Trouver un match » : il dit ce qu'AFK Pick fait pour toi.
+     Cadre doré à bouts pointus, intérieur bleu nuit quand c'est actif, gris quand c'est en pause. */
+  .auto { --cut: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
+          width: 100%; margin-top: auto; padding: 2px; clip-path: var(--cut);
+          background: linear-gradient(180deg, #f0e6d2, #c8aa6e 40%, #785a28); transition: transform .1s, filter .15s; }
+  .auto .in { display: block; padding: 12px 26px; text-align: center; clip-path: var(--cut);
+              background: linear-gradient(180deg, #24506a, #0f2b3c 60%, #0a1e2b); transition: background .15s; }
+  .auto:hover { filter: drop-shadow(0 0 12px rgb(134 185 196 / .35)); }
+  .auto:hover .in { background: linear-gradient(180deg, #2d6280, #133649 60%, #0c2433); }
+  .auto:active { transform: scale(.985); }
+  .auto b { display: block; font: 700 15px/1.2 var(--title); letter-spacing: .03em; white-space: nowrap; text-transform: uppercase; color: var(--cream); }
+  .auto small { display: block; margin-top: 2px; font-size: 14px; color: #b9cbd0; }
+  .auto.off { background: linear-gradient(180deg, #a09b8c, #5b5a56 50%, #3c3c41); }
+  .auto.off .in { background: linear-gradient(180deg, #2a2f35, #1a1e22 60%, #121518); }
+  .auto.off:hover .in { background: linear-gradient(180deg, #343a41, #1e2328 60%, #15181c); }
+  .auto.off b { color: var(--muted); }
+  .auto.off small { color: var(--muted); }
   /* Bans : même taille que les lignes de champions, portrait grisé, de gauche à droite */
   .bans { grid-area: b; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
   .bans-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
@@ -247,9 +247,8 @@
     <p class="hint" id="hint"></p>
     <div class="slots" id="slots"></div>
     <button class="auto" id="auto">
-      <span class="switch"></span><span>Pilote auto <em id="autoText"></em></span>
+      <span class="in"><b id="autoTitle"></b><small id="autoText"></small></span>
     </button>
-    <div class="fill" id="fill"></div>
   </section>
 
   <section class="panel side r" id="side1"></section>
@@ -340,7 +339,6 @@ function render() {
       <small>Rôle ${slot + 1}</small><b>${ROLE_NAME[cfg.roles[slot]]}</b>
       ${pickerSlot === slot ? `<div class="veil"></div>` + ringHTML(slot) : ""}
     </div>`).join("");
-  document.getElementById("fill").innerHTML = `<h3>Si tu es autofill</h3>${listHTML("FILL", "Vide : il prendra un champion de tes rôles 1 et 2 plutôt que de te faire esquiver.")}`;
   document.getElementById("bans").innerHTML = `<div class="bans-head"><h2>Bans</h2><p>${(cfg.champs.BAN || []).length
     ? "Dans l'ordre : si le 1er est déjà banni ou qu'un allié veut le jouer, il passe au suivant. Mets-en 2 ou 3."
     : "Vide : pas de ban automatique, tu bannis toi-même."}</p></div><div class="bans-row">${listHTML("BAN", "")}</div>`;
@@ -350,10 +348,12 @@ function render() {
 function renderAuto() {
   const on = cfg.enabled, b = document.getElementById("auto");
   b.classList.toggle("off", !on);
-  document.getElementById("autoText").textContent = on ? "activé" : "en pause";
-  b.title = on ? ((cfg.champs.BAN || []).length ? "Accepte la partie, bannit et choisit ton champion pour toi. Clique pour mettre en pause."
-                                                 : "Accepte la partie et choisit ton champion pour toi. Clique pour mettre en pause.")
-               : "Ne touche à rien : tu fais tout toi-même. Clique pour réactiver.";
+  const bans = (cfg.champs.BAN || []).length;
+  document.getElementById("autoTitle").textContent = on ? "Accepte et choisit pour toi" : "En pause";
+  document.getElementById("autoText").textContent = on
+    ? (bans ? "La partie, ton ban et ton champion" : "La partie et ton champion")
+    : "Tu fais tout toi-même";
+  b.title = on ? "Clique pour mettre en pause" : "Clique pour relancer";
 }
 
 // ---------- Actions ----------
@@ -524,7 +524,7 @@ function checkRoles(s) {
   const p = pendingRoles, names = roleNames(p.roles);
   const done = msg => { pendingRoles = null; toast(msg); };
   if (!s.connected) return done(`Enregistré : ${names}. Ce sera mis dans le client quand League sera lancé.`);
-  if (!s.config.enabled) return done(`Enregistré : ${names}. Le pilote est en pause, le client ne change pas.`);
+  if (!s.config.enabled) return done(`Enregistré : ${names}. AFK Pick est en pause, le client ne change pas.`);
   if (s.phase !== "Lobby") return done(`Enregistré : ${names}. Ce sera mis dans le client dès que tu ouvres un salon.`);
   if (s.lobby_roles && s.lobby_roles.join() === p.roles.join()) return done(`<strong>Validé dans le client</strong> : ${names}`);
   if (Date.now() - p.since > 5000) done(`Enregistré : ${names}. Ce salon ne demande pas de rôles.`);
@@ -551,7 +551,7 @@ async function poll() {
     document.getElementById("log").innerHTML = s.log.length
       ? s.log.slice(0, 6).map(l => `<div class="row"><time>${l.t}</time><span>${esc(l.msg)}</span></div>`).join("")
       : `<div class="row"><span style="color:var(--muted)">Rien pour l'instant</span></div>`;
-    document.getElementById("hint").textContent = !s.connected ? "" : !cfg.enabled ? "Pilote en pause : rien ne se fait tout seul"
+    document.getElementById("hint").textContent = !s.connected ? "" : !cfg.enabled ? "En pause : rien ne se fait tout seul"
       : ({ Lobby: "Lance la recherche dans League, AFK Pick fait le reste",
            Matchmaking: "Tu peux partir : la partie sera acceptée toute seule",
            ReadyCheck: "Partie acceptée pour toi",

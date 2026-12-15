@@ -36,7 +36,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        let mut champs: BTreeMap<String, Vec<i64>> = ["JUNGLE", "MIDDLE", "FILL"]
+        let mut champs: BTreeMap<String, Vec<i64>> = ["JUNGLE", "MIDDLE"]
             .iter()
             .map(|k| (k.to_string(), Vec::new()))
             .collect();
