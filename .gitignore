@@ -1,0 +1,8 @@
+config.json
+config.json.tmp
+/target/
+/dist/
+/afk-pick.exe
+*.old.exe
+*.new.exe
+__pycache__/

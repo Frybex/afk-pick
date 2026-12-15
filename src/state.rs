@@ -1,0 +1,283 @@
+//! Réglages et état partagé entre le robot, le serveur et l'icône.
+
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+
+/// Les cinq rôles qu'on peut choisir.
+pub const ROLES: [&str; 5] = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"];
+
+pub fn role_name(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "TOP" => "Haut",
+        "JUNGLE" => "Jungle",
+        "MIDDLE" => "Milieu",
+        "BOTTOM" => "Bas",
+        "UTILITY" => "Support",
+        "FILL" => "Autofill",
+        _ => return None,
+    })
+}
+
+/// Listes acceptées dans les réglages : les cinq rôles, l'autofill et les bans.
+fn is_list_key(key: &str) -> bool {
+    ROLES.contains(&key) || key == "FILL" || key == "BAN"
+}
+
+const MAX_PER_LIST: usize = 12;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Config {
+    pub enabled: bool,
+    pub roles: [String; 2],
+    pub champs: BTreeMap<String, Vec<i64>>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        let champs = ["JUNGLE", "MIDDLE", "FILL", "BAN"]
+            .iter()
+            .map(|k| (k.to_string(), Vec::new()))
+            .collect();
+        Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs }
+    }
+}
+
+impl Config {
+    pub fn list(&self, key: &str) -> &[i64] {
+        self.champs.get(key).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// Lit des réglages. `strict` (envoi depuis la page) refuse tout ce qui est invalide ;
+    /// sinon (fichier sur le disque) on garde ce qui est bon et on complète par défaut.
+    pub fn parse(v: &Value, strict: bool) -> Option<Config> {
+        let default = Config::default();
+        let enabled = match v.get("enabled") {
+            None | Some(Value::Null) => true,
+            Some(Value::Bool(b)) => *b,
+            Some(_) if strict => return None,
+            Some(_) => true,
+        };
+
+        let roles = v
+            .get("roles")
+            .and_then(Value::as_array)
+            .filter(|a| a.len() == 2)
+            .and_then(|a| Some([a[0].as_str()?.to_string(), a[1].as_str()?.to_string()]))
+            .filter(|[a, b]| a != b && ROLES.contains(&a.as_str()) && ROLES.contains(&b.as_str()));
+        let roles = match roles {
+            Some(r) => r,
+            None if strict => return None,
+            None => default.roles.clone(),
+        };
+
+        let mut champs = BTreeMap::new();
+        match v.get("champs").and_then(Value::as_object) {
+            Some(map) => {
+                for (key, list) in map {
+                    if !is_list_key(key) {
+                        continue;
+                    }
+                    let Some(list) = list.as_array() else {
+                        if strict {
+                            return None;
+                        }
+                        continue;
+                    };
+                    let mut ids = Vec::new();
+                    for id in list {
+                        match id.as_i64() {
+                            Some(id) if !ids.contains(&id) => ids.push(id),
+                            Some(_) => {}
+                            None if strict => return None,
+                            None => {}
+                        }
+                    }
+                    ids.truncate(MAX_PER_LIST);
+                    champs.insert(key.clone(), ids);
+                }
+            }
+            None if strict => return None,
+            None => champs = default.champs,
+        }
+        Some(Config { enabled, roles, champs })
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs })
+    }
+
+    pub fn load(path: &PathBuf) -> Config {
+        std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .and_then(|v| Config::parse(&v, false))
+            .unwrap_or_default()
+    }
+
+    /// Écriture atomique : fichier temporaire puis renommage.
+    pub fn save(&self, path: &PathBuf) -> std::io::Result<()> {
+        let tmp = path.with_extension("json.tmp");
+        let text = serde_json::to_vec_pretty(&self.to_json()).map_err(std::io::Error::other)?;
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(&tmp, path)
+    }
+}
+
+pub struct Inner {
+    pub connected: bool,
+    pub phase: String,
+    pub status: String,
+    pub summoner: String,
+    pub log: VecDeque<(String, String)>,
+    pub config: Config,
+    /// Augmente à chaque changement de réglages (le robot refait alors les rôles du salon).
+    pub config_version: u64,
+    pub names: HashMap<i64, String>,
+    pub owned: HashSet<i64>,
+}
+
+pub struct Shared {
+    inner: Mutex<Inner>,
+    config_path: PathBuf,
+}
+
+const LOG_SIZE: usize = 30;
+
+impl Shared {
+    pub fn new(config_path: PathBuf) -> Shared {
+        let config = Config::load(&config_path);
+        Shared {
+            inner: Mutex::new(Inner {
+                connected: false,
+                phase: String::new(),
+                status: "Connexion au client…".into(),
+                summoner: String::new(),
+                log: VecDeque::with_capacity(LOG_SIZE + 1),
+                config,
+                config_version: 0,
+                names: HashMap::new(),
+                owned: HashSet::new(),
+            }),
+            config_path,
+        }
+    }
+
+    /// Un verrou empoisonné (panique dans un autre fil) ne bloque jamais le programme.
+    pub fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn log(&self, msg: impl Into<String>) {
+        let mut s = self.lock();
+        s.log.push_front((hhmm(), msg.into()));
+        s.log.truncate(LOG_SIZE);
+    }
+
+    pub fn set_status(&self, text: impl Into<String>) {
+        self.lock().status = text.into();
+    }
+
+    pub fn connected(&self) -> bool {
+        self.lock().connected
+    }
+
+    pub fn name(&self, id: i64) -> String {
+        self.lock().names.get(&id).cloned().unwrap_or_else(|| format!("#{id}"))
+    }
+
+    pub fn config(&self) -> (Config, u64) {
+        let s = self.lock();
+        (s.config.clone(), s.config_version)
+    }
+
+    /// Nouveaux réglages venant de la page. Renvoie false si l'écriture sur le disque a échoué
+    /// (les réglages restent tout de même actifs jusqu'à la fermeture).
+    pub fn set_config(&self, config: Config) -> bool {
+        // Écriture et mise à jour sous le même verrou : deux enregistrements rapprochés
+        // ne se marchent pas dessus (quelques centaines d'octets, c'est instantané).
+        let (saved, changed) = {
+            let mut s = self.lock();
+            let saved = config.save(&self.config_path).is_ok();
+            let was = s.config.enabled;
+            s.config = config;
+            s.config_version += 1;
+            (saved, (was != s.config.enabled).then_some(s.config.enabled))
+        };
+        match changed {
+            Some(true) => self.log("Robot activé"),
+            Some(false) => self.log("Robot en pause"),
+            None => {}
+        }
+        saved
+    }
+
+    pub fn state_json(&self) -> Value {
+        let s = self.lock();
+        let log: Vec<Value> = s.log.iter().map(|(t, m)| json!({ "t": t, "msg": m })).collect();
+        json!({
+            "connected": s.connected,
+            "phase": s.phase,
+            "status": s.status,
+            "summoner": s.summoner,
+            "log": log,
+            "config": s.config.to_json(),
+        })
+    }
+
+    pub fn champions_json(&self) -> Value {
+        let s = self.lock();
+        let mut list: Vec<(&String, i64)> = s.names.iter().map(|(id, n)| (n, *id)).collect();
+        list.sort();
+        Value::Array(
+            list.into_iter()
+                .map(|(n, id)| json!({ "id": id, "name": n, "owned": s.owned.contains(&id) }))
+                .collect(),
+        )
+    }
+}
+
+/// Heure locale « HH:MM ».
+pub fn hhmm() -> String {
+    use windows_sys::Win32::Foundation::SYSTEMTIME;
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    // SAFETY: GetLocalTime remplit simplement la structure qu'on lui passe.
+    let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    unsafe { GetLocalTime(&mut t) };
+    format!("{:02}:{:02}", t.wHour, t.wMinute)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_strict_refuse_les_mauvais_roles() {
+        let ok = json!({"enabled": true, "roles": ["JUNGLE", "MIDDLE"], "champs": {"JUNGLE": [64], "BAN": [11]}});
+        assert!(Config::parse(&ok, true).is_some());
+        for bad in [
+            json!({"roles": ["JUNGLE", "JUNGLE"], "champs": {}}),
+            json!({"roles": ["JUNGLE", "FILL"], "champs": {}}),
+            json!({"roles": ["JUNGLE"], "champs": {}}),
+            json!({"roles": ["JUNGLE", "MIDDLE"]}),
+            json!({"roles": ["JUNGLE", "MIDDLE"], "champs": {"JUNGLE": ["x"]}}),
+        ] {
+            assert!(Config::parse(&bad, true).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn config_garde_les_bans_et_coupe_a_12() {
+        let v = json!({"roles": ["TOP", "UTILITY"], "champs": {"BAN": (1..30).collect::<Vec<i64>>(), "XYZ": [1]}});
+        let c = Config::parse(&v, true).unwrap();
+        assert_eq!(c.list("BAN").len(), 12);
+        assert!(c.champs.get("XYZ").is_none());
+    }
+
+    #[test]
+    fn config_fichier_abime_donne_les_reglages_par_defaut() {
+        let c = Config::parse(&json!({"roles": 3, "champs": "?"}), false).unwrap();
+        assert_eq!(c, Config::default());
+    }
+}

@@ -1,0 +1,30 @@
+[package]
+name = "afk-pick"
+version = "1.0.0"
+edition = "2024"
+description = "Accepte la file et choisit ton champion tout seul dans League of Legends"
+license = "MIT"
+
+[dependencies]
+serde_json = "1"
+tiny_http = { version = "0.12", default-features = false }
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Networking_WinHttp",
+    "Win32_Security_Cryptography",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = "z"     # tout le travail attend le réseau : la taille compte plus que la vitesse brute
+lto = true
+codegen-units = 1
+strip = true
+# panic = "unwind" (par défaut) : une erreur imprévue dans un tour de boucle est rattrapée,
+# le robot continue au lieu de fermer le programme.

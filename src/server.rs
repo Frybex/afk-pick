@@ -1,0 +1,98 @@
+//! Page de réglages sur http://127.0.0.1:8777 (accessible seulement depuis ce PC).
+
+use crate::lcu::Lcu;
+use crate::state::{Config, Shared};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::io::Read;
+use std::sync::{Arc, Mutex};
+use tiny_http::{Header, Method, Request, Response, Server};
+
+const UI: &str = include_str!("../ui.html");
+const FAVICON: &[u8] = include_bytes!("../assets/favicon.png");
+const INTER: &[u8] = include_bytes!("../assets/inter.woff2");
+const MAX_BODY: u64 = 64 * 1024;
+const WORKERS: usize = 2;
+
+type Icons = Arc<Mutex<HashMap<i64, Arc<Vec<u8>>>>>;
+
+pub fn spawn(server: Arc<Server>, sh: Arc<Shared>, lcu: Arc<Lcu>) {
+    let icons: Icons = Arc::default();
+    for _ in 0..WORKERS {
+        let (server, sh, lcu, icons) = (server.clone(), sh.clone(), lcu.clone(), icons.clone());
+        std::thread::spawn(move || {
+            loop {
+                match server.recv() {
+                    Ok(rq) => {
+                        // Une requête qui plante ne fait pas tomber le serveur.
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            handle(rq, &sh, &lcu, &icons)
+                        }));
+                    }
+                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(200)),
+                }
+            }
+        });
+    }
+}
+
+fn handle(mut rq: Request, sh: &Shared, lcu: &Lcu, icons: &Icons) {
+    let path = rq.url().split('?').next().unwrap_or("").to_string();
+    match (rq.method(), path.as_str()) {
+        (Method::Get, "/") => send(rq, 200, UI.as_bytes().to_vec(), "text/html; charset=utf-8", false),
+        (Method::Get, "/favicon.png") => send(rq, 200, FAVICON.to_vec(), "image/png", true),
+        (Method::Get, "/inter.woff2") => send(rq, 200, INTER.to_vec(), "font/woff2", true),
+        (Method::Get, "/api/state") => send_json(rq, 200, &sh.state_json()),
+        (Method::Get, "/api/champions") => send_json(rq, 200, &sh.champions_json()),
+        (Method::Get, p) if p.starts_with("/icon/") => {
+            let id = p["/icon/".len()..].split('.').next().and_then(|x| x.parse::<i64>().ok());
+            match id.and_then(|id| icon(id, lcu, icons)) {
+                Some(png) => send(rq, 200, png.to_vec(), "image/png", true),
+                None => send(rq, 404, Vec::new(), "text/plain", false),
+            }
+        }
+        (Method::Post, "/api/config") => {
+            let mut body = Vec::new();
+            let read = rq.as_reader().take(MAX_BODY).read_to_end(&mut body).is_ok();
+            let config = read
+                .then(|| serde_json::from_slice::<Value>(&body).ok())
+                .flatten()
+                .and_then(|v| Config::parse(&v, true));
+            match config {
+                Some(c) => {
+                    let saved = sh.set_config(c);
+                    send_json(rq, 200, &json!({ "ok": true, "saved": saved }))
+                }
+                None => send_json(rq, 400, &json!({ "error": "réglages invalides" })),
+            }
+        }
+        _ => send_json(rq, 404, &json!({ "error": "not found" })),
+    }
+}
+
+/// Icône d'un champion, demandée au client League puis gardée en mémoire.
+/// Un échec n'est pas gardé : on réessaiera.
+fn icon(id: i64, lcu: &Lcu, icons: &Icons) -> Option<Arc<Vec<u8>>> {
+    if let Some(png) = icons.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
+        return Some(png.clone());
+    }
+    let png = Arc::new(lcu.raw(&format!("/lol-game-data/assets/v1/champion-icons/{id}.png"))?);
+    icons.lock().unwrap_or_else(|e| e.into_inner()).insert(id, png.clone());
+    Some(png)
+}
+
+fn send_json(rq: Request, code: u16, v: &Value) {
+    send(rq, code, v.to_string().into_bytes(), "application/json", false);
+}
+
+fn send(rq: Request, code: u16, body: Vec<u8>, ctype: &str, cache: bool) {
+    let mut resp = Response::from_data(body).with_status_code(code);
+    if let Ok(h) = Header::from_bytes("Content-Type", ctype) {
+        resp.add_header(h);
+    }
+    let cache = if cache { "max-age=86400" } else { "no-store" };
+    if let Ok(h) = Header::from_bytes("Cache-Control", cache) {
+        resp.add_header(h);
+    }
+    let _ = rq.respond(resp);
+}
