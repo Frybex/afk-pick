@@ -60,6 +60,12 @@
   .pilot.off { color: var(--muted); background: var(--field); border-color: var(--line); }
   /* Clic : désactive / réactive AFK Pick */
   .pilot:hover { filter: brightness(1.25); }
+  /* Désactivé : un voile gris sur toute la fenêtre (on peut toujours cliquer à travers),
+     seule la pastille reste en couleur au-dessus */
+  .gray { position: fixed; inset: 0; z-index: 40; pointer-events: none; opacity: 0; transition: opacity .2s;
+          backdrop-filter: grayscale(1) brightness(.72); }
+  body.paused .gray { opacity: 1; }
+  body.paused .pilot { position: relative; z-index: 41; }
   .pilot.paused { color: #f0a8a0; background: rgb(200 70 60 / .12); border-color: rgb(200 70 60 / .5); }
   .bar .space { flex: 1; align-self: stretch; }
   .win { display: none; }
@@ -444,6 +450,7 @@ function renderAuto() {
   const on = !cfg || cfg.enabled, p = document.getElementById("pilot");
   p.classList.toggle("off", on && !connected);
   p.classList.toggle("paused", !on);
+  document.body.classList.toggle("paused", !on);
   document.getElementById("pilotText").textContent = !on ? "Désactivé" : connected ? "Connecté" : "Pas connecté";
   p.title = on ? "Clique pour désactiver AFK Pick" : "Clique pour réactiver AFK Pick";
 }
@@ -718,5 +725,6 @@ async function poll() {
 }
 poll(); setInterval(poll, 1000);
 </script>
+<div class="gray" aria-hidden="true"></div>
 </body>
 </html>
