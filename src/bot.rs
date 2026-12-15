@@ -278,7 +278,7 @@ impl Bot {
             _ => {}
         }
         if !enabled {
-            sh.set_status("Partie trouvée (robot en pause)");
+            sh.set_status("Partie trouvée (AFK Pick en pause)");
             return Ok(());
         }
         if self.accepted_at.is_none_or(|t| t.elapsed() > Duration::from_secs(3)) {
@@ -338,7 +338,7 @@ impl Bot {
             return Ok(());
         };
         if !enabled {
-            sh.set_status(format!("{prefix} (robot en pause)"));
+            sh.set_status(format!("{prefix} (AFK Pick en pause)"));
             return Ok(());
         }
 

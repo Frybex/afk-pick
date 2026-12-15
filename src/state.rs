@@ -220,8 +220,8 @@ impl Shared {
             (saved, (was != s.config.enabled).then_some(s.config.enabled))
         };
         match changed {
-            Some(true) => self.log("Robot activé"),
-            Some(false) => self.log("Robot en pause"),
+            Some(true) => self.log("AFK Pick accepte et choisit pour toi"),
+            Some(false) => self.log("AFK Pick en pause"),
             None => {}
         }
         saved
