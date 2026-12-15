@@ -29,8 +29,8 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
 - **Bans** : dans l'ordre. Si le 1er est déjà banni ou qu'un allié veut le jouer, il passe au suivant : mets-en 2 ou 3.
   Par défaut : Maître Yi.
 - Le gros bouton **Lancer la file** lance la recherche depuis ton salon (et **Annuler** l'arrête).
-- Au-dessus du bouton, **Connecté / Pas connecté** dit si AFK Pick voit ton client League.
-  Clique dessus pour le passer en **Désactivé** : il ne fait plus rien (re-clic pour le réactiver).
+- Au-dessus du bouton, **Activé / Désactivé** : un clic l'arrête (il ne fait plus rien, fenêtre grisée)
+  ou le remet en marche.
 
 Quand la partie se lance, la fenêtre d'AFK Pick se réduit ; elle revient à la fin de la partie.
 
