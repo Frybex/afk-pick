@@ -166,24 +166,23 @@
   .ring button:hover::after { opacity: 1; }
   @keyframes pop { from { transform: translate(0, 0) scale(.3); opacity: 0; } }
 
-  /* Le gros bouton façon « Trouver un match » : il dit ce qu'AFK Pick fait pour toi.
-     Cadre doré à bouts pointus, intérieur bleu nuit quand c'est actif, gris quand c'est en pause. */
-  .auto { --cut: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
-          width: 100%; margin-top: auto; padding: 2px; clip-path: var(--cut);
-          background: linear-gradient(180deg, #f0e6d2, #c8aa6e 40%, #785a28); transition: transform .1s, filter .15s; }
-  .auto .in { display: block; padding: 12px 26px; text-align: center; clip-path: var(--cut);
-              background: linear-gradient(180deg, #24506a, #0f2b3c 60%, #0a1e2b); transition: background .15s; }
-  .auto:hover { filter: drop-shadow(0 0 12px rgb(134 185 196 / .35)); }
-  .auto:hover .in { background: linear-gradient(180deg, #2d6280, #133649 60%, #0c2433); }
-  .auto:active { transform: scale(.985); }
-  .auto b { display: block; font: 700 15px/1.2 var(--title); letter-spacing: .03em; white-space: nowrap; text-transform: uppercase; color: var(--cream); }
-  .auto small { display: block; margin-top: 2px; font-size: 14px; color: #b9cbd0; }
-  .auto.off { background: linear-gradient(180deg, #a09b8c, #5b5a56 50%, #3c3c41); }
-  .auto.off .in { background: linear-gradient(180deg, #2a2f35, #1a1e22 60%, #121518); }
-  .auto.off:hover .in { background: linear-gradient(180deg, #343a41, #1e2328 60%, #15181c); }
+  /* Le bouton façon « Trouver un match » du client : trapèze au bas arrondi, contour turquoise
+     qui vire au bleu en bas, dégradé ardoise vers turquoise, ailes grises. Gris quand c'est en pause. */
+  .autobox { width: 100%; margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .auto { position: relative; width: 100%; height: 66px; display: grid; place-items: center; transition: filter .15s, transform .1s; }
+  .auto svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .auto .wing { fill: none; stroke: #3c3c41; stroke-width: 1.5; }
+  .auto .shape { fill: url(#playFill); stroke: url(#playLine); stroke-width: 2.5; }
+  .auto.off .shape { fill: url(#offFill); stroke: url(#offLine); }
+  .auto b { position: relative; margin-top: -8px; font: 700 15px var(--title); letter-spacing: .06em; text-transform: uppercase;
+            color: #f0f6f6; white-space: nowrap; text-shadow: 0 1px 2px rgb(0 0 0 / .6); }
   .auto.off b { color: var(--muted); }
-  .auto.off small { color: var(--muted); }
-  /* Bans : même taille que les lignes de champions, portrait grisé, de gauche à droite */
+  .auto:hover { filter: brightness(1.18) drop-shadow(0 0 10px rgb(10 200 185 / .3)); }
+  .auto.off:hover { filter: brightness(1.2); }
+  .auto:active { transform: translateY(1px); }
+  .auto:focus { outline: none; }
+  .auto:focus-visible b { text-decoration: underline; text-underline-offset: 4px; }
+  .autobox small { font-size: 14px; color: var(--muted); }  /* Bans : même taille que les lignes de champions, portrait grisé, de gauche à droite */
   .bans { grid-area: b; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
   .bans-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
   .bans h2 { margin: 0; font: 700 22px var(--title); color: var(--gold); flex: none; }
@@ -246,9 +245,22 @@
     <p class="phase" id="phase"></p>
     <p class="hint" id="hint"></p>
     <div class="slots" id="slots"></div>
-    <button class="auto" id="auto">
-      <span class="in"><b id="autoTitle"></b><small id="autoText"></small></span>
-    </button>
+    <div class="autobox">
+      <button class="auto" id="auto">
+        <svg viewBox="0 0 320 66" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="playFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f2a31"/><stop offset=".55" stop-color="#1b4d58"/><stop offset="1" stop-color="#156a78"/></linearGradient>
+            <linearGradient id="playLine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0ac8b9"/><stop offset="1" stop-color="#1ea7e4"/></linearGradient>
+            <linearGradient id="offFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e2328"/><stop offset="1" stop-color="#2c3136"/></linearGradient>
+            <linearGradient id="offLine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b5a56"/><stop offset="1" stop-color="#463f35"/></linearGradient>
+          </defs>
+          <path class="wing" d="M0 4H30L12 40M320 4H290L308 40"/>
+          <path class="shape" d="M44 4H276L298 44Q160 70 22 44Z"/>
+        </svg>
+        <b id="autoTitle"></b>
+      </button>
+      <small id="autoText"></small>
+    </div>
   </section>
 
   <section class="panel side r" id="side1"></section>
@@ -349,10 +361,10 @@ function renderAuto() {
   const on = cfg.enabled, b = document.getElementById("auto");
   b.classList.toggle("off", !on);
   const bans = (cfg.champs.BAN || []).length;
-  document.getElementById("autoTitle").textContent = on ? "Accepte et choisit pour toi" : "En pause";
+  document.getElementById("autoTitle").textContent = on ? "Accepte et choisit" : "En pause";
   document.getElementById("autoText").textContent = on
-    ? (bans ? "La partie, ton ban et ton champion" : "La partie et ton champion")
-    : "Tu fais tout toi-même";
+    ? (bans ? "La partie, ton ban et ton champion, à ta place" : "La partie et ton champion, à ta place")
+    : "Tu fais tout toi-même. Clique pour relancer";
   b.title = on ? "Clique pour mettre en pause" : "Clique pour relancer";
 }
 
