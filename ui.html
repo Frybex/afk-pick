@@ -134,7 +134,8 @@
            display: flex; align-items: center; justify-content: center; overflow: hidden; }
   .phase.off { color: var(--red); }
 
-  .slots { display: flex; gap: 22px; margin-top: 4px; position: relative; }
+  /* Rôles centrés dans l'espace libre entre le nom et le bouton */
+  .slots { display: flex; gap: 22px; margin: auto 0; position: relative; }
   .slot { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 120px; position: relative;
           transition: opacity .15s; }
   .slots.picking .slot:not(.open) { opacity: .25; }
@@ -177,7 +178,7 @@
   /* Le bouton façon « Trouver un match » du client : trapèze au bas arrondi, contour turquoise
      qui vire au bleu en bas, dégradé ardoise vers turquoise. Au survol il s'éclaire, le contour
      devient cyan clair et un reflet le traverse. Gris quand c'est en pause. */
-  .autobox { width: 100%; margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .autobox { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .auto { position: relative; width: 278px; height: 66px; display: grid; place-items: center; transition: filter .2s, transform .1s; }
   .auto:focus { outline: none; }
   .auto svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
