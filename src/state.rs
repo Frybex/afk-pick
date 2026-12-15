@@ -32,6 +32,9 @@ pub struct Config {
     pub enabled: bool,
     pub roles: [String; 2],
     pub champs: BTreeMap<String, Vec<i64>>,
+    /// Page de runes choisie pour un champion (id du champion → id de la page).
+    /// Absent : les runes recommandées par le jeu.
+    pub runes: BTreeMap<i64, i64>,
 }
 
 impl Default for Config {
@@ -42,7 +45,7 @@ impl Default for Config {
             .collect();
         // Ban par défaut tant que la personne n'a rien mis : Maître Yi (11).
         champs.insert("BAN".into(), vec![11]);
-        Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs }
+        Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new() }
     }
 }
 
@@ -103,17 +106,36 @@ impl Config {
             None if strict => return None,
             None => champs = default.champs,
         }
-        Some(Config { enabled, roles, champs })
+        // Runes : { "254": 2079585905 }. Absent = runes du jeu.
+        let mut runes = BTreeMap::new();
+        match v.get("runes") {
+            None | Some(Value::Null) => {}
+            Some(Value::Object(map)) => {
+                for (champ, page) in map {
+                    match (champ.parse::<i64>(), page.as_i64()) {
+                        (Ok(c), Some(p)) => {
+                            runes.insert(c, p);
+                        }
+                        _ if strict => return None,
+                        _ => {}
+                    }
+                }
+            }
+            Some(_) if strict => return None,
+            Some(_) => {}
+        }
+        Some(Config { enabled, roles, champs, runes })
     }
 
     pub fn to_json(&self) -> Value {
-        json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs })
+        json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs, "runes": self.runes })
     }
 
     pub fn load(path: &PathBuf) -> Config {
         std::fs::read(path)
             .ok()
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            // Un fichier réenregistré avec le Bloc-notes peut commencer par une marque UTF-8 (BOM).
+            .and_then(|b| serde_json::from_slice::<Value>(b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&b)).ok())
             .and_then(|v| Config::parse(&v, false))
             .unwrap_or_default()
     }
@@ -301,6 +323,15 @@ mod tests {
         let c = Config::parse(&v, true).unwrap();
         assert_eq!(c.list("BAN").len(), 12);
         assert!(c.champs.get("XYZ").is_none());
+    }
+
+    #[test]
+    fn config_runes_par_champion() {
+        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "runes": {"254": 2079585905_i64}});
+        let c = Config::parse(&v, true).unwrap();
+        assert_eq!(c.runes.get(&254), Some(&2079585905));
+        assert_eq!(Config::parse(&c.to_json(), true).unwrap(), c);
+        assert!(Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "runes": {"x": 1}}), true).is_none());
     }
 
     #[test]

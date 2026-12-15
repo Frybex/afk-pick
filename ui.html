@@ -109,6 +109,25 @@
   .del svg { width: 16px; height: 16px; }
   .empty { color: var(--muted); padding: 8px 2px; }
 
+  /* Runes : petite icône à gauche de la croix, menu de tes pages au clic */
+  .rune { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none;
+          background: var(--bg); border: 1px solid var(--gold-dark); transition: border-color .12s, transform .12s; }
+  .rune:hover, .rune.open { border-color: var(--gold); transform: scale(1.08); }
+  .rune img { width: 26px; height: 26px; border: 0; background: none; }
+  .rune.game img { width: 20px; height: 20px; opacity: .8; }
+  .rmenu { position: absolute; right: 6px; top: calc(100% + 6px); z-index: 25; width: 260px; cursor: default;
+           background: var(--bg); border: 1px solid var(--gold-dark); border-radius: 4px; padding: 6px;
+           box-shadow: 0 14px 34px rgb(0 0 0 / .55); animation: fade .12s both; }
+  .rmenu button { display: flex; align-items: center; gap: 10px; width: 100%; height: 42px; padding: 0 8px;
+                  border-radius: 4px; text-align: left; font-weight: 600; }
+  .rmenu button:hover { background: var(--field-hi); }
+  .rmenu button.on { color: var(--gold); background: var(--field); }
+  .rmenu img { width: 28px; height: 28px; border: 0; background: none; flex: none; }
+  .rmenu .game img { width: 22px; height: 22px; margin: 0 3px; opacity: .8; }
+  .rmenu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 2px; }
+  .rmenu .none { padding: 8px; color: var(--muted); font-size: 15px; }
+  .rveil { position: fixed; inset: 0; z-index: 24; cursor: default; }
+
   .add { position: relative; }
   .add input { width: 100%; height: 48px; border-radius: 4px; border: 1px solid var(--line);
                background: var(--bg); color: var(--cream); font: inherit; padding: 0 14px; outline: none; }
@@ -303,6 +322,8 @@
 const ROLES = [["TOP","Haut"],["JUNGLE","Jungle"],["MIDDLE","Milieu"],["BOTTOM","Bas"],["UTILITY","Support"]];
 const ROLE_NAME = Object.fromEntries(ROLES);
 const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+let runeMenu = null, runePages = null;
+const RUNES_ICON = "/lol-game-data/assets/v1/perk-images/Styles/RunesIcon.png";
 let cfg = null, champs = [], champsLive = false, byId = {}, editing = false, pendingRoles = null, lastUpdate = "", pickerSlot = null;
 
 const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -347,10 +368,28 @@ function listHTML(key, emptyText) {
       <span class="n">${j + 1}</span>
       <img src="/icon/${id}.png" alt="">
       <span class="name">${esc(byId[id] || "Champion " + id)}</span>
+      ${key === "BAN" ? "" : runeHTML(key, id)}
       <button class="del" title="Retirer" data-del="${key}:${j}">${X}</button>
     </li>`).join("");
   return (ids.length ? `<ol data-axis="${key === "BAN" ? "x" : "y"}">${items}</ol>` : `<div class="empty">${emptyText}</div>`)
     + `<div class="add"><input data-list="${key}" placeholder="${key === "BAN" ? "Ajouter un ban" : "Ajouter un champion"}" autocomplete="off" spellcheck="false"><div class="sugg" hidden></div></div>`;
+}
+
+// Icône de runes d'un champion, et son menu quand il est ouvert.
+function runeHTML(key, id) {
+  const pid = (cfg.runes || {})[id], page = pid && (runePages || []).find(p => p.id === pid);
+  const open = runeMenu === key + ":" + id;
+  const icon = pid && page ? `<img src="${esc(page.icon)}" alt="">` : `<img src="${RUNES_ICON}" alt="">`;
+  const title = pid ? (page ? page.name : "Ta page de runes") : "Runes du jeu";
+  let menu = "";
+  if (open) {
+    const items = runePages === null ? `<div class="none">Chargement…</div>`
+      : !runePages.length ? `<div class="none">Lance League pour voir tes pages</div>`
+      : runePages.map(p => `<button data-runepage="${id}:${p.id}" class="${p.id === pid ? "on" : ""}"><img src="${esc(p.icon)}" alt="">${esc(p.name)}</button>`).join("");
+    menu = `<div class="rveil" data-runeclose></div><div class="rmenu">
+      <button data-runepage="${id}:0" class="game ${pid ? "" : "on"}"><img src="${RUNES_ICON}" alt="">Runes du jeu</button><hr>${items}</div>`;
+  }
+  return `<button class="rune${pid ? "" : " game"}${open ? " open" : ""}" data-rune="${key}:${id}" title="${esc(title)}">${icon}</button>${menu}`;
 }
 
 function render() {
@@ -420,6 +459,7 @@ document.getElementById("auto").onclick = async () => {
 
 const stage = document.getElementById("stage");
 stage.addEventListener("click", e => {
+  if (e.target.matches("[data-runeclose]")) { runeMenu = null; editing = false; render(); return; }
   const b = e.target.closest("button");
   if (!b || b.id === "auto") {
     if (pickerSlot !== null && !e.target.closest(".picker")) { pickerSlot = null; render(); }
@@ -441,6 +481,20 @@ stage.addEventListener("click", e => {
     }
     render(); return;
   }
+  if (b.dataset.rune) {
+    runeMenu = runeMenu === b.dataset.rune ? null : b.dataset.rune;
+    editing = runeMenu !== null;
+    render();
+    if (runeMenu) fetch("/api/runes").then(r => r.ok ? r.json() : []).then(list => { runePages = list; if (runeMenu) render(); });
+    return;
+  }
+  if (b.dataset.runepage) {
+    const [id, page] = b.dataset.runepage.split(":").map(Number);
+    cfg.runes = cfg.runes || {};
+    if (page) cfg.runes[id] = page; else delete cfg.runes[id];
+    runeMenu = null; editing = false;
+    render(); save(); return;
+  }
   if (b.dataset.del) {
     const [k, j] = b.dataset.del.split(":");
     const [id] = cfg.champs[k].splice(+j, 1);
@@ -456,7 +510,11 @@ stage.addEventListener("click", e => {
     document.querySelector(`input[data-list="${k}"]`).focus();
   }
 });
-document.addEventListener("keydown", e => { if (e.key === "Escape" && pickerSlot !== null) { pickerSlot = null; render(); } });
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (pickerSlot !== null) { pickerSlot = null; render(); }
+  if (runeMenu !== null) { runeMenu = null; editing = false; render(); }
+});
 
 // Recherche de champion
 function showSugg(input) {
@@ -506,7 +564,7 @@ function lift(d) {
 }
 stage.addEventListener("pointerdown", e => {
   const li = e.target.closest("li[data-k]");
-  if (!li || e.button !== 0 || e.target.closest("button")) return;
+  if (!li || e.button !== 0 || e.target.closest("button, .rmenu, .rveil")) return;
   e.preventDefault();
   const ol = li.parentElement, items = [...ol.children], x = ol.dataset.axis === "x";
   const gap = parseFloat(getComputedStyle(ol).gap) || 6;
@@ -595,6 +653,11 @@ async function poll() {
   try {
     const s = await (await fetch("/api/state")).json();
     if (!cfg) { cfg = s.config; render(); }
+    // Tes pages de runes (pour afficher l'icône de celle choisie sur chaque champion).
+    if (s.connected && runePages === null && Object.keys(cfg.runes || {}).length) {
+      runePages = [];
+      fetch("/api/runes").then(r => r.ok ? r.json() : null).then(list => { runePages = list; if (list && !editing) render(); });
+    }
     // Noms des champions : d'internet tant que League est fermé, puis ceux du client (avec tes champions possédés).
     if (!champs.length || (s.champions_live && !champsLive)) {
       const list = await (await fetch("/api/champions")).json();

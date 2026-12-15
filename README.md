@@ -6,7 +6,7 @@ bannit et choisit ton champion à ta place, selon le rôle que tu reçois.
 ## Installer
 
 1. Télécharge **[afk-pick.exe](https://github.com/Frybex/afk-pick/releases/latest/download/afk-pick.exe)**.
-2. Mets-le dans un dossier à toi (par exemple `Documents\AFK Pick`) : tes réglages seront enregistrés à côté.
+2. Mets-le où tu veux (bureau, Documents…). Tes réglages sont rangés à part, dans `%APPDATA%\AFK Pick`.
 3. Double-clique dessus. Si Windows affiche « Windows a protégé votre ordinateur », clique sur
    **Informations complémentaires**, puis **Exécuter quand même** (le programme n'est pas signé par un éditeur payant).
 

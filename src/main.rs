@@ -44,7 +44,7 @@ fn main() {
         .ok()
         .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
         .unwrap_or_else(|| ".".into());
-    let shared = Arc::new(state::Shared::new(dir.join("config.json")));
+    let shared = Arc::new(state::Shared::new(config_path(&dir)));
     let lcu = Arc::new(lcu::Lcu::new());
 
     if has("--updated") {
@@ -63,6 +63,23 @@ fn main() {
     }
     std::thread::spawn(tray::run);
     app::run(has("--show") || (!has("--no-browser") && !has("--updated")));
+}
+
+/// Réglages dans %APPDATA%\AFK Pick, pas à côté du .exe (souvent posé sur le bureau).
+/// Un config.json laissé à côté du .exe par une ancienne version y est déplacé.
+fn config_path(exe_dir: &std::path::Path) -> std::path::PathBuf {
+    let beside = exe_dir.join("config.json");
+    let Some(appdata) = std::env::var_os("APPDATA") else { return beside };
+    let dir = std::path::PathBuf::from(appdata).join("AFK Pick");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return beside;
+    }
+    let path = dir.join("config.json");
+    if !path.exists() && beside.exists() && std::fs::copy(&beside, &path).is_ok() {
+        let _ = std::fs::remove_file(&beside);
+    }
+    let _ = std::fs::remove_file(exe_dir.join("config.json.tmp"));
+    path
 }
 
 /// Demande à l'AFK Pick déjà lancé d'ouvrir sa fenêtre.

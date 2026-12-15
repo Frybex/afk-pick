@@ -55,6 +55,26 @@ fn handle(mut rq: Request, sh: &Shared, lcu: &Lcu, icons: &Icons) {
         (Method::Get, "/cinzel.woff2") => send(rq, 200, CINZEL.to_vec(), "font/woff2", true),
         (Method::Get, "/api/state") => send_json(rq, 200, &sh.state_json()),
         (Method::Get, "/api/champions") => send_json(rq, 200, &sh.champions_json()),
+        // Tes pages de runes (nom et rune principale), pour le menu à côté de chaque champion.
+        (Method::Get, "/api/runes") => match lcu.get("/lol-perks/v1/pages") {
+            Ok(Some(Value::Array(pages))) => {
+                let list: Vec<Value> = pages
+                    .iter()
+                    .filter(|p| p["isDeletable"] == true && p["isTemporary"] != true)
+                    .map(|p| json!({ "id": p["id"], "name": p["name"], "icon": p["pageKeystone"]["iconPath"] }))
+                    .collect();
+                send_json(rq, 200, &Value::Array(list))
+            }
+            _ => send_json(rq, 503, &json!({ "error": "Lance League pour voir tes pages" })),
+        },
+        // Images du jeu (runes) lues dans le client : seulement le dossier des images.
+        (Method::Get, p) if p.starts_with("/lol-game-data/assets/") => {
+            let safe = p.bytes().all(|c| c.is_ascii_alphanumeric() || b"/_-.".contains(&c)) && !p.contains("..");
+            match safe.then(|| lcu.raw(p)).flatten() {
+                Some(png) => send(rq, 200, png, "image/png", true),
+                None => send(rq, 404, Vec::new(), "text/plain", false),
+            }
+        }
         (Method::Get, p) if p.starts_with("/role/") => {
             let name = p["/role/".len()..].trim_end_matches(".svg");
             match role_icon(name) {
