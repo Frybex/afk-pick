@@ -369,7 +369,7 @@ mod tests {
         let v = json!({"roles": ["TOP", "UTILITY"], "champs": {"BAN": (1..30).collect::<Vec<i64>>(), "XYZ": [1]}});
         let c = Config::parse(&v, true).unwrap();
         assert_eq!(c.list("BAN").len(), 12);
-        assert!(c.champs.get("XYZ").is_none());
+        assert!(!c.champs.contains_key("XYZ"));
     }
 
     #[test]

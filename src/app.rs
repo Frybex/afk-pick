@@ -16,10 +16,14 @@ pub enum Msg {
     Page(String),
     /// La partie commence (true) ou se termine (false).
     Game(bool),
+    /// Installation : la fenêtre « choisir un dossier », ouverte sur ce dossier.
+    PickFolder(PathBuf, std::sync::mpsc::Sender<Option<PathBuf>>),
 }
 
 static PROXY: OnceLock<Mutex<EventLoopProxy<Msg>>> = OnceLock::new();
 static OPEN: AtomicBool = AtomicBool::new(false);
+/// Écran d'installation : petite fenêtre, et la fermer quitte (rien ne tourne encore).
+static SETUP: AtomicBool = AtomicBool::new(false);
 
 /// La fenêtre est-elle ouverte en ce moment ?
 pub fn is_open() -> bool {
@@ -41,6 +45,25 @@ pub fn show() {
 pub fn game(started: bool) {
     if let Some(p) = PROXY.get() {
         let _ = p.lock().unwrap_or_else(|e| e.into_inner()).send_event(Msg::Game(started));
+    }
+}
+
+/// Demande un dossier à l'utilisateur (fenêtre Windows, devant celle d'AFK Pick). `None` : annulé.
+pub fn pick_folder(start: PathBuf) -> Option<PathBuf> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    PROXY.get()?.lock().ok()?.send_event(Msg::PickFolder(start, tx)).ok()?;
+    rx.recv().ok().flatten()
+}
+
+/// L'écran d'installation, seul. Ne revient jamais.
+pub fn run_setup() -> ! {
+    SETUP.store(true, Ordering::Relaxed);
+    run(true)
+}
+
+fn quit_if_setup() {
+    if SETUP.load(Ordering::Relaxed) {
+        std::process::exit(0);
     }
 }
 
@@ -73,6 +96,11 @@ pub fn run(open_now: bool) -> ! {
                     w.set_minimized(false);
                 }
             }
+            Event::UserEvent(Msg::PickFolder(start, reply)) => {
+                use tao::platform::windows::WindowExtWindows;
+                let owner = open.as_ref().map(|(_, w)| windows::Win32::Foundation::HWND(w.hwnd() as _));
+                let _ = reply.send(crate::install::pick_folder(owner, &start));
+            }
             Event::UserEvent(Msg::Page(m)) => {
                 if let Some((_, w)) = &open {
                     match m.as_str() {
@@ -81,7 +109,10 @@ pub fn run(open_now: bool) -> ! {
                         }
                         "min" => w.set_minimized(true),
                         "max" => w.set_maximized(!w.is_maximized()),
-                        "close" => open = None,
+                        "close" => {
+                            quit_if_setup();
+                            open = None;
+                        }
                         "resize-top" => {
                             let _ = w.drag_resize_window(ResizeDirection::North);
                         }
@@ -89,7 +120,10 @@ pub fn run(open_now: bool) -> ! {
                     }
                 }
             }
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => open = None,
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                quit_if_setup();
+                open = None;
+            }
             _ => {}
         }
         OPEN.store(open.is_some(), Ordering::Relaxed);
@@ -112,12 +146,15 @@ fn show_window(open: &mut Option<(WebView, Window)>, target: &EventLoopWindowTar
 
 fn build(target: &EventLoopWindowTarget<Msg>, ctx: &mut WebContext) -> Option<(WebView, Window)> {
     let icon = |s: u32| Icon::from_resource(1, Some(PhysicalSize::new(s, s))).ok();
+    let setup = SETUP.load(Ordering::Relaxed);
+    let (size, min) = if setup { ((540.0, 500.0), (540.0, 500.0)) } else { ((1120.0, 900.0), (380.0, 480.0)) };
     let window = WindowBuilder::new()
         .with_title("AFK Pick")
         .with_decorations(false)
         .with_undecorated_shadow(true)
-        .with_inner_size(LogicalSize::new(1120.0, 900.0))
-        .with_min_inner_size(LogicalSize::new(380.0, 480.0))
+        .with_resizable(!setup)
+        .with_inner_size(LogicalSize::new(size.0, size.1))
+        .with_min_inner_size(LogicalSize::new(min.0, min.1))
         .with_window_icon(icon(32))
         .with_taskbar_icon(icon(256))
         .with_visible(false)

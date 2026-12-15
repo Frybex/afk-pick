@@ -9,6 +9,7 @@ dependencies = [
  "serde_json",
  "tao",
  "tiny_http",
+ "windows",
  "windows-sys 0.59.0",
  "wry",
 ]

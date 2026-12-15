@@ -6,12 +6,14 @@ bannit et choisit ton champion à ta place, selon le rôle que tu reçois.
 ## Installer
 
 1. Télécharge **[afk-pick.exe](https://github.com/Frybex/afk-pick/releases/latest/download/afk-pick.exe)**.
-2. Mets-le où tu veux (bureau, Documents…). Tes réglages sont rangés à part, dans `%APPDATA%\AFK Pick`.
-3. Double-clique dessus. Si Windows affiche « Windows a protégé votre ordinateur », clique sur
+2. Double-clique dessus. Si Windows affiche « Windows a protégé votre ordinateur », clique sur
    **Informations complémentaires**, puis **Exécuter quand même** (le programme n'est pas signé par un éditeur payant).
+3. Choisis le dossier et les raccourcis (menu Démarrer, bureau), puis **Installer**.
 
-La fenêtre d'AFK Pick s'ouvre, et il s'ajoute au menu Démarrer : pour le relancer, tape « AFK Pick »
-dans la recherche Windows. Quand tu fermes la fenêtre, il continue dans l'icône du trône à côté
+Ensuite, pour le rouvrir, tape « AFK Pick » dans la recherche Windows. Relancer le fichier téléchargé
+ouvre aussi la version installée. Tes réglages sont rangés à part, dans `%APPDATA%\AFK Pick`.
+
+Quand tu fermes la fenêtre, AFK Pick continue dans l'icône du trône à côté
 de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'arrêter.
 
 ## Régler
@@ -59,7 +61,7 @@ mais le choix automatique de champion reste une zone grise : utilise-le à tes r
 
 ```
 cargo test --release
-cargo build --release          # target\release\afk-pick.exe
+cargo build --release          # target\release\afk-pick.exe (lance-le avec --here pour sauter l'installation)
 python tools/release.py "Ce qui change"   # publie une version (clé de signature requise)
 ```
 

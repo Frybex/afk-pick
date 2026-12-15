@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installer AFK Pick</title>
+<link rel="icon" href="/favicon.png">
+<style>
+  @font-face { font-family: Inter; src: url("/inter.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: Cinzel; src: url("/cinzel.woff2") format("woff2"); font-weight: 400 900; font-display: block; }
+  /* Mêmes couleurs que la fenêtre principale : nuit, or, bleu hextech. */
+  :root {
+    --bg: #010a13; --field: #1e2328; --field-hi: #283038; --line: #3c3220;
+    --gold: #c8aa6e; --gold-dark: #785a28; --cream: #f0e6d2; --muted: #a09b8c; --red: #e84057;
+    --title: Cinzel, Georgia, serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { scrollbar-width: none; }
+  body {
+    margin: 0; height: 100vh; overflow: hidden; color: var(--cream); user-select: none;
+    background: radial-gradient(ellipse 80% 55% at 50% 0%, #10233a 0%, transparent 70%), var(--bg);
+    font: 17px/1.4 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+
+  .bar { height: 44px; display: flex; align-items: center; gap: 10px; padding-left: 14px; }
+  .bar img { width: 22px; height: 22px; }
+  .bar b { font: 700 15px var(--title); color: var(--gold); letter-spacing: .04em; }
+  .bar .space { flex: 1; align-self: stretch; }
+  .close { width: 48px; align-self: stretch; display: none; place-items: center; transition: background .12s; }
+  html.app .close { display: grid; }
+  .close:hover { background: #c42b1c; color: #fff; }
+  .close svg { width: 11px; height: 11px; }
+
+  main { width: 440px; margin: 18px auto 0; display: flex; flex-direction: column; }
+  h1 { margin: 0 0 26px; font: 700 26px var(--title); color: var(--gold); letter-spacing: .03em; }
+  label.k { font-size: 15px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+
+  /* Le dossier : toute la case est le bouton pour le changer */
+  .folder { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 14px; text-align: left;
+            background: var(--field); border: 1px solid var(--line); border-radius: 7px;
+            transition: border-color .15s, background .15s; }
+  .folder:hover { border-color: var(--gold-dark); background: var(--field-hi); }
+  .folder svg { flex: none; width: 20px; height: 20px; color: var(--gold); }
+  /* Chemin long : on coupe le début, la fin (le dossier lui-même) reste lisible */
+  .folder .path { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+                  direction: rtl; text-align: left; font-size: 15px; }
+  .folder .chg { flex: none; font-size: 15px; font-weight: 650; color: var(--gold); }
+
+  .opts { margin-top: 22px; display: flex; flex-direction: column; gap: 6px; }
+  .opt { height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 12px; margin: 0 -12px;
+         border-radius: 7px; text-align: left; transition: background .15s; }
+  .opt:hover { background: rgb(30 35 40 / .7); }
+  .box { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 4px;
+         border: 1.5px solid var(--gold-dark); background: var(--field); transition: background .15s, border-color .15s; }
+  .box svg { width: 14px; height: 14px; color: var(--bg); opacity: 0; transform: scale(.6); transition: opacity .15s, transform .15s; }
+  .opt[aria-checked="true"] .box { background: linear-gradient(180deg, #f0e6d2, #c8aa6e); border-color: var(--gold); }
+  .opt[aria-checked="true"] .box svg { opacity: 1; transform: none; }
+
+  /* Bouton Installer : même forme que « Lancer la file » */
+  .go { position: relative; width: 278px; height: 66px; margin: 34px auto 0; display: grid; place-items: center;
+        transition: filter .2s, transform .1s; }
+  .go svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .go .shape { fill: url(#goFill); stroke: url(#goLine); stroke-width: 2.5; }
+  .go .hi { fill: url(#goFillHi); stroke: url(#goLineHi); stroke-width: 2.5; opacity: 0; transition: opacity .2s; }
+  .go:hover .hi { opacity: 1; }
+  .go:hover { filter: drop-shadow(0 0 12px rgb(10 200 185 / .35)); }
+  .go:active { transform: translateY(1px); }
+  .go:disabled { cursor: default; filter: none; transform: none; }
+  .go:disabled .hi { opacity: 0; }
+  .go b { position: relative; margin-top: -8px; font: 700 16px var(--title); letter-spacing: .07em; text-transform: uppercase;
+          color: #f0f6f6; white-space: nowrap; text-shadow: 0 1px 2px rgb(0 0 0 / .6); }
+  .go:disabled b { color: var(--muted); }
+
+  /* Place réservée : l'erreur n'écarte rien */
+  .err { height: 24px; margin-top: 12px; text-align: center; font-size: 15px; font-weight: 600; color: var(--red); }
+</style>
+</head>
+<body>
+<header class="bar" id="bar">
+  <img src="/favicon.png" alt="">
+  <b>AFK Pick</b>
+  <div class="space"></div>
+  <button class="close" id="close" title="Fermer"><svg viewBox="0 0 11 11"><path d="M0 0l11 11M11 0L0 11" stroke="currentColor"/></svg></button>
+</header>
+
+<main>
+  <h1>Installer AFK Pick</h1>
+
+  <label class="k" for="folder">Dossier</label>
+  <button class="folder" id="folder">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>
+    <span class="path" id="path"></span>
+    <span class="chg">Changer</span>
+  </button>
+
+  <div class="opts">
+    <button class="opt" role="checkbox" aria-checked="true" data-k="start_menu">
+      <span class="box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+      Raccourci dans le menu Démarrer
+    </button>
+    <button class="opt" role="checkbox" aria-checked="false" data-k="desktop">
+      <span class="box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+      Raccourci sur le bureau
+    </button>
+  </div>
+
+  <button class="go" id="go">
+    <svg viewBox="0 0 278 66" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="goFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f2a31"/><stop offset=".55" stop-color="#1b4d58"/><stop offset="1" stop-color="#156a78"/></linearGradient>
+        <linearGradient id="goFillHi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26404a"/><stop offset=".55" stop-color="#1f6a78"/><stop offset="1" stop-color="#1a8d9c"/></linearGradient>
+        <linearGradient id="goLine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0ac8b9"/><stop offset="1" stop-color="#1ea7e4"/></linearGradient>
+        <linearGradient id="goLineHi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cdfafa"/><stop offset="1" stop-color="#5fd0ff"/></linearGradient>
+      </defs>
+      <path class="shape" d="M22 4H256L276 44Q139 70 2 44Z"/>
+      <path class="hi" d="M22 4H256L276 44Q139 70 2 44Z"/>
+    </svg>
+    <b id="goText">Installer</b>
+  </button>
+  <div class="err" id="err"></div>
+</main>
+
+<script>
+const APP = !!(window.ipc && window.ipc.postMessage);
+const win = m => APP && window.ipc.postMessage(m);
+if (APP) document.documentElement.classList.add("app");
+document.getElementById("bar").addEventListener("mousedown", e => {
+  if (e.button === 0 && !e.target.closest("button")) win("drag");
+});
+document.getElementById("close").onclick = () => win("close");
+
+const $ = id => document.getElementById(id);
+let dir = "";
+const showDir = d => { dir = d; $("path").textContent = "‎" + d + "‎"; $("path").title = d; };
+fetch("/api/setup").then(r => r.json()).then(s => showDir(s.dir || ""));
+
+const post = (url, body) => fetch(url, { method: "POST", body: JSON.stringify(body) }).then(r => r.json());
+
+let busy = false;
+$("folder").onclick = async () => {
+  if (busy) return;
+  busy = true;
+  try {
+    const r = await post("/api/pickdir", { dir });
+    if (r.dir) { showDir(r.dir); $("err").textContent = ""; }
+  } finally { busy = false; }
+};
+
+document.querySelectorAll(".opt").forEach(b => b.onclick = () =>
+  b.setAttribute("aria-checked", b.getAttribute("aria-checked") === "true" ? "false" : "true"));
+
+$("go").onclick = async () => {
+  if (busy || !dir) return;
+  busy = true;
+  $("go").disabled = true; $("goText").textContent = "Installation…"; $("err").textContent = "";
+  const opt = k => document.querySelector(`[data-k="${k}"]`).getAttribute("aria-checked") === "true";
+  try {
+    const r = await post("/api/install", { dir, start_menu: opt("start_menu"), desktop: opt("desktop") });
+    if (r.ok) return; // La copie installée s'ouvre, cette fenêtre se ferme.
+    $("err").textContent = r.error || "Installation ratée";
+  } catch {
+    return; // Cette fenêtre se ferme pendant que la copie installée démarre.
+  }
+  busy = false;
+  $("go").disabled = false; $("goText").textContent = "Installer";
+};
+</script>
+</body>
+</html>

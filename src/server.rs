@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use tiny_http::{Header, Method, Request, Response, Server};
 
 const UI: &str = include_str!("../ui.html");
+const SETUP: &str = include_str!("../setup.html");
 const FAVICON: &[u8] = include_bytes!("../assets/favicon.png");
 const INTER: &[u8] = include_bytes!("../assets/inter.woff2");
 const CINZEL: &[u8] = include_bytes!("../assets/cinzel.woff2");
@@ -34,6 +35,66 @@ pub fn spawn(server: Arc<Server>, sh: Arc<Shared>, lcu: Arc<Lcu>) {
                 }
             }
         });
+    }
+}
+
+/// Écran d'installation (premier lancement) : rien d'autre ne tourne.
+pub fn spawn_setup(server: Arc<Server>) {
+    std::thread::spawn(move || {
+        loop {
+            match server.recv() {
+                Ok(rq) => {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle_setup(rq)));
+                }
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(200)),
+            }
+        }
+    });
+}
+
+fn handle_setup(mut rq: Request) {
+    use crate::install;
+    let path = rq.url().split('?').next().unwrap_or("").to_string();
+    let mut body = Vec::new();
+    let _ = rq.as_reader().take(MAX_BODY).read_to_end(&mut body);
+    let body: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    let dir = |v: &Value| v["dir"].as_str().filter(|d| !d.is_empty()).map(std::path::PathBuf::from);
+    match (rq.method(), path.as_str()) {
+        (Method::Get, "/") => send(rq, 200, SETUP.as_bytes().to_vec(), "text/html; charset=utf-8", false),
+        (Method::Get, "/favicon.png") => send(rq, 200, FAVICON.to_vec(), "image/png", true),
+        (Method::Get, "/inter.woff2") => send(rq, 200, INTER.to_vec(), "font/woff2", true),
+        (Method::Get, "/cinzel.woff2") => send(rq, 200, CINZEL.to_vec(), "font/woff2", true),
+        (Method::Get, "/api/setup") => {
+            let d = install::default_dir().map(|d| d.to_string_lossy().into_owned());
+            send_json(rq, 200, &json!({ "dir": d }))
+        }
+        (Method::Post, "/api/show") => {
+            crate::app::show();
+            send_json(rq, 200, &json!({ "ok": true }))
+        }
+        // Le dossier choisi reçoit un sous-dossier « AFK Pick ».
+        (Method::Post, "/api/pickdir") => {
+            let start = dir(&body).or_else(install::default_dir).unwrap_or_default();
+            let picked = crate::app::pick_folder(start).map(|d| install::target_dir(&d).to_string_lossy().into_owned());
+            send_json(rq, 200, &json!({ "dir": picked }))
+        }
+        (Method::Post, "/api/install") => {
+            let Some(d) = dir(&body) else { return send_json(rq, 400, &json!({ "error": "Choisis un dossier" })) };
+            let (menu, desk) = (body["start_menu"].as_bool() == Some(true), body["desktop"].as_bool() == Some(true));
+            match install::install(&d, menu, desk) {
+                Ok(exe) => {
+                    // La copie installée prend le relais (elle attend que ce port se libère).
+                    if std::process::Command::new(&exe).arg("--installed").spawn().is_err() {
+                        return send_json(rq, 500, &json!({ "error": "Installé, mais impossible de le lancer" }));
+                    }
+                    send_json(rq, 200, &json!({ "ok": true }));
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    std::process::exit(0);
+                }
+                Err(e) => send_json(rq, 500, &json!({ "error": e })),
+            }
+        }
+        _ => send_json(rq, 404, &json!({ "error": "not found" })),
     }
 }
 
