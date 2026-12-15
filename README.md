@@ -22,7 +22,7 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
 - **Bans** : dans l'ordre. Si le 1er est déjà banni ou qu'un allié veut le jouer, il passe au suivant : mets-en 2 ou 3.
   Par défaut : Maître Yi.
 - Le gros bouton **Lancer la file** lance la recherche depuis ton salon (et **Annuler** l'arrête).
-- La pastille **En marche / En pause**, en haut, arrête tout sans fermer le programme.
+- Au-dessus du bouton, **Connecté / Pas connecté** dit si AFK Pick voit ton client League.
 
 En sélection, AFK Pick pré-choisit ton champion dès les premières secondes (tes alliés le voient et ne le bannissent pas),
 puis bannit et verrouille à ton tour, après quelques secondes comme un humain, sans jamais laisser filer le temps.

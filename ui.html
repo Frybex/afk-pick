@@ -53,15 +53,13 @@
   .bar .upd::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--bg);
                       border-right-color: transparent; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(1turn); } }
-  /* Marche / pause : petite pastille à côté du nom */
-  .pilot { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px 0 9px; margin-left: 6px;
+  /* Connecté ou non : petite pastille au-dessus du bouton */
+  .pilot { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px 0 9px; margin-bottom: 4px;
            border-radius: 13px; font-size: 14px; font-weight: 600; color: #bff5ee;
            background: rgb(10 200 185 / .12); border: 1px solid rgb(10 200 185 / .45); transition: background .15s, border-color .15s; }
-  .pilot:hover { background: rgb(10 200 185 / .22); }
   .pilot i { width: 8px; height: 8px; border-radius: 50%; background: #5ff2e3; box-shadow: 0 0 6px #0ac8b9;
              animation: breathe 1.8s ease-in-out infinite; }
   .pilot.off { color: var(--muted); background: var(--field); border-color: var(--line); }
-  .pilot.off:hover { background: var(--field-hi); }
   .pilot.off i { background: var(--muted); box-shadow: none; animation: none; }
   .bar .space { flex: 1; align-self: stretch; }
   .win { display: none; }
@@ -238,7 +236,14 @@
   .bans .empty { display: none; }
 
   .history { grid-area: h; padding: 14px 20px; }
-  .history h2 { margin: 0 0 6px; font: 700 17px var(--title); color: var(--gold); }
+  .history h2 { margin: 0; font: 700 17px var(--title); color: var(--gold); }
+  /* Fermé au départ : on clique sur le titre pour dérouler */
+  .history summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; user-select: none; }
+  .history summary::-webkit-details-marker { display: none; }
+  .history summary svg { width: 18px; height: 18px; color: var(--gold-dark); transition: transform .18s, color .12s; }
+  .history summary:hover svg { color: var(--gold); }
+  .history[open] summary svg { transform: rotate(180deg); }
+  .history[open] #log { margin-top: 6px; }
   .history .row { display: flex; gap: 14px; padding: 4px 0; }
   .history time { color: var(--blue); font-weight: 600; font-variant-numeric: tabular-nums; flex: none; }
 
@@ -266,7 +271,6 @@
   <img src="/favicon.png" alt="">
   <b>AFK Pick</b>
   <span class="ver" id="ver"></span>
-  <button class="pilot" id="pilot"><i></i><span id="pilotText"></span></button>
   <span class="upd" id="upd">Mise à jour en cours</span>
   <div class="space"></div>
   <div class="win">
@@ -286,6 +290,7 @@
     <p class="phase" id="phase"></p>
     <div class="slots" id="slots"></div>
     <div class="autobox">
+      <div class="pilot off" id="pilot"><i></i><span id="pilotText">Pas connecté</span></div>
       <button class="auto" id="auto">
         <svg viewBox="0 0 278 66" preserveAspectRatio="none" aria-hidden="true">
           <defs>
@@ -312,10 +317,10 @@
 
   <section class="panel bans" id="bans"></section>
 
-  <section class="panel history">
-    <h2>Ce qui s'est passé</h2>
+  <details class="panel history">
+    <summary><h2>Ce qui s'est passé</h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></summary>
     <div id="log"></div>
-  </section>
+  </details>
 </main>
 
 <script>
@@ -422,13 +427,12 @@ function render() {
   renderAuto();
 }
 
-// Pastille du haut : AFK Pick en marche ou en pause.
+// Pastille au-dessus du bouton : connecté au client League ou non.
+// Plus de pause : AFK Pick reste toujours en marche (une ancienne pause est levée).
 function renderAuto() {
-  const p = document.getElementById("pilot");
-  p.classList.toggle("off", !cfg.enabled);
-  document.getElementById("pilotText").textContent = cfg.enabled ? "En marche" : "En pause";
-  p.title = cfg.enabled ? "Il accepte, bannit et choisit pour toi. Clique pour le mettre en pause."
-                        : "Il ne fait rien. Clique pour le remettre en marche.";
+  document.getElementById("pilot").classList.toggle("off", !connected);
+  document.getElementById("pilotText").textContent = connected ? "Connecté" : "Pas connecté";
+  if (cfg && !cfg.enabled) { cfg.enabled = true; save(); }
 }
 
 // Gros bouton : lance la file depuis le salon, ou la quitte.
@@ -446,7 +450,6 @@ function renderPlay() {
 }
 
 // ---------- Actions ----------
-document.getElementById("pilot").onclick = () => { cfg.enabled = !cfg.enabled; renderAuto(); save(); };
 document.getElementById("auto").onclick = async () => {
   const stop = phase === "Matchmaking", before = phase;
   // Le bouton change tout de suite ; on revient en arrière si le client refuse.
@@ -678,7 +681,8 @@ async function poll() {
       ? s.log.slice(0, 6).map(l => `<div class="row"><time>${l.t}</time><span>${esc(l.msg)}</span></div>`).join("")
       : `<div class="row"><span style="color:var(--muted)">Rien pour l'instant</span></div>`;
     // Juste après un clic, une réponse partie avant le clic ne doit pas remettre l'ancien bouton.
-    connected = s.connected; if (Date.now() > pinUntil) phase = s.phase;
+    if (connected !== s.connected) { connected = s.connected; renderAuto(); }
+    if (Date.now() > pinUntil) phase = s.phase;
     if (s.config.enabled !== cfg.enabled && !editing) { cfg.enabled = s.config.enabled; renderAuto(); }
     renderPlay();
     checkRoles(s);
