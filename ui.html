@@ -54,13 +54,10 @@
                       border-right-color: transparent; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(1turn); } }
   /* Connecté ou non : petite pastille au-dessus du bouton */
-  .pilot { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px 0 9px; margin-bottom: 4px;
+  .pilot { display: inline-flex; align-items: center; height: 26px; padding: 0 12px; margin-bottom: 4px;
            border-radius: 13px; font-size: 14px; font-weight: 600; color: #bff5ee;
            background: rgb(10 200 185 / .12); border: 1px solid rgb(10 200 185 / .45); transition: background .15s, border-color .15s; }
-  .pilot i { width: 8px; height: 8px; border-radius: 50%; background: #5ff2e3; box-shadow: 0 0 6px #0ac8b9;
-             animation: breathe 1.8s ease-in-out infinite; }
   .pilot.off { color: var(--muted); background: var(--field); border-color: var(--line); }
-  .pilot.off i { background: var(--muted); box-shadow: none; animation: none; }
   .bar .space { flex: 1; align-self: stretch; }
   .win { display: none; }
   html.app .win { display: flex; align-self: stretch; }
@@ -290,7 +287,7 @@
     <p class="phase" id="phase"></p>
     <div class="slots" id="slots"></div>
     <div class="autobox">
-      <div class="pilot off" id="pilot"><i></i><span id="pilotText">Pas connecté</span></div>
+      <div class="pilot off" id="pilot"><span id="pilotText">Pas connecté</span></div>
       <button class="auto" id="auto">
         <svg viewBox="0 0 278 66" preserveAspectRatio="none" aria-hidden="true">
           <defs>
