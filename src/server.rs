@@ -86,6 +86,16 @@ fn handle(mut rq: Request, sh: &Shared, lcu: &Lcu, icons: &Icons) {
                         sh.set_config(c);
                     }
                     sh.log(what);
+                    // Nouvelle phase tout de suite, sans attendre le prochain passage du robot :
+                    // le bouton passe à « Annuler » dès le clic.
+                    {
+                        let mut s = sh.lock();
+                        s.phase = if start { "Matchmaking" } else { "Lobby" }.into();
+                        s.status = if start { "En file" } else { "Dans le salon" }.into();
+                        if !start {
+                            s.queue_time = None;
+                        }
+                    }
                     send_json(rq, 200, &json!({ "ok": true }))
                 }
                 _ => send_json(rq, 409, &json!({ "error": "Ouvre un salon dans League" })),

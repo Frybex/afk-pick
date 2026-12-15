@@ -393,11 +393,11 @@ function renderAuto() {
 }
 
 // Gros bouton : lance la file depuis le salon, ou la quitte.
-let phase = "", connected = false;
+let phase = "", connected = false, pinUntil = 0;
 function renderPlay() {
   const b = document.getElementById("auto");
   const label = !connected ? "Lancer la file"
-    : { Lobby: "Lancer la file", Matchmaking: "Quitter la file", ReadyCheck: "Partie trouvée",
+    : { Lobby: "Lancer la file", Matchmaking: "Annuler", ReadyCheck: "Partie trouvée",
         ChampSelect: "Sélection", GameStart: "En partie", InProgress: "En partie", Reconnect: "En partie" }[phase] || "Lancer la file";
   const live = connected && (phase === "Lobby" || phase === "Matchmaking");
   b.disabled = !live;
@@ -409,9 +409,11 @@ function renderPlay() {
 // ---------- Actions ----------
 document.getElementById("pilot").onclick = () => { cfg.enabled = !cfg.enabled; renderAuto(); save(); };
 document.getElementById("auto").onclick = async () => {
-  const stop = phase === "Matchmaking";
+  const stop = phase === "Matchmaking", before = phase;
+  // Le bouton change tout de suite ; on revient en arrière si le client refuse.
+  phase = stop ? "Lobby" : "Matchmaking"; pinUntil = Date.now() + 1500; renderPlay();
   const r = await fetch("/api/queue", { method: "POST", body: stop ? "stop" : "start" });
-  if (!r.ok) toast((await r.json()).error || "Le client n'a pas répondu");
+  if (!r.ok) { phase = before; pinUntil = 0; renderPlay(); toast((await r.json()).error || "Le client n'a pas répondu"); }
   else if (!stop && !cfg.enabled) { cfg.enabled = true; renderAuto(); }
   poll();
 };
@@ -612,7 +614,8 @@ async function poll() {
     document.getElementById("log").innerHTML = s.log.length
       ? s.log.slice(0, 6).map(l => `<div class="row"><time>${l.t}</time><span>${esc(l.msg)}</span></div>`).join("")
       : `<div class="row"><span style="color:var(--muted)">Rien pour l'instant</span></div>`;
-    connected = s.connected; phase = s.phase;
+    // Juste après un clic, une réponse partie avant le clic ne doit pas remettre l'ancien bouton.
+    connected = s.connected; if (Date.now() > pinUntil) phase = s.phase;
     if (s.config.enabled !== cfg.enabled && !editing) { cfg.enabled = s.config.enabled; renderAuto(); }
     renderPlay();
     checkRoles(s);
