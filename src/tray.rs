@@ -18,11 +18,20 @@ static ICON: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-/// Ouvre une adresse dans le navigateur par défaut.
+/// Ouvre la page dans sa propre fenêtre (Edge en mode application : pas d'onglets ni de barre
+/// d'adresse). Sans Edge, on se rabat sur le navigateur par défaut.
 pub fn open(url: &str) {
-    let (verb, url) = (wide("open"), wide(url));
+    let edge = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]
+        .into_iter()
+        .find(|p| std::path::Path::new(p).exists());
+    let verb = wide("open");
+    let (file, params) = match edge {
+        Some(exe) => (wide(exe), Some(wide(&format!("--app={url} --window-size=1120,900")))),
+        None => (wide(url), None),
+    };
+    let params = params.as_ref().map_or(null(), |p| p.as_ptr());
     // SAFETY: chaînes terminées par zéro, valides pendant l'appel.
-    unsafe { ShellExecuteW(null_mut(), verb.as_ptr(), url.as_ptr(), null(), null(), SW_SHOWNORMAL) };
+    unsafe { ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), params, null(), SW_SHOWNORMAL) };
 }
 
 /// Retire l'icône (avant de quitter ou de redémarrer après une mise à jour).
