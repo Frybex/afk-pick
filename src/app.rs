@@ -1,0 +1,108 @@
+//! La fenêtre d'AFK Pick : sans barre Windows, la barre du haut est dessinée par la page.
+//! La fenêtre n'existe que quand elle est ouverte : fermée, elle ne coûte plus rien.
+
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+use tao::dpi::{LogicalSize, PhysicalSize};
+use tao::event::{Event, StartCause, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
+use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+use tao::window::{Icon, ResizeDirection, Window, WindowBuilder};
+use wry::{WebContext, WebView, WebViewBuilder};
+
+pub enum Msg {
+    Show,
+    Page(String),
+}
+
+static PROXY: OnceLock<Mutex<EventLoopProxy<Msg>>> = OnceLock::new();
+
+/// Ouvre la fenêtre (ou la ramène devant si elle est déjà ouverte).
+pub fn show() {
+    match PROXY.get() {
+        Some(p) => {
+            let _ = p.lock().unwrap_or_else(|e| e.into_inner()).send_event(Msg::Show);
+        }
+        None => crate::tray::open_browser(crate::URL),
+    }
+}
+
+/// Fait tourner la fenêtre sur ce fil. Ne revient jamais.
+pub fn run(open_now: bool) -> ! {
+    let event_loop = EventLoopBuilder::<Msg>::with_user_event().build();
+    let _ = PROXY.set(Mutex::new(event_loop.create_proxy()));
+    let mut context = WebContext::new(data_dir());
+    let mut open: Option<(WebView, Window)> = None;
+
+    event_loop.run(move |event, target, flow| {
+        *flow = ControlFlow::Wait;
+        match event {
+            Event::NewEvents(StartCause::Init) if open_now => show_window(&mut open, target, &mut context),
+            Event::UserEvent(Msg::Show) => show_window(&mut open, target, &mut context),
+            Event::UserEvent(Msg::Page(m)) => {
+                if let Some((_, w)) = &open {
+                    match m.as_str() {
+                        "drag" => {
+                            let _ = w.drag_window();
+                        }
+                        "min" => w.set_minimized(true),
+                        "max" => w.set_maximized(!w.is_maximized()),
+                        "close" => open = None,
+                        "resize-top" => {
+                            let _ = w.drag_resize_window(ResizeDirection::North);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => open = None,
+            _ => {}
+        }
+    })
+}
+
+fn show_window(open: &mut Option<(WebView, Window)>, target: &EventLoopWindowTarget<Msg>, ctx: &mut WebContext) {
+    if let Some((_, w)) = open {
+        w.set_minimized(false);
+        w.set_visible(true);
+        w.set_focus();
+        return;
+    }
+    match build(target, ctx) {
+        Some(pair) => *open = Some(pair),
+        // Pas de WebView2 sur ce PC : on se rabat sur une fenêtre Edge ou le navigateur.
+        None => crate::tray::open_browser(crate::URL),
+    }
+}
+
+fn build(target: &EventLoopWindowTarget<Msg>, ctx: &mut WebContext) -> Option<(WebView, Window)> {
+    let icon = |s: u32| Icon::from_resource(1, Some(PhysicalSize::new(s, s))).ok();
+    let window = WindowBuilder::new()
+        .with_title("AFK Pick")
+        .with_decorations(false)
+        .with_undecorated_shadow(true)
+        .with_inner_size(LogicalSize::new(1120.0, 900.0))
+        .with_min_inner_size(LogicalSize::new(380.0, 480.0))
+        .with_window_icon(icon(32))
+        .with_taskbar_icon(icon(256))
+        .with_visible(false)
+        .build(target)
+        .ok()?;
+    let proxy = PROXY.get()?.lock().ok()?.clone();
+    let webview = WebViewBuilder::new_with_web_context(ctx)
+        .with_url(format!("{}/?app=1", crate::URL))
+        .with_background_color((12, 19, 20, 255))
+        .with_ipc_handler(move |req| {
+            let _ = proxy.send_event(Msg::Page(req.body().clone()));
+        })
+        .build(&window)
+        .ok()?;
+    window.set_visible(true);
+    window.set_focus();
+    Some((webview, window))
+}
+
+/// Dossier des données de la fenêtre (cache…), hors du dossier où l'on a posé le .exe.
+fn data_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("AFK Pick"))
+}

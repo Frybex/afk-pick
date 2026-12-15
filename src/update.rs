@@ -15,7 +15,7 @@ use serde_json::Value;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
 const REPO: &str = "Frybex/afk-pick";
@@ -41,21 +41,46 @@ const UPDATE_MODULUS_HEX: &str = concat!(
     "1A544CB0FC6B98DC0BB38F20187F28D7E252661BC1D22F4E8A238031EF57AD1F",
 );
 
+static NOW: OnceLock<Mutex<mpsc::Sender<()>>> = OnceLock::new();
+
+/// Bouton « Chercher une mise à jour » : vérifie tout de suite.
+pub fn check_now() {
+    if let Some(tx) = NOW.get() {
+        let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(());
+    }
+}
+
 pub fn spawn(sh: Arc<Shared>) {
+    let (tx, rx) = mpsc::channel::<()>();
+    let _ = NOW.set(Mutex::new(tx));
     std::thread::spawn(move || {
-        std::thread::sleep(FIRST_CHECK);
+        let mut wait = FIRST_CHECK;
         loop {
+            // Réveil à l'heure prévue, ou tout de suite si on clique sur le bouton.
+            let manual = match rx.recv_timeout(wait) {
+                Ok(()) => true,
+                Err(mpsc::RecvTimeoutError::Timeout) => false,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            };
+            wait = CHECK_EVERY;
             cleanup();
-            if let Some((version, exe)) = check() {
-                // On n'interrompt jamais une file, une partie trouvée ou une sélection.
-                while matches!(sh.lock().phase.as_str(), "Matchmaking" | "ReadyCheck" | "ChampSelect") {
-                    std::thread::sleep(Duration::from_secs(5));
-                }
-                if let Err(e) = install(&exe) {
-                    sh.log(format!("Mise à jour {version} impossible : {e}"));
-                }
+            sh.lock().update = "checking".into();
+            let Some((version, exe)) = check() else {
+                sh.lock().update = if manual { "uptodate".into() } else { String::new() };
+                continue;
+            };
+            // On n'interrompt jamais une file, une partie trouvée ou une sélection.
+            while matches!(sh.lock().phase.as_str(), "Matchmaking" | "ReadyCheck" | "ChampSelect") {
+                std::thread::sleep(Duration::from_secs(5));
             }
-            std::thread::sleep(CHECK_EVERY);
+            sh.lock().update = "installing".into();
+            sh.log(format!("Mise à jour vers la version {version}"));
+            // Laisse à la page le temps d'afficher le message avant le redémarrage.
+            std::thread::sleep(Duration::from_millis(1500));
+            if let Err(e) = install(&exe, manual) {
+                sh.lock().update = "error".into();
+                sh.log(format!("Mise à jour {version} impossible : {e}"));
+            }
         }
     });
 }
@@ -97,7 +122,7 @@ fn check() -> Option<(String, Vec<u8>)> {
 }
 
 /// Remplace le .exe en cours puis relance la nouvelle version.
-fn install(exe: &[u8]) -> Result<(), String> {
+fn install(exe: &[u8], reopen: bool) -> Result<(), String> {
     let current = exe_path().ok_or("dossier introuvable")?;
     let new = current.with_extension("new.exe");
     let old = current.with_extension("old.exe");
@@ -112,7 +137,7 @@ fn install(exe: &[u8]) -> Result<(), String> {
         let _ = std::fs::rename(&old, &current);
         return Err(e.to_string());
     }
-    if let Err(e) = relaunch(&current) {
+    if let Err(e) = relaunch(&current, reopen) {
         let _ = std::fs::rename(&current, &new);
         let _ = std::fs::rename(&old, &current);
         return Err(e);
@@ -121,8 +146,14 @@ fn install(exe: &[u8]) -> Result<(), String> {
     tray::quit();
 }
 
-fn relaunch(exe: &Path) -> Result<(), String> {
-    std::process::Command::new(exe).arg("--updated").spawn().map(|_| ()).map_err(|e| e.to_string())
+/// `reopen` : la fenêtre était ouverte pour la mise à jour, la nouvelle version la rouvre.
+fn relaunch(exe: &Path, reopen: bool) -> Result<(), String> {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("--updated");
+    if reopen {
+        cmd.arg("--show");
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Compare deux numéros « 1.2.3 ».

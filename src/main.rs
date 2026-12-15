@@ -1,8 +1,9 @@
 //! AFK Pick : accepte la file et choisit ton champion tout seul dans League of Legends.
-//! Réglages sur http://127.0.0.1:8777, icône à côté de l'horloge.
+//! Une fenêtre pour les réglages (page servie sur http://127.0.0.1:8777), icône à côté de l'horloge.
 
 #![windows_subsystem = "windows"]
 
+mod app;
 mod bot;
 mod http;
 mod lcu;
@@ -15,7 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const PORT: u16 = 8777;
-const URL: &str = "http://127.0.0.1:8777";
+pub const URL: &str = "http://127.0.0.1:8777";
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -29,10 +30,10 @@ fn main() {
             Ok(s) => break Arc::new(s),
             Err(_) if start.elapsed() < patience => std::thread::sleep(Duration::from_millis(250)),
             Err(_) => {
-                // Déjà lancé : on montre simplement la page (jamais après une mise à jour,
+                // Déjà lancé : on lui demande d'ouvrir sa fenêtre (jamais après une mise à jour,
                 // qui peut arriver en pleine partie).
-                if !has("--updated") {
-                    tray::open(URL);
+                if !has("--updated") && !ask_running_to_show() {
+                    tray::open_browser(URL);
                 }
                 return;
             }
@@ -56,8 +57,16 @@ fn main() {
         let (shared, lcu) = (shared.clone(), lcu.clone());
         std::thread::spawn(move || bot::run(&lcu, &shared));
     }
-    if !has("--no-browser") && !has("--updated") {
-        tray::open(URL);
-    }
-    tray::run(URL);
+    std::thread::spawn(tray::run);
+    app::run(has("--show") || (!has("--no-browser") && !has("--updated")));
+}
+
+/// Demande à l'AFK Pick déjà lancé d'ouvrir sa fenêtre.
+fn ask_running_to_show() -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", PORT)) else { return false };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+    let sent = s.write_all(b"POST /api/show HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n").is_ok();
+    let mut reply = [0u8; 12];
+    sent && s.read(&mut reply).is_ok_and(|n| reply[..n].starts_with(b"HTTP/1.") && reply[..n].ends_with(b"200"))
 }

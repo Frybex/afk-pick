@@ -46,4 +46,4 @@ cargo build --release          # target\release\afk-pick.exe
 python tools/release.py "Ce qui change"   # publie une version (clé de signature requise)
 ```
 
-La police Inter (assets/inter.woff2) est sous licence SIL Open Font License 1.1, voir `assets/INTER-OFL.txt`.
+Les polices Inter et Cinzel (`assets/*.woff2`) sont sous licence SIL Open Font License 1.1, voir `assets/INTER-OFL.txt` et `assets/CINZEL-OFL.txt`. Les logos des rôles sont ceux du jeu, chargés depuis CommunityDragon.

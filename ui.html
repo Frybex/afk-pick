@@ -7,125 +7,243 @@
 <link rel="icon" href="/favicon.png">
 <style>
   @font-face { font-family: Inter; src: url("/inter.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: Cinzel; src: url("/cinzel.woff2") format("woff2"); font-weight: 400 900; font-display: block; }
+  /* Couleurs du client League : nuit, or, bleu hextech. */
   :root {
-    --accent: #0bb5a6;
-    --accent-ink: #04231f;
-    --bg: #f3f6f6;
-    --panel: #ffffff;
-    --field: #e9efee;
-    --ink: #0f1d1c;
-    --muted: #55696a;
-    --danger: #c8333f;
-    --r1: 7px; --r2: 13px; --r3: 20px;
-    color-scheme: light dark;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --accent: #19d3c1;
-      --bg: #0c1314;
-      --panel: #141f20;
-      --field: #1d2a2b;
-      --ink: #e8f1f0;
-      --muted: #93a8a7;
-      --danger: #ff6b74;
-    }
+    --bg: #010a13;
+    --panel: #0a1428;
+    --field: #1e2328;
+    --field-hi: #283038;
+    --line: #3c3220;
+    --gold: #c8aa6e;
+    --gold-dark: #785a28;
+    --cream: #f0e6d2;
+    --muted: #a09b8c;
+    --blue: #0ac8b9;
+    --blue-light: #cdfafa;
+    --red: #e84057;
+    --title: Cinzel, Georgia, serif;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
-  html { scrollbar-gutter: stable; }
+  html, .sugg { scrollbar-width: none; }
+  ::-webkit-scrollbar { display: none; }
   body {
-    margin: 0; background: var(--bg); color: var(--ink);
+    margin: 0; color: var(--cream); min-height: 100vh;
+    background: radial-gradient(ellipse 70% 45% at 50% 0%, #0b2a3a 0%, transparent 70%), var(--bg);
     font: 17px/1.4 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  main { max-width: 1180px; margin: 0 auto; padding: 24px 20px 48px; }
-  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
 
-  /* Haut : état du moment */
-  .top { display: flex; align-items: center; gap: 16px; padding: 22px 24px;
-         background: var(--panel); border-radius: var(--r3); }
-  .status { flex: 1; min-width: 0; }
-  .status h1 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 650;
-               white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .status p { margin: 4px 0 0; color: var(--muted); font-size: 16px;
-              white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .status.off h1 { color: var(--danger); }
+  /* Barre du haut (remplace celle de Windows dans la fenêtre AFK Pick) */
+  .bar { position: fixed; top: 0; left: 0; right: 0; height: 44px; z-index: 20; display: flex; align-items: center;
+         gap: 10px; padding-left: 14px; background: rgb(1 10 19 / .92); user-select: none; }
+  .bar img { width: 22px; height: 22px; }
+  .bar b { font: 700 15px var(--title); color: var(--gold); letter-spacing: .04em; }
+  .bar .ver { font-size: 15px; color: var(--muted); }
+  .bar .upd { height: 30px; padding: 0 12px; border-radius: 4px; background: var(--field); font-size: 14px;
+              font-weight: 550; margin-left: 4px; border: 1px solid var(--line); transition: border-color .12s, background .12s; }
+  .bar .upd:hover { border-color: var(--gold-dark); background: var(--field-hi); }
+  .bar .upd:disabled { cursor: default; color: var(--muted); }
+  .bar .space { flex: 1; align-self: stretch; }
+  .win { display: none; }
+  html.app .win { display: flex; align-self: stretch; }
+  .win button { width: 48px; display: grid; place-items: center; color: var(--cream); transition: background .12s; }
+  .win button:hover { background: var(--field-hi); }
+  .win button.close:hover { background: #c42b1c; color: #fff; }
+  .win svg { width: 11px; height: 11px; }
+  .edge { display: none; }
+  html.app .edge { display: block; position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 21; cursor: ns-resize; }
 
-  .toggle { width: 150px; height: 52px; border-radius: var(--r2); font-weight: 650;
-            background: var(--accent); color: var(--accent-ink); flex: none;
-            transition: background .15s, transform .1s; }
-  .toggle:hover { filter: brightness(1.06); }
-  .toggle:active { transform: scale(.97); }
-  .toggle.paused { background: var(--field); color: var(--ink); }
+  /* Scène : rôle 1 | centre | rôle 2, puis les bans */
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) 360px minmax(0, 1fr);
+           grid-template-areas: "l c r" "b b b" "h h h"; gap: 18px;
+           max-width: 1280px; margin: 0 auto; padding: 60px 20px 32px; }
+  .panel { background: rgb(10 20 40 / .85); border: 1px solid var(--line); border-radius: 6px; }
 
-  /* Colonnes de rôles */
-  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
-  .col { background: var(--panel); border-radius: var(--r3); padding: 18px; display: flex;
-         flex-direction: column; gap: 12px; min-width: 0; }
-  .col h2 { margin: 0; font-size: 19px; font-weight: 650; }
-  .col h2 span { color: var(--muted); font-weight: 500; }
+  .side { padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .side.l { grid-area: l; } .side.r { grid-area: r; }
+  .side-head { display: flex; align-items: center; gap: 12px; padding-bottom: 4px; }
+  .side.r .side-head { flex-direction: row-reverse; text-align: right; }
+  .side-head i { width: 34px; height: 34px; flex: none; }
+  .side-head small { display: block; color: var(--muted); font-size: 15px; }
+  .side-head b { display: block; font: 700 22px/1.15 var(--title); color: var(--gold); letter-spacing: .03em; }
 
-  .roles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; background: var(--field);
-           border-radius: var(--r2); padding: 4px; }
-  .roles button { height: 38px; border-radius: 9px; font-size: 15px; font-weight: 550; color: var(--muted);
-                  transition: background .15s, color .15s; }
-  .roles button:hover { color: var(--ink); }
-  .roles button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+  /* Logos des rôles (dessin officiel, teinté par la couleur du texte) */
+  .ri { display: inline-block; background: currentColor;
+        -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
+  html.noicons .ri { display: none; }
+  .rname { display: none; }
+  html.noicons .rname { display: inline; }
 
   ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-  li { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 6px 0 10px;
-       background: var(--field); border-radius: var(--r2); }
-  li .n { width: 20px; text-align: right; font-weight: 650; color: var(--accent);
-          font-variant-numeric: tabular-nums; flex: none; }
-  li img { width: 36px; height: 36px; border-radius: var(--r1); flex: none; background: var(--panel); }
-  li .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 550; }
-  .icon-btn { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
-              color: var(--muted); flex: none; transition: background .12s, color .12s; }
-  .icon-btn:hover { background: var(--panel); color: var(--ink); }
-  .icon-btn:active { transform: scale(.94); }
-  .icon-btn:disabled { visibility: hidden; }
-  .icon-btn svg { width: 18px; height: 18px; }
-  .empty { color: var(--muted); padding: 14px 2px; }
+  li { display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 8px 0 12px; position: relative;
+       background: var(--field); border: 1px solid transparent; border-radius: 4px;
+       cursor: grab; user-select: none; touch-action: none; transition: transform .18s ease, border-color .12s; }
+  li:hover { border-color: var(--line); }
+  li.lifted { transition: none; z-index: 3; cursor: grabbing; border-color: var(--blue);
+              background: var(--field-hi); box-shadow: 0 10px 28px rgb(0 0 0 / .45); }
+  .grip { width: 14px; height: 22px; flex: none; color: var(--muted); opacity: .7; margin-right: -4px; }
+  li:hover .grip { opacity: 1; }
+  .bans .grip { display: none; }
+  li .n { width: 18px; text-align: center; font: 700 18px var(--title); color: var(--gold); flex: none; }
+  li img { width: 44px; height: 44px; border: 1px solid var(--gold-dark); flex: none; pointer-events: none; background: var(--panel); }
+  li .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .del { width: 34px; height: 34px; border-radius: 4px; display: grid; place-items: center;
+         color: var(--muted); flex: none; transition: background .12s, color .12s; }
+  .del:hover { background: var(--panel); color: var(--cream); }
+  .del svg { width: 16px; height: 16px; }
+  .empty { color: var(--muted); padding: 8px 2px; }
 
   .add { position: relative; }
-  .add input { width: 100%; height: 48px; border-radius: var(--r2); border: 2px solid transparent;
-               background: var(--field); color: var(--ink); font: inherit; padding: 0 14px; outline: none; }
-  .add input:focus { border-color: var(--accent); }
+  .add input { width: 100%; height: 48px; border-radius: 4px; border: 1px solid var(--line);
+               background: var(--bg); color: var(--cream); font: inherit; padding: 0 14px; outline: none; }
+  .add input:focus { border-color: var(--gold); }
   .add input::placeholder { color: var(--muted); }
-  .sugg { position: absolute; left: 0; right: 0; top: 54px; z-index: 5; background: var(--panel);
-          border-radius: var(--r2); padding: 6px; box-shadow: 0 10px 30px rgb(0 0 0 / .18);
-          max-height: 300px; overflow-y: auto; }
+  .sugg { position: absolute; left: 0; right: 0; top: 54px; z-index: 15; background: var(--bg);
+          border: 1px solid var(--gold-dark); border-radius: 4px; padding: 6px;
+          box-shadow: 0 14px 34px rgb(0 0 0 / .5); max-height: 300px; overflow-y: auto; }
   .sugg button { display: flex; align-items: center; gap: 10px; width: 100%; height: 46px;
-                 padding: 0 8px; border-radius: 9px; text-align: left; }
-  .sugg button:hover, .sugg button.sel { background: var(--field); }
-  .sugg img { width: 32px; height: 32px; border-radius: var(--r1); }
+                 padding: 0 8px; border-radius: 4px; text-align: left; }
+  .sugg button:hover, .sugg button.sel { background: var(--field-hi); }
+  .sugg img { width: 32px; height: 32px; border: 1px solid var(--gold-dark); }
   .sugg .none { padding: 10px; color: var(--muted); }
 
-  /* Historique */
-  .history { margin-top: 16px; background: var(--panel); border-radius: var(--r3); padding: 18px 24px; }
-  .history h2 { margin: 0 0 8px; font-size: 19px; font-weight: 650; }
-  .history div { display: flex; gap: 14px; padding: 5px 0; }
-  .history time { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; flex: none; }
+  /* Centre : toi, le mode, tes rôles */
+  .center { grid-area: c; padding: 22px 20px; display: flex; flex-direction: column; align-items: center;
+            text-align: center; gap: 14px; }
+  .queue { margin: 0; font: 700 15px var(--title); letter-spacing: .08em; text-transform: uppercase; color: var(--gold);
+           min-height: 21px; }
+  .me { margin: -6px 0 0; font: 700 30px/1.15 var(--title); color: var(--cream); max-width: 100%;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .phase { margin: -4px 0 0; font-size: 18px; font-weight: 600; color: var(--blue); min-height: 25px; }
+  .phase.off { color: var(--red); }
+  .hint { margin: -8px 0 0; color: var(--muted); font-size: 16px; min-height: 22px; }
 
-  @media (max-width: 900px) {
-    .cols { grid-template-columns: 1fr; }
-    main { padding: 12px 12px 40px; }
-    .top { padding: 18px; }
-    .status h1 { font-size: 22px; white-space: normal; }
-    .toggle { width: 118px; }
-    .history { padding: 16px 18px; }
+  .slots { display: flex; gap: 22px; margin-top: 4px; position: relative; }
+  .slot { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 120px; }
+  .hex { width: 86px; height: 96px; display: grid; place-items: center; transition: transform .12s;
+         background: linear-gradient(180deg, #f0e6d2, #c8aa6e 45%, #785a28);
+         clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+  .hex > span { width: 80px; height: 89px; display: grid; place-items: center; color: var(--gold);
+              background: radial-gradient(circle at 50% 35%, #12304a, #010a13 75%);
+              clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+  .hex .ri { width: 42px; height: 42px; }
+  .slot:hover .hex { transform: translateY(-2px); }
+  .slot:hover .hex > span { color: var(--cream); }
+  .slot small { color: var(--muted); font-size: 15px; }
+  .slot b { font: 700 17px var(--title); color: var(--cream); margin-top: -6px; display: flex; align-items: center; gap: 6px; }
+  .chev { width: 12px; height: 12px; color: var(--gold); }
+
+  .picker { position: absolute; top: 106px; z-index: 12; display: flex; gap: 4px; padding: 6px;
+            background: var(--bg); border: 1px solid var(--gold-dark); border-radius: 6px;
+            box-shadow: 0 14px 34px rgb(0 0 0 / .5); }
+  .picker button { width: 54px; height: 54px; border-radius: 4px; display: grid; place-items: center; color: var(--muted); }
+  .picker button:hover { background: var(--field-hi); color: var(--cream); }
+  .picker button.on { color: var(--gold); background: var(--field); }
+  .picker .ri { width: 32px; height: 32px; }
+
+  /* Pilote automatique : un interrupteur qui dit ce qu'il fait */
+  .auto { width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin-top: 6px;
+          text-align: left; border-radius: 6px; background: var(--field); border: 1px solid var(--blue);
+          transition: border-color .15s, background .15s; }
+  .auto:hover { background: var(--field-hi); }
+  .auto .txt { flex: 1; min-width: 0; }
+  .auto b { display: block; font-size: 17px; }
+  .auto span { display: block; font-size: 15px; color: var(--muted); }
+  .switch { width: 52px; height: 30px; border-radius: 15px; background: var(--blue); position: relative; flex: none;
+            transition: background .15s; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 25px; width: 24px; height: 24px; border-radius: 50%;
+                   background: var(--bg); transition: left .15s; }
+  .auto.off { border-color: var(--line); }
+  .auto.off .switch { background: #5b5a56; }
+  .auto.off .switch::after { left: 3px; }
+
+  .fill { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .fill h3 { margin: 0; font: 700 17px var(--title); color: var(--gold); }
+  .fill li { height: 52px; }
+  .fill li img { width: 38px; height: 38px; }
+
+  /* Bans : une rangée de portraits barrés, comme dans la sélection */
+  .bans { grid-area: b; padding: 16px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .bans h2 { margin: 0; font: 700 22px var(--title); color: var(--gold); flex: none; }
+  .bans ol { flex-direction: row; flex-wrap: wrap; gap: 10px; }
+  .bans li { width: 64px; height: 64px; padding: 0; justify-content: center; background: var(--bg); overflow: hidden;
+             border-color: var(--gold-dark); }
+  .bans li:hover { border-color: var(--gold); }
+  .bans li img { width: 100%; height: 100%; border: 0; filter: grayscale(.75) brightness(.8); }
+  .bans li::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+                    background: linear-gradient(135deg, transparent 46%, var(--red) 46% 54%, transparent 54%); }
+  .bans li .n { position: absolute; left: 4px; top: 2px; width: auto; font-size: 15px; z-index: 1;
+                text-shadow: 0 1px 3px #000; }
+  .bans li .del { position: absolute; right: 2px; top: 2px; width: 24px; height: 24px; z-index: 2;
+                  background: rgb(1 10 19 / .8); color: var(--cream); }
+  .bans li .del svg { width: 12px; height: 12px; }
+  .bans li .name { display: none; }
+  .bans .add { width: 240px; }
+  .bans .empty { padding: 0; }
+
+  .history { grid-area: h; padding: 14px 20px; }
+  .history h2 { margin: 0 0 6px; font: 700 17px var(--title); color: var(--gold); }
+  .history .row { display: flex; gap: 14px; padding: 4px 0; }
+  .history time { color: var(--blue); font-weight: 600; font-variant-numeric: tabular-nums; flex: none; }
+
+  /* Bulle de confirmation */
+  .toast { position: fixed; left: 50%; bottom: 24px; z-index: 30; max-width: calc(100% - 32px);
+           transform: translate(-50%, 10px); opacity: 0; pointer-events: none; display: flex; align-items: center; gap: 16px;
+           background: var(--panel); color: var(--cream); padding: 14px 20px; border-radius: 6px;
+           border: 1px solid var(--gold-dark); box-shadow: 0 12px 32px rgb(0 0 0 / .5); font-weight: 550;
+           transition: opacity .18s ease, transform .18s ease; }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  .toast button { height: 34px; padding: 0 14px; border-radius: 4px; background: var(--field-hi); color: var(--blue-light);
+                  font-weight: 650; border: 1px solid var(--blue); }
+  .toast strong { color: var(--blue); }
+
+  @media (max-width: 1000px) {
+    .stage { grid-template-columns: minmax(0, 1fr); grid-template-areas: "c" "l" "r" "b" "h"; padding: 56px 12px 28px; gap: 12px; }
+    .side.r .side-head { flex-direction: row; text-align: left; }
+    .bans .add { width: 100%; }
   }
 </style>
 </head>
 <body>
-<main>
-  <section class="top">
-    <div class="status" id="status"><h1>Connexion…</h1><p>&nbsp;</p></div>
-    <button class="toggle" id="toggle">Activé</button>
+<div class="edge" id="edge"></div>
+<header class="bar" id="bar">
+  <img src="/favicon.png" alt="">
+  <b>AFK Pick</b>
+  <span class="ver" id="ver"></span>
+  <button class="upd" id="upd">Chercher une mise à jour</button>
+  <div class="space"></div>
+  <div class="win">
+    <button data-win="min" title="Réduire"><svg viewBox="0 0 11 11"><path d="M0 5.5h11" stroke="currentColor"/></svg></button>
+    <button data-win="max" title="Agrandir"><svg viewBox="0 0 11 11"><rect x=".5" y=".5" width="10" height="10" fill="none" stroke="currentColor"/></svg></button>
+    <button data-win="close" class="close" title="Fermer (AFK Pick continue près de l'horloge)"><svg viewBox="0 0 11 11"><path d="M0 0l11 11M11 0L0 11" stroke="currentColor"/></svg></button>
+  </div>
+</header>
+<div class="toast" id="toast"></div>
+
+<main class="stage" id="stage">
+  <section class="panel side l" id="side0"></section>
+
+  <section class="panel center">
+    <p class="queue" id="queue"></p>
+    <h1 class="me" id="me">Connexion…</h1>
+    <p class="phase" id="phase"></p>
+    <p class="hint" id="hint"></p>
+    <div class="slots" id="slots"></div>
+    <button class="auto" id="auto">
+      <span class="txt"><b id="autoTitle">Pilote automatique</b><span id="autoText"></span></span>
+      <span class="switch"></span>
+    </button>
+    <div class="fill" id="fill"></div>
   </section>
 
-  <section class="cols" id="cols"></section>
+  <section class="panel side r" id="side1"></section>
 
-  <section class="history">
+  <section class="panel bans" id="bans"></section>
+
+  <section class="panel history">
     <h2>Ce qui s'est passé</h2>
     <div id="log"></div>
   </section>
@@ -134,74 +252,132 @@
 <script>
 const ROLES = [["TOP","Haut"],["JUNGLE","Jungle"],["MIDDLE","Milieu"],["BOTTOM","Bas"],["UTILITY","Support"]];
 const ROLE_NAME = Object.fromEntries(ROLES);
-const EMPTY = { FILL: "Vide : on prendra tes listes des rôles 1 et 2.", BAN: "Ajoute les champions à bannir, dans l'ordre. Vide : pas de ban." };
-const ICON = {
-  up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>',
-  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-};
-let cfg = null, champs = [], byId = {}, editing = false;
+const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+let cfg = null, champs = [], byId = {}, editing = false, pendingRoles = null, lastUpdate = "", pickerSlot = null;
 
 const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const roleIcon = (k, cls = "") => `<i class="ri ${cls}" style="--m:url(/role/${k.toLowerCase()}.svg)"></i><span class="rname">${ROLE_NAME[k]}</span>`;
+
+// Fenêtre AFK Pick : la page dessine sa barre et parle à la fenêtre.
+const APP = !!(window.ipc && window.ipc.postMessage);
+const win = m => APP && window.ipc.postMessage(m);
+if (APP) document.documentElement.classList.add("app");
+document.getElementById("bar").addEventListener("mousedown", e => {
+  if (e.button !== 0 || e.target.closest("button")) return;
+  win(e.detail === 2 ? "max" : "drag");
+});
+document.getElementById("edge").addEventListener("mousedown", e => { if (e.button === 0) win("resize-top"); });
+document.querySelectorAll("[data-win]").forEach(b => b.onclick = () => win(b.dataset.win));
+
+// Logos officiels des rôles ; sans internet, on affiche leurs noms.
+const probe = new Image();
+probe.onerror = () => document.documentElement.classList.add("noicons");
+probe.src = "/role/top.svg";
+
+let toastTimer;
+function toast(html, undo) {
+  const t = document.getElementById("toast");
+  t.innerHTML = `<span>${html}</span>` + (undo ? `<button>Annuler</button>` : "");
+  if (undo) t.querySelector("button").onclick = () => { undo(); t.classList.remove("on"); };
+  t.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("on"), undo ? 5000 : 3500);
+}
 
 async function save() {
   await fetch("/api/config", { method: "POST", body: JSON.stringify(cfg) });
 }
 
-function renderCols() {
-  const cols = document.getElementById("cols");
-  const lists = [
-    { key: cfg.roles[0], title: "Rôle 1", slot: 0 },
-    { key: cfg.roles[1], title: "Rôle 2", slot: 1 },
-    { key: "FILL", title: "Si autofill" },
-    { key: "BAN", title: "À bannir" },
-  ];
-  cols.innerHTML = lists.map((l, i) => {
-    const ids = cfg.champs[l.key] || [];
-    const roleBar = l.slot === undefined ? "" :
-      `<div class="roles">${ROLES.map(([k, n]) =>
-        `<button data-slot="${l.slot}" data-role="${k}" class="${k === l.key ? "on" : ""}">${n}</button>`).join("")}</div>`;
-    const head = l.slot === undefined ? `<h2>${l.title}</h2>`
-      : `<h2>${l.title}</h2>`;
-    const items = ids.length ? ids.map((id, j) => `
-      <li>
-        <span class="n">${j + 1}</span>
-        <img src="/icon/${id}.png" alt="">
-        <span class="name">${esc(byId[id] || "Champion " + id)}</span>
-        <button class="icon-btn" title="Monter" data-up="${l.key}:${j}" ${j === 0 ? "disabled" : ""}>${ICON.up}</button>
-        <button class="icon-btn" title="Retirer" data-del="${l.key}:${j}">${ICON.x}</button>
-      </li>`).join("")
-      : `<div class="empty">${EMPTY[l.key] || "Ajoute tes champions, du préféré au moins préféré."}</div>`;
-    return `<div class="col">${head}${roleBar}<ol>${items}</ol>
-      <div class="add"><input data-list="${l.key}" placeholder="Ajouter un champion" autocomplete="off" spellcheck="false"><div class="sugg" hidden></div></div></div>`;
-  }).join("");
+// ---------- Rendu ----------
+function listHTML(key, emptyText) {
+  const ids = cfg.champs[key] || [];
+  const items = ids.map((id, j) => `
+    <li data-k="${key}" title="Glisse pour changer l'ordre">
+      <svg class="grip" viewBox="0 0 14 22" fill="currentColor"><circle cx="4" cy="5" r="1.8"/><circle cx="10" cy="5" r="1.8"/><circle cx="4" cy="11" r="1.8"/><circle cx="10" cy="11" r="1.8"/><circle cx="4" cy="17" r="1.8"/><circle cx="10" cy="17" r="1.8"/></svg>
+      <span class="n">${j + 1}</span>
+      <img src="/icon/${id}.png" alt="">
+      <span class="name">${esc(byId[id] || "Champion " + id)}</span>
+      <button class="del" title="Retirer" data-del="${key}:${j}">${X}</button>
+    </li>`).join("");
+  return (ids.length ? `<ol data-axis="${key === "BAN" ? "x" : "y"}">${items}</ol>` : `<div class="empty">${emptyText}</div>`)
+    + `<div class="add"><input data-list="${key}" placeholder="${key === "BAN" ? "Ajouter un ban" : "Ajouter un champion"}" autocomplete="off" spellcheck="false"><div class="sugg" hidden></div></div>`;
 }
 
-document.getElementById("cols").addEventListener("click", e => {
+function render() {
+  [0, 1].forEach(slot => {
+    const k = cfg.roles[slot];
+    document.getElementById("side" + slot).innerHTML = `
+      <div class="side-head">${roleIcon(k)}<div><small>Rôle ${slot + 1}</small><b>${ROLE_NAME[k]}</b></div></div>
+      ${listHTML(k, "Ajoute tes champions, du préféré au moins préféré.")}`;
+  });
+  document.querySelectorAll(".side-head .ri").forEach(i => { i.style.width = i.style.height = "34px"; i.style.color = "var(--gold)"; });
+  document.getElementById("slots").innerHTML = [0, 1].map(slot => `
+    <button class="slot" data-slot="${slot}" title="Changer le rôle ${slot + 1}">
+      <span class="hex"><span>${roleIcon(cfg.roles[slot])}</span></span>
+      <small>Rôle ${slot + 1}</small><b>${ROLE_NAME[cfg.roles[slot]]} <svg class="chev" viewBox="0 0 12 12"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></b>
+    </button>`).join("") + (pickerSlot === null ? "" : `
+    <div class="picker" style="${pickerSlot === 0 ? "left:-30px" : "right:-30px"}">${ROLES.map(([k, n]) =>
+      `<button data-role="${k}" title="${n}" class="${cfg.roles[pickerSlot] === k ? "on" : ""}">${roleIcon(k)}</button>`).join("")}</div>`);
+  document.getElementById("fill").innerHTML = `<h3>Si tu es autofill</h3>${listHTML("FILL", "Vide : il prendra un champion de tes rôles 1 et 2 plutôt que de te faire esquiver.")}`;
+  document.getElementById("bans").innerHTML = `<h2>Bans</h2>${listHTML("BAN", "Ajoute les champions à bannir, dans l'ordre. Vide : pas de ban.")}`;
+  renderAuto();
+}
+
+function renderAuto() {
+  const on = cfg.enabled;
+  document.getElementById("auto").classList.toggle("off", !on);
+  document.getElementById("autoTitle").textContent = "Pilote automatique";
+  document.getElementById("autoText").textContent = on
+    ? ((cfg.champs.BAN || []).length ? "Activé : accepte la partie, bannit et choisit ton champion pour toi"
+                                      : "Activé : accepte la partie et choisit ton champion pour toi")
+    : "En pause : ne touche à rien, tu fais tout toi-même";
+}
+
+// ---------- Actions ----------
+document.getElementById("auto").onclick = () => { cfg.enabled = !cfg.enabled; renderAuto(); save(); };
+
+const stage = document.getElementById("stage");
+stage.addEventListener("click", e => {
   const b = e.target.closest("button");
-  if (!b) return;
+  if (!b || b.id === "auto") {
+    if (pickerSlot !== null && !e.target.closest(".picker")) { pickerSlot = null; render(); }
+    return;
+  }
+  if (b.dataset.slot !== undefined) {
+    pickerSlot = pickerSlot === +b.dataset.slot ? null : +b.dataset.slot;
+    render(); return;
+  }
   if (b.dataset.role) {
-    const slot = +b.dataset.slot, other = 1 - slot, role = b.dataset.role;
-    if (cfg.roles[other] === role) cfg.roles[other] = cfg.roles[slot]; // échange les deux rôles
-    cfg.roles[slot] = role;
-    cfg.champs[role] = cfg.champs[role] || [];
-  } else if (b.dataset.up) {
-    const [k, j] = b.dataset.up.split(":"); const a = cfg.champs[k];
-    [a[j - 1], a[j]] = [a[j], a[j - 1]];
-  } else if (b.dataset.del) {
+    const slot = pickerSlot, other = 1 - slot, role = b.dataset.role;
+    pickerSlot = null;
+    if (cfg.roles[slot] !== role) {
+      if (cfg.roles[other] === role) cfg.roles[other] = cfg.roles[slot]; // échange les deux rôles
+      cfg.roles[slot] = role;
+      cfg.champs[role] = cfg.champs[role] || [];
+      pendingRoles = { roles: [...cfg.roles], since: Date.now() };
+      save();
+    }
+    render(); return;
+  }
+  if (b.dataset.del) {
     const [k, j] = b.dataset.del.split(":");
-    cfg.champs[k].splice(+j, 1);
-  } else if (b.dataset.pick) {
+    const [id] = cfg.champs[k].splice(+j, 1);
+    render(); save();
+    toast(`${esc(byId[id] || "Champion")} retiré`, () => { cfg.champs[k].splice(+j, 0, id); render(); save(); });
+    return;
+  }
+  if (b.dataset.pick) {
     const [k, id] = b.dataset.pick.split(":");
     cfg.champs[k] = cfg.champs[k] || [];
     if (!cfg.champs[k].includes(+id)) cfg.champs[k].push(+id);
-    renderCols(); save();
+    render(); save();
     document.querySelector(`input[data-list="${k}"]`).focus();
-    return;
-  } else return;
-  renderCols(); save();
+  }
 });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && pickerSlot !== null) { pickerSlot = null; render(); } });
 
+// Recherche de champion
 function showSugg(input) {
   const box = input.nextElementSibling, k = input.dataset.list, q = norm(input.value);
   if (!q) { box.hidden = true; return; }
@@ -214,13 +390,12 @@ function showSugg(input) {
     : `<div class="none">Aucun champion trouvé</div>`;
   box.hidden = false;
 }
-
-document.getElementById("cols").addEventListener("input", e => { if (e.target.matches("input")) showSugg(e.target); });
-document.getElementById("cols").addEventListener("focusin", e => { if (e.target.matches("input")) { editing = true; showSugg(e.target); } });
-document.getElementById("cols").addEventListener("focusout", e => {
+stage.addEventListener("input", e => { if (e.target.matches("input")) showSugg(e.target); });
+stage.addEventListener("focusin", e => { if (e.target.matches("input")) { editing = true; showSugg(e.target); } });
+stage.addEventListener("focusout", e => {
   if (e.target.matches("input")) setTimeout(() => { editing = false; e.target.nextElementSibling.hidden = true; }, 150);
 });
-document.getElementById("cols").addEventListener("keydown", e => {
+stage.addEventListener("keydown", e => {
   if (!e.target.matches("input")) return;
   const box = e.target.nextElementSibling, opts = [...box.querySelectorAll("button")];
   let i = opts.findIndex(o => o.classList.contains("sel"));
@@ -236,40 +411,123 @@ document.getElementById("cols").addEventListener("keydown", e => {
   }
 });
 // clic sur une suggestion : mousedown pour passer avant la perte du focus
-document.getElementById("cols").addEventListener("mousedown", e => { if (e.target.closest(".sugg")) e.preventDefault(); });
+stage.addEventListener("mousedown", e => { if (e.target.closest(".sugg")) e.preventDefault(); });
 
-document.getElementById("toggle").onclick = () => {
-  cfg.enabled = !cfg.enabled; renderToggle(); save();
+// Glisser un champion pour changer l'ordre : les autres se poussent en direct.
+let drag = null;
+stage.addEventListener("pointerdown", e => {
+  const li = e.target.closest("li[data-k]");
+  if (!li || e.button !== 0 || e.target.closest("button")) return;
+  const ol = li.parentElement, items = [...ol.children], x = ol.dataset.axis === "x";
+  const gap = parseFloat(getComputedStyle(ol).gap) || 6;
+  drag = { li, items, x, from: items.indexOf(li), to: items.indexOf(li), p0: x ? e.clientX : e.clientY,
+           step: (x ? li.offsetWidth : li.offsetHeight) + gap, started: false };
+  li.setPointerCapture(e.pointerId);
+});
+stage.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const d = drag, n = d.items.length, T = v => d.x ? `translateX(${v}px)` : `translateY(${v}px)`;
+  let dv = (d.x ? e.clientX : e.clientY) - d.p0;
+  if (!d.started) {
+    if (Math.abs(dv) < 4) return;
+    d.started = true; editing = true; d.li.classList.add("lifted");
+  }
+  dv = Math.max(-d.from * d.step, Math.min((n - 1 - d.from) * d.step, dv));
+  d.li.style.transform = T(dv);
+  d.to = Math.max(0, Math.min(n - 1, Math.round(d.from + dv / d.step)));
+  d.items.forEach((it, i) => {
+    if (it === d.li) return;
+    let shift = 0;
+    if (d.from < d.to && i > d.from && i <= d.to) shift = -1;
+    if (d.from > d.to && i >= d.to && i < d.from) shift = 1;
+    it.style.transform = shift ? T(shift * d.step) : "";
+    it.querySelector(".n").textContent = i + shift + 1;
+  });
+  d.li.querySelector(".n").textContent = d.to + 1;
+});
+function endDrag() {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (!d.started) return;
+  d.li.style.transition = "transform .15s ease";
+  d.li.style.transform = d.x ? `translateX(${(d.to - d.from) * d.step}px)` : `translateY(${(d.to - d.from) * d.step}px)`;
+  setTimeout(() => {
+    const a = cfg.champs[d.li.dataset.k];
+    a.splice(d.to, 0, a.splice(d.from, 1)[0]);
+    editing = false; render();
+    if (d.to !== d.from) save();
+  }, 150);
+}
+stage.addEventListener("pointerup", endDrag);
+stage.addEventListener("pointercancel", endDrag);
+
+// ---------- Mises à jour ----------
+document.getElementById("upd").onclick = async () => {
+  lastUpdate = "checking"; renderUpdate("checking");
+  try { await fetch("/api/update", { method: "POST" }); } catch {}
 };
-function renderToggle() {
-  const t = document.getElementById("toggle");
-  t.textContent = cfg.enabled ? "Activé" : "En pause";
-  t.classList.toggle("paused", !cfg.enabled);
+function renderUpdate(u) {
+  const b = document.getElementById("upd");
+  b.disabled = u === "checking" || u === "installing";
+  b.textContent = u === "checking" ? "Recherche…" : u === "installing" ? "Installation…" : "Chercher une mise à jour";
+}
+function checkUpdate(s) {
+  document.getElementById("ver").textContent = "Version " + s.version;
+  const u = s.update;
+  if (lastUpdate === "checking" && u === "uptodate") toast(`Tu as déjà la dernière version (${s.version})`);
+  if (u === "installing" && lastUpdate !== "installing") toast("<strong>Nouvelle version trouvée</strong> : AFK Pick redémarre tout seul");
+  if (u === "error" && lastUpdate !== "error") toast("La mise à jour n'a pas marché, réessaie plus tard");
+  if (["uptodate", "error", "installing", "checking"].includes(u)) lastUpdate = u;
+  renderUpdate(u);
 }
 
+// ---------- Rôles validés dans le client ----------
+const roleNames = r => r.map(k => ROLE_NAME[k]).join(" et ");
+function checkRoles(s) {
+  if (!pendingRoles) return;
+  const p = pendingRoles, names = roleNames(p.roles);
+  const done = msg => { pendingRoles = null; toast(msg); };
+  if (!s.connected) return done(`Enregistré : ${names}. Ce sera mis dans le client quand League sera lancé.`);
+  if (!s.config.enabled) return done(`Enregistré : ${names}. Le pilote est en pause, le client ne change pas.`);
+  if (s.phase !== "Lobby") return done(`Enregistré : ${names}. Ce sera mis dans le client dès que tu ouvres un salon.`);
+  if (s.lobby_roles && s.lobby_roles.join() === p.roles.join()) return done(`<strong>Validé dans le client</strong> : ${names}`);
+  if (Date.now() - p.since > 5000) done(`Enregistré : ${names}. Ce salon ne demande pas de rôles.`);
+}
+
+// ---------- État du client, chaque seconde ----------
+const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 async function poll() {
   try {
     const s = await (await fetch("/api/state")).json();
-    if (!cfg) { cfg = s.config; renderToggle(); }
+    if (!cfg) { cfg = s.config; render(); }
     if (s.connected && !champs.length) {
       champs = await (await fetch("/api/champions")).json();
       byId = Object.fromEntries(champs.map(c => [c.id, c.name]));
-      if (!editing) renderCols();
-    } else if (!document.getElementById("cols").children.length) renderCols();
-    const st = document.getElementById("status");
-    st.classList.toggle("off", !s.connected);
-    st.querySelector("h1").textContent = s.status;
-    st.querySelector("p").textContent = s.connected
-      ? (cfg.enabled ? "Accepte la partie et choisit ton champion tout seul" : "En pause : ne touche à rien")
-      : "Lance League of Legends, ça se connecte tout seul";
+      if (!editing) render();
+    }
+    document.getElementById("queue").textContent = s.connected ? s.queue : "";
+    document.getElementById("me").textContent = s.connected ? (s.summoner || "Connecté") : "League n'est pas lancé";
+    const ph = document.getElementById("phase");
+    ph.classList.toggle("off", !s.connected);
+    ph.textContent = !s.connected ? "Lance League of Legends, ça se connecte tout seul"
+      : s.queue_time ? `En file depuis ${mmss(s.queue_time.elapsed)}` + (s.queue_time.estimate > 0 ? ` (environ ${mmss(s.queue_time.estimate)})` : "")
+      : s.status;
     document.getElementById("log").innerHTML = s.log.length
-      ? s.log.slice(0, 10).map(l => `<div><time>${l.t}</time><span>${esc(l.msg)}</span></div>`).join("")
-      : `<div><span style="color:var(--muted)">Rien pour l'instant</span></div>`;
+      ? s.log.slice(0, 6).map(l => `<div class="row"><time>${l.t}</time><span>${esc(l.msg)}</span></div>`).join("")
+      : `<div class="row"><span style="color:var(--muted)">Rien pour l'instant</span></div>`;
+    document.getElementById("hint").textContent = !s.connected ? "" : !cfg.enabled ? "Pilote en pause : rien ne se fait tout seul"
+      : ({ Lobby: "Lance la recherche dans League, AFK Pick fait le reste",
+           Matchmaking: "Tu peux partir : la partie sera acceptée toute seule",
+           ReadyCheck: "Partie acceptée pour toi",
+           ChampSelect: "Tu peux encore choisir toi-même, il te laisse faire",
+           InProgress: "Bonne partie !", GameStart: "Bonne partie !" }[s.phase] || "Ouvre un salon dans League pour commencer");
+    checkRoles(s);
+    checkUpdate(s);
   } catch {
-    const st = document.getElementById("status");
-    st.classList.add("off");
-    st.querySelector("h1").textContent = "Programme arrêté";
-    st.querySelector("p").textContent = "Relance « Lancer AFK Pick »";
+    const ph = document.getElementById("phase");
+    ph.classList.add("off");
+    document.getElementById("me").textContent = "Programme arrêté";
+    ph.textContent = "Relance AFK Pick";
   }
 }
 poll(); setInterval(poll, 1000);

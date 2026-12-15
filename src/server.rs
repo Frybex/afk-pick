@@ -11,6 +11,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 const UI: &str = include_str!("../ui.html");
 const FAVICON: &[u8] = include_bytes!("../assets/favicon.png");
 const INTER: &[u8] = include_bytes!("../assets/inter.woff2");
+const CINZEL: &[u8] = include_bytes!("../assets/cinzel.woff2");
 const MAX_BODY: u64 = 64 * 1024;
 const WORKERS: usize = 2;
 
@@ -40,10 +41,27 @@ fn handle(mut rq: Request, sh: &Shared, lcu: &Lcu, icons: &Icons) {
     let path = rq.url().split('?').next().unwrap_or("").to_string();
     match (rq.method(), path.as_str()) {
         (Method::Get, "/") => send(rq, 200, UI.as_bytes().to_vec(), "text/html; charset=utf-8", false),
+        (Method::Post, "/api/update") => {
+            sh.lock().update = "checking".into();
+            crate::update::check_now();
+            send_json(rq, 200, &serde_json::json!({ "ok": true }))
+        }
+        (Method::Post, "/api/show") => {
+            crate::app::show();
+            send_json(rq, 200, &serde_json::json!({ "ok": true }))
+        }
         (Method::Get, "/favicon.png") => send(rq, 200, FAVICON.to_vec(), "image/png", true),
         (Method::Get, "/inter.woff2") => send(rq, 200, INTER.to_vec(), "font/woff2", true),
+        (Method::Get, "/cinzel.woff2") => send(rq, 200, CINZEL.to_vec(), "font/woff2", true),
         (Method::Get, "/api/state") => send_json(rq, 200, &sh.state_json()),
         (Method::Get, "/api/champions") => send_json(rq, 200, &sh.champions_json()),
+        (Method::Get, p) if p.starts_with("/role/") => {
+            let name = p["/role/".len()..].trim_end_matches(".svg");
+            match role_icon(name) {
+                Some(svg) => send(rq, 200, svg.to_vec(), "image/svg+xml", true),
+                None => send(rq, 404, Vec::new(), "text/plain", false),
+            }
+        }
         (Method::Get, p) if p.starts_with("/icon/") => {
             let id = p["/icon/".len()..].split('.').next().and_then(|x| x.parse::<i64>().ok());
             match id.and_then(|id| icon(id, lcu, icons)) {
@@ -95,4 +113,22 @@ fn send(rq: Request, code: u16, body: Vec<u8>, ctype: &str, cache: bool) {
         resp.add_header(h);
     }
     let _ = rq.respond(resp);
+}
+
+/// Logo officiel d'un rôle, pris sur CommunityDragon (copie publique des fichiers du jeu),
+/// gardé en mémoire. Sans internet, la page affiche le nom du rôle à la place.
+fn role_icon(name: &str) -> Option<Arc<Vec<u8>>> {
+    static CACHE: Mutex<Vec<(String, Arc<Vec<u8>>)>> = Mutex::new(Vec::new());
+    if !["top", "jungle", "middle", "bottom", "utility"].contains(&name) {
+        return None;
+    }
+    if let Some((_, svg)) = CACHE.lock().ok()?.iter().find(|(n, _)| n == name) {
+        return Some(svg.clone());
+    }
+    let url = format!(
+        "https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/svg/position-{name}.svg"
+    );
+    let svg = Arc::new(crate::http::get_url(&url, "image/svg+xml", 64 * 1024)?);
+    CACHE.lock().ok()?.push((name.to_string(), svg.clone()));
+    Some(svg)
 }

@@ -136,6 +136,14 @@ pub struct Inner {
     pub config_version: u64,
     pub names: HashMap<i64, String>,
     pub owned: HashSet<i64>,
+    /// Rôles que le client affiche dans le salon, une fois vérifiés par le robot.
+    pub lobby_roles: Option<[String; 2]>,
+    /// Mode de la partie dans le client (« Classé en solo/duo »…), vide hors salon.
+    pub queue: String,
+    /// Secondes passées en file et temps estimé, pendant la recherche.
+    pub queue_time: Option<(f64, f64)>,
+    /// Où en est la mise à jour : "", "checking", "uptodate", "installing", "error".
+    pub update: String,
 }
 
 pub struct Shared {
@@ -159,6 +167,10 @@ impl Shared {
                 config_version: 0,
                 names: HashMap::new(),
                 owned: HashSet::new(),
+                lobby_roles: None,
+                queue: String::new(),
+                queue_time: None,
+                update: String::new(),
             }),
             config_path,
         }
@@ -223,6 +235,11 @@ impl Shared {
             "summoner": s.summoner,
             "log": log,
             "config": s.config.to_json(),
+            "lobby_roles": s.lobby_roles,
+            "queue": s.queue,
+            "queue_time": s.queue_time.map(|(t, e)| json!({ "elapsed": t, "estimate": e })),
+            "version": crate::update::VERSION,
+            "update": s.update,
         })
     }
 

@@ -158,9 +158,11 @@ impl Bot {
             if phase == "Lobby" {
                 self.lobby_done = None;
             }
+            sh.lock().lobby_roles = None;
             self.last_phase = Some(phase.clone());
         }
         sh.lock().phase = phase.clone();
+        self.queue_info(api, sh, &phase)?;
         let (cfg, _) = sh.config();
 
         match phase.as_str() {
@@ -168,13 +170,44 @@ impl Bot {
                 sh.set_status("Dans le salon");
                 self.sync_lobby_roles(api, sh, &cfg)?;
             }
-            "Matchmaking" => sh.set_status("Recherche de partie"),
+            "Matchmaking" => sh.set_status("En file"),
             "ReadyCheck" => self.ready_check(api, sh, cfg.enabled)?,
             "ChampSelect" => self.champ_select(api, sh, &cfg)?,
             "GameStart" | "InProgress" | "Reconnect" => sh.set_status("En partie"),
             "WaitingForStats" | "PreEndOfGame" | "EndOfGame" => sh.set_status("Fin de partie"),
             _ => sh.set_status("Dans le menu"),
         }
+        Ok(())
+    }
+
+    /// Mode de jeu affiché dans le client, et temps passé en file pendant la recherche.
+    fn queue_info(&mut self, api: &dyn Api, sh: &Shared, phase: &str) -> Result<(), ApiError> {
+        let active = matches!(
+            phase,
+            "Lobby" | "Matchmaking" | "ReadyCheck" | "ChampSelect" | "GameStart" | "InProgress" | "Reconnect"
+        );
+        let queue = if active {
+            let session = api.get("/lol-gameflow/v1/session")?.unwrap_or_default();
+            let q = &session["gameData"]["queue"];
+            [&q["description"], &q["shortName"], &session["map"]["name"]]
+                .into_iter()
+                .filter_map(Value::as_str)
+                .find(|s| !s.is_empty())
+                .unwrap_or("")
+                .to_string()
+        } else {
+            String::new()
+        };
+        let time = if phase == "Matchmaking" {
+            api.get("/lol-matchmaking/v1/search")?.and_then(|s| {
+                Some((s["timeInQueue"].as_f64()?, s["estimatedQueueTime"].as_f64().unwrap_or(0.0)))
+            })
+        } else {
+            None
+        };
+        let mut s = sh.lock();
+        s.queue = queue;
+        s.queue_time = time;
         Ok(())
     }
 
@@ -214,6 +247,7 @@ impl Bot {
         }
         let Some(lobby) = api.get("/lol-lobby/v2/lobby")? else { return Ok(()) };
         if !flag(&lobby["gameConfig"], "showPositionSelector") {
+            sh.lock().lobby_roles = None;
             return Ok(());
         }
         let me = &lobby["localMember"];
@@ -229,6 +263,7 @@ impl Bot {
                 role_name(r2).unwrap_or(r2)
             ));
         }
+        sh.lock().lobby_roles = Some([r1.clone(), r2.clone()]);
         self.lobby_done = Some(key);
         Ok(())
     }

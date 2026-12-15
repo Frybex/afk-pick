@@ -16,11 +16,10 @@ const CMD_QUIT: usize = 2;
 static WINDOW: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 static ICON: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
-static URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// Ouvre la page dans sa propre fenêtre (Edge en mode application : pas d'onglets ni de barre
 /// d'adresse). Sans Edge, on se rabat sur le navigateur par défaut.
-pub fn open(url: &str) {
+pub fn open_browser(url: &str) {
     let edge = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]
         .into_iter()
         .find(|p| std::path::Path::new(p).exists());
@@ -64,9 +63,8 @@ fn add(hwnd: HWND) {
     unsafe { Shell_NotifyIconW(NIM_ADD, &nid) };
 }
 
-/// Crée l'icône et traite ses messages. Ne revient qu'à la fermeture.
-pub fn run(url: &str) {
-    let _ = URL.set(url.to_string());
+/// Crée l'icône et traite ses messages, sur son propre fil.
+pub fn run() {
     // SAFETY: appels Win32 classiques sur ce seul fil ; chaînes valides pendant les appels.
     unsafe {
         let instance = GetModuleHandleW(null());
@@ -103,12 +101,11 @@ pub fn quit() -> ! {
 }
 
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    let url = URL.get().map(String::as_str).unwrap_or("http://127.0.0.1:8777");
     if msg == WM_TRAY {
         match (lparam as u32) & 0xFFFF {
-            WM_LBUTTONUP => open(url),
+            WM_LBUTTONUP => crate::app::show(),
             WM_RBUTTONUP | WM_CONTEXTMENU => match show_menu(hwnd) {
-                CMD_OPEN => open(url),
+                CMD_OPEN => crate::app::show(),
                 CMD_QUIT => quit(),
                 _ => {}
             },
