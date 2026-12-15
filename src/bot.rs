@@ -102,8 +102,8 @@ pub struct Bot {
     /// Runes réglées pour cette sélection, et nombre d'essais.
     runes_done: bool,
     runes_tries: u32,
-    /// Réglage « runes recommandées automatiques » du client vérifié depuis la connexion.
-    autorunes_checked: bool,
+    /// Dernier état de l'interrupteur des runes appliqué au client depuis la connexion.
+    autorunes: Option<bool>,
 }
 
 impl Bot {
@@ -207,9 +207,10 @@ impl Bot {
         sh.lock().phase = phase.clone();
         self.queue_info(api, sh, &phase)?;
         let (cfg, _) = sh.config();
-        if cfg.enabled && !self.autorunes_checked {
-            self.autorunes_checked = true;
-            self.ensure_auto_runes(api, sh)?;
+        if cfg.enabled && self.autorunes != Some(cfg.runes_on) {
+            let switched = self.autorunes.is_some();
+            self.autorunes = Some(cfg.runes_on);
+            self.auto_runes(api, sh, cfg.runes_on, switched)?;
         }
 
         match phase.as_str() {
@@ -369,6 +370,8 @@ impl Bot {
             self.locked_at = None;
             self.runes_done = false;
             self.runes_tries = 0;
+            // Ta page choisie la partie d'avant a coupé les runes du jeu dans le client : on les remet.
+            self.autorunes = None;
             sh.log(format!("Sélection des champions, rôle : {}", role_name(&role).unwrap_or("libre")));
         }
         let prefix = match role_name(&role) {
@@ -393,7 +396,7 @@ impl Bot {
                     sh.log(format!("{} verrouillé", sh.name(my_champion)));
                 }
                 sh.set_status(format!("{} verrouillé, la partie va se lancer", sh.name(my_champion)));
-                if enabled {
+                if enabled && cfg.runes_on {
                     self.runes(api, sh, cfg, my_champion)?;
                 }
             } else {
@@ -441,14 +444,31 @@ impl Bot {
 
     /// Runes du jeu par défaut : le client sait mettre tout seul la page recommandée quand tu
     /// verrouilles, mais ce réglage est éteint d'origine. On l'allume une fois par connexion.
-    fn ensure_auto_runes(&mut self, api: &dyn Api, sh: &Shared) -> Result<(), ApiError> {
+    /// Runes du jeu dans le client : on les allume (au besoin, à chaque sélection).
+    /// Runes désactivées dans AFK Pick : on n'y touche plus ; si tu viens de les couper (`switched`),
+    /// on éteint aussi ce mode du client pour laisser la place à une autre appli.
+    /// Le client ne sait que l'allumer : pour l'éteindre, il suffit de choisir une page (la page active).
+    fn auto_runes(&mut self, api: &dyn Api, sh: &Shared, on: bool, switched: bool) -> Result<(), ApiError> {
         const PATH: &str = "/lol-perks/v1/rune-recommender-auto-select";
-        if api.get(PATH)? == Some(Value::Bool(false)) {
-            match api.call("POST", PATH, Some(&Value::Bool(true))) {
-                Ok(_) => sh.log("Runes du jeu activées dans le client"),
-                Err(ApiError::Http(_)) => sh.log("Le client refuse d'activer les runes du jeu"),
-                Err(e) => return Err(e),
+        if !on && !switched {
+            return Ok(());
+        }
+        if api.get(PATH)? != Some(Value::Bool(!on)) {
+            return Ok(());
+        }
+        let done = if on {
+            api.call("POST", PATH, Some(&Value::Bool(true)))
+        } else {
+            match api.get("/lol-perks/v1/currentpage")?.and_then(|p| p["id"].as_i64()) {
+                Some(id) => api.call("PUT", "/lol-perks/v1/currentpage", Some(&json!(id))),
+                None => return Ok(()),
             }
+        };
+        match done {
+            Ok(_) if !on => sh.log("AFK Pick ne touche plus aux runes"),
+            Ok(_) => {}
+            Err(ApiError::Http(_)) => sh.log("Le client refuse de changer le réglage des runes"),
+            Err(e) => return Err(e),
         }
         Ok(())
     }
@@ -1108,5 +1128,20 @@ mod tests {
         }
         assert_eq!(calls(&f), vec![c("PATCH", "lock", Some(64)), c("PUT", "currentpage", Some(777))]);
         assert_eq!(sh.lock().log.iter().filter(|l| l.1 == "Runes : Page 777").count(), 1);
+    }
+
+    #[test]
+    fn runes_desactivees_on_ne_touche_a_rien() {
+        let mut cfg = config(&[]);
+        cfg.runes.insert(64, 777);
+        cfg.runes_on = false;
+        let sh = shared(cfg.clone());
+        let f = fake(session("jungle", true, false, &[], 0));
+        let mut bot = Bot::default();
+        for _ in 0..4 {
+            bot.champ_select(&f, &sh, &cfg).unwrap();
+        }
+        assert_eq!(calls(&f), vec![c("PATCH", "lock", Some(64))]);
+        assert!(!sh.lock().log.iter().any(|l| l.1.starts_with("Runes")));
     }
 }

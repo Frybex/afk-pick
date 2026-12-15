@@ -121,6 +121,10 @@
   .rmenu .game img { width: 22px; height: 22px; margin: 0 3px; opacity: .8; }
   .rmenu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 2px; }
   .rmenu .none { padding: 8px; color: var(--muted); font-size: 15px; }
+  .rune.off { opacity: .35; filter: grayscale(1); }
+  .rmenu .switch { color: var(--muted); font-weight: 600; padding-left: 12px; }
+  .rmenu .switch.on { color: var(--gold); }
+  .rmenu .switch:hover { color: var(--cream); }
   .rveil { position: fixed; inset: 0; z-index: 24; cursor: default; }
 
   .add { position: relative; }
@@ -379,19 +383,22 @@ function listHTML(key, emptyText) {
 
 // Icône de runes d'un champion, et son menu quand il est ouvert.
 function runeHTML(key, id) {
+  const on = cfg.runes_on !== false;
   const pid = (cfg.runes || {})[id], page = pid && (runePages || []).find(p => p.id === pid);
   const open = runeMenu === key + ":" + id;
   const icon = pid && page ? `<img src="${esc(page.icon)}" alt="">` : `<img src="${RUNES_ICON}" alt="">`;
-  const title = pid ? (page ? page.name : "Ta page de runes") : "Runes du jeu";
+  const title = !on ? "Runes désactivées" : pid ? (page ? page.name : "Ta page de runes") : "Runes du jeu";
   let menu = "";
   if (open) {
     const items = runePages === null ? `<div class="none">Chargement…</div>`
       : !runePages.length ? `<div class="none">Lance League pour voir tes pages</div>`
-      : runePages.map(p => `<button data-runepage="${id}:${p.id}" class="${p.id === pid ? "on" : ""}"><img src="${esc(p.icon)}" alt="">${esc(p.name)}</button>`).join("");
+      : runePages.map(p => `<button data-runepage="${id}:${p.id}" class="${on && p.id === pid ? "on" : ""}"><img src="${esc(p.icon)}" alt="">${esc(p.name)}</button>`).join("");
+    // « Pas de runes auto » vaut pour tous les champions ; choisir une autre ligne les remet.
     menu = `<div class="rveil" data-runeclose></div><div class="rmenu">
-      <button data-runepage="${id}:0" class="game ${pid ? "" : "on"}"><img src="${RUNES_ICON}" alt="">Runes du jeu</button><hr>${items}</div>`;
+      <button data-runepage="${id}:0" class="game ${on && !pid ? "on" : ""}"><img src="${RUNES_ICON}" alt="">Runes du jeu</button><hr>${items}<hr>
+      <button class="switch ${on ? "" : "on"}" data-runeswitch="1">Pas de runes auto</button></div>`;
   }
-  return `<button class="rune${pid ? "" : " game"}${open ? " open" : ""}" data-rune="${key}:${id}" title="${esc(title)}">${icon}</button>${menu}`;
+  return `<button class="rune${pid ? "" : " game"}${on ? "" : " off"}${open ? " open" : ""}" data-rune="${key}:${id}" title="${esc(title)}">${icon}</button>${menu}`;
 }
 
 function render() {
@@ -488,9 +495,15 @@ stage.addEventListener("click", e => {
     if (runeMenu) fetch("/api/runes").then(r => r.ok ? r.json() : []).then(list => { runePages = list; if (runeMenu) render(); });
     return;
   }
+  if (b.dataset.runeswitch) {
+    cfg.runes_on = false;
+    runeMenu = null; editing = false;
+    render(); save(); return;
+  }
   if (b.dataset.runepage) {
     const [id, page] = b.dataset.runepage.split(":").map(Number);
     cfg.runes = cfg.runes || {};
+    cfg.runes_on = true;
     if (page) cfg.runes[id] = page; else delete cfg.runes[id];
     runeMenu = null; editing = false;
     render(); save(); return;

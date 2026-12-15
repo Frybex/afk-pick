@@ -35,6 +35,8 @@ pub struct Config {
     /// Page de runes choisie pour un champion (id du champion → id de la page).
     /// Absent : les runes recommandées par le jeu.
     pub runes: BTreeMap<i64, i64>,
+    /// AFK Pick s'occupe des runes (éteint si une autre appli le fait).
+    pub runes_on: bool,
 }
 
 impl Default for Config {
@@ -45,7 +47,7 @@ impl Default for Config {
             .collect();
         // Ban par défaut tant que la personne n'a rien mis : Maître Yi (11).
         champs.insert("BAN".into(), vec![11]);
-        Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new() }
+        Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true }
     }
 }
 
@@ -124,11 +126,17 @@ impl Config {
             Some(_) if strict => return None,
             Some(_) => {}
         }
-        Some(Config { enabled, roles, champs, runes })
+        let runes_on = match v.get("runes_on") {
+            None | Some(Value::Null) => true,
+            Some(Value::Bool(b)) => *b,
+            Some(_) if strict => return None,
+            Some(_) => true,
+        };
+        Some(Config { enabled, roles, champs, runes, runes_on })
     }
 
     pub fn to_json(&self) -> Value {
-        json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs, "runes": self.runes })
+        json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs, "runes": self.runes, "runes_on": self.runes_on })
     }
 
     pub fn load(path: &PathBuf) -> Config {

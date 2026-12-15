@@ -19,6 +19,9 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
 - Pour chaque rôle, tes champions **du préféré au moins préféré** (glisse-les pour changer l'ordre). S'il est banni ou pris, on passe au suivant.
   Tape le début d'un nom puis **Tab** (ou Entrée) pour ajouter le premier proposé.
 - Si le jeu te met à un autre rôle (autofill), AFK Pick prend dans tes champions du rôle 1, puis du rôle 2.
+- **Runes** : la petite icône à côté de chaque champion. Par défaut, les runes recommandées par le jeu ;
+  clique dessus pour prendre une de tes pages. **Pas de runes auto** (en bas de ce menu) laisse les runes
+  tranquilles pour tous tes champions, si tu utilises une autre appli pour ça.
 - **Bans** : dans l'ordre. Si le 1er est déjà banni ou qu'un allié veut le jouer, il passe au suivant : mets-en 2 ou 3.
   Par défaut : Maître Yi.
 - Le gros bouton **Lancer la file** lance la recherche depuis ton salon (et **Annuler** l'arrête).
