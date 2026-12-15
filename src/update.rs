@@ -24,7 +24,7 @@ const MANIFEST_ASSET: &str = "afk-pick-manifest.json";
 /// Ce qui est signé commence par ce préfixe : une signature faite pour autre chose ne passe pas.
 const CONTEXT: &[u8] = b"afk-pick-update-v1.";
 const FIRST_CHECK: Duration = Duration::from_secs(20);
-const CHECK_EVERY: Duration = Duration::from_secs(3 * 3600);
+const CHECK_EVERY: Duration = Duration::from_secs(3600);
 const MAX_EXE: usize = 50 * 1024 * 1024;
 /// Taille maximale de la fiche de version GitHub et du manifeste signé.
 const SMALL: usize = 512 * 1024;
@@ -48,6 +48,18 @@ pub fn check_now() {
     if let Some(tx) = NOW.get() {
         let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(());
     }
+}
+
+/// Fenêtre rouverte (raccourci du bureau, icône près de l'horloge) : fermer la fenêtre ne quitte pas
+/// AFK Pick, donc on vérifie ici aussi. Au plus une fois toutes les 10 minutes (limite de GitHub).
+pub fn check_soon() {
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.is_some_and(|t| t.elapsed() < Duration::from_secs(600)) {
+        return;
+    }
+    *last = Some(std::time::Instant::now());
+    check_now();
 }
 
 pub fn spawn(sh: Arc<Shared>) {

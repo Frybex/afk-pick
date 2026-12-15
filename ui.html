@@ -562,7 +562,7 @@ stage.addEventListener("pointerup", endDrag);
 stage.addEventListener("pointercancel", endDrag);
 
 // ---------- Mises à jour ----------
-// AFK Pick cherche tout seul au lancement puis toutes les 3 h ; on ne montre
+// AFK Pick cherche tout seul au lancement, à chaque ouverture de la fenêtre et toutes les heures ; on ne montre
 // quelque chose que quand une nouvelle version s'installe.
 function checkUpdate(s) {
   document.getElementById("ver").textContent = "v" + s.version;

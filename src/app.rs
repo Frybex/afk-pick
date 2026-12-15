@@ -19,6 +19,7 @@ static PROXY: OnceLock<Mutex<EventLoopProxy<Msg>>> = OnceLock::new();
 
 /// Ouvre la fenêtre (ou la ramène devant si elle est déjà ouverte).
 pub fn show() {
+    crate::update::check_soon();
     match PROXY.get() {
         Some(p) => {
             let _ = p.lock().unwrap_or_else(|e| e.into_inner()).send_event(Msg::Show);

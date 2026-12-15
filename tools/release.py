@@ -10,7 +10,7 @@
  4. manifeste signé avec ..\\afk-pick-secrets\\update_key.pem, vérifié avec la clé publique ;
  5. commit, tag vX.Y.Z, push, release GitHub avec afk-pick.exe et afk-pick-manifest.json.
 
-Les programmes déjà installés voient la nouvelle version dans les 3 heures (ou au prochain
+Les programmes déjà installés voient la nouvelle version dans l'heure (ou au prochain
 lancement) et se mettent à jour seuls, jamais pendant une file ou une sélection.
 """
 import argparse
