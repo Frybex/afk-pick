@@ -39,6 +39,8 @@ pub struct Config {
     pub runes_on: bool,
     /// Sorts d'invocateur choisis pour un champion ([D, F]). Absent : on n'y touche pas.
     pub spells: BTreeMap<i64, [i64; 2]>,
+    /// Touche de Saut éclair pour tous les champions : 0 = D, 1 = F. Absent : on n'y touche pas.
+    pub flash: Option<usize>,
 }
 
 impl Default for Config {
@@ -49,7 +51,7 @@ impl Default for Config {
             .collect();
         // Ban par défaut tant que la personne n'a rien mis : Maître Yi (11).
         champs.insert("BAN".into(), vec![11]);
-        Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true, spells: BTreeMap::new() }
+        Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true, spells: BTreeMap::new(), flash: None }
     }
 }
 
@@ -153,11 +155,19 @@ impl Config {
             Some(_) if strict => return None,
             Some(_) => {}
         }
-        Some(Config { enabled, roles, champs, runes, runes_on, spells })
+        let flash = match v.get("flash") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(k)) if k == "D" => Some(0),
+            Some(Value::String(k)) if k == "F" => Some(1),
+            Some(_) if strict => return None,
+            Some(_) => None,
+        };
+        Some(Config { enabled, roles, champs, runes, runes_on, spells, flash })
     }
 
     pub fn to_json(&self) -> Value {
-        json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs, "runes": self.runes, "runes_on": self.runes_on, "spells": self.spells })
+        json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs, "runes": self.runes, "runes_on": self.runes_on, "spells": self.spells,
+            "flash": self.flash.map(|i| if i == 0 { "D" } else { "F" }) })
     }
 
     pub fn load(path: &PathBuf) -> Config {

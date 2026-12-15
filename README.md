@@ -24,6 +24,8 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
   tranquilles pour tous tes champions, si tu utilises une autre appli pour ça.
 - **Sorts** : les deux petites cases à gauche des runes. Clique, choisis ton **D** puis ton **F** ;
   AFK Pick les met dès que ton champion est verrouillé. Vide : il garde ceux du client.
+  En bas du menu, **Saut éclair sur D / F** le met toujours sur ta touche, pour tous tes champions.
+  En jungle, Châtiment est toujours mis ; à un autre poste, il est remplacé par le sort conseillé par le jeu.
 - **Bans** : dans l'ordre. Si le 1er est déjà banni ou qu'un allié veut le jouer, il passe au suivant : mets-en 2 ou 3.
   Par défaut : Maître Yi.
 - Le gros bouton **Lancer la file** lance la recherche depuis ton salon (et **Annuler** l'arrête).

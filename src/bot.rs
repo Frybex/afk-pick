@@ -105,6 +105,8 @@ pub struct Bot {
     /// Sorts d'invocateur réglés pour cette sélection, et nombre d'essais.
     spells_done: bool,
     spells_tries: u32,
+    /// Sorts voulus pour cette sélection (calculés une fois), et s'il faut l'écrire dans le journal.
+    spells_want: Option<([i64; 2], bool)>,
     /// Dernier état de l'interrupteur des runes appliqué au client depuis la connexion.
     autorunes: Option<bool>,
     /// Noms des joueurs déjà cherchés (puuid → nom), pour afficher le chef du groupe.
@@ -426,6 +428,7 @@ impl Bot {
             self.runes_tries = 0;
             self.spells_done = false;
             self.spells_tries = 0;
+            self.spells_want = None;
             // Ta page choisie la partie d'avant a coupé les runes du jeu dans le client : on les remet.
             self.autorunes = None;
             sh.log(format!("Sélection des champions, rôle : {}", role_name(&role).unwrap_or("libre")));
@@ -453,7 +456,7 @@ impl Bot {
                 }
                 sh.set_status(format!("{} verrouillé, la partie va se lancer", sh.name(my_champion)));
                 if enabled {
-                    self.spells(api, sh, cfg, my_champion, &me.clone())?;
+                    self.spells(api, sh, cfg, my_champion, &me.clone(), &role.to_lowercase())?;
                 }
                 if enabled && cfg.runes_on {
                     self.runes(api, sh, cfg, my_champion)?;
@@ -570,18 +573,41 @@ impl Bot {
         Ok(())
     }
 
-    /// Une fois ton champion verrouillé : les sorts choisis pour lui (sinon on n'y touche pas).
-    fn spells(&mut self, api: &dyn Api, sh: &Shared, cfg: &Config, champ: i64, me: &Value) -> Result<(), ApiError> {
+    /// Une fois ton champion verrouillé, les sorts : ceux choisis pour lui (sinon ceux du client),
+    /// avec Châtiment obligatoire en jungle (et retiré ailleurs), et Saut éclair sur ta touche.
+    fn spells(&mut self, api: &dyn Api, sh: &Shared, cfg: &Config, champ: i64, me: &Value, pos: &str) -> Result<(), ApiError> {
         if self.spells_done || self.locked_at.is_none() {
             return Ok(());
         }
-        let Some(&[d, f]) = cfg.spells.get(&champ) else {
+        let current = [me["spell1Id"].as_i64().unwrap_or(0), me["spell2Id"].as_i64().unwrap_or(0)];
+        if self.spells_want.is_none() {
+            let chosen = cfg.spells.get(&champ).copied();
+            let mut want = chosen.unwrap_or(current);
+            if want.contains(&0) {
+                self.spells_done = true;
+                return Ok(());
+            }
+            if pos == "jungle" && !want.contains(&SMITE) {
+                // Châtiment à la place du sort qui n'est pas Saut éclair.
+                let i = if want[1] == FLASH { 0 } else { 1 };
+                want[i] = SMITE;
+            } else if !pos.is_empty() && pos != "jungle" && want.contains(&SMITE) {
+                let i = if want[0] == SMITE { 0 } else { 1 };
+                want[i] = self.recommended_spell(api, champ, pos, want[1 - i])?;
+            }
+            if let (Some(key), Some(i)) = (cfg.flash, want.iter().position(|&s| s == FLASH))
+                && i != key
+            {
+                want.swap(0, 1);
+            }
+            self.spells_want = Some((want, chosen.is_some() || want != current));
+        }
+        let Some(([d, f], log)) = self.spells_want else { return Ok(()) };
+        if current == [d, f] {
             self.spells_done = true;
-            return Ok(());
-        };
-        if me["spell1Id"].as_i64() == Some(d) && me["spell2Id"].as_i64() == Some(f) {
-            self.spells_done = true;
-            sh.log(format!("Sorts : {} et {}", spell_name(d), spell_name(f)));
+            if log {
+                sh.log(format!("Sorts : {} et {}", spell_name(d), spell_name(f)));
+            }
             return Ok(());
         }
         if self.spells_tries >= 3 {
@@ -600,6 +626,20 @@ impl Bot {
             Err(e) => return Err(e),
         }
         Ok(())
+    }
+
+    /// Sort conseillé par le jeu pour ce champion à ce poste (autre que Châtiment et `other`).
+    fn recommended_spell(&self, api: &dyn Api, champ: i64, pos: &str, other: i64) -> Result<i64, ApiError> {
+        let path = format!("/lol-perks/v1/recommended-pages/champion/{champ}/position/{pos}/map/11");
+        let pages = api.get(&path)?.unwrap_or_default();
+        let found = pages
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|p| p["summonerSpellIds"].as_array().cloned().unwrap_or_default())
+            .filter_map(|s| s.as_i64())
+            .find(|&s| s != SMITE && s != other && s != 0);
+        Ok(found.unwrap_or(if other == IGNITE { TELEPORT } else { IGNITE }))
     }
 
     /// Attente au hasard entre `min` et `max` millisecondes (rien pendant les tests).
@@ -821,6 +861,11 @@ impl Bot {
         Ok(())
     }
 }
+
+const FLASH: i64 = 4;
+const SMITE: i64 = 11;
+const TELEPORT: i64 = 12;
+const IGNITE: i64 = 14;
 
 /// Nom français d'un sort d'invocateur (pour le journal).
 fn spell_name(id: i64) -> &'static str {
@@ -1273,5 +1318,46 @@ mod tests {
         }
         assert_eq!(calls(&f), vec![c("PATCH", "lock", Some(64)), c("PATCH", "my-selection", Some(11))]);
         assert_eq!(sh.lock().log.iter().filter(|l| l.1 == "Sorts : Châtiment et Saut éclair").count(), 1);
+    }
+
+    /// Sélection où le client a déjà mis des sorts (D, F) sur ma case.
+    fn with_spells(role: &str, d: i64, f: i64) -> Value {
+        let mut s = session(role, true, false, &[], 0);
+        s["myTeam"][0]["spell1Id"] = json!(d);
+        s["myTeam"][0]["spell2Id"] = json!(f);
+        s
+    }
+
+    fn spells_after(cfg: &Config, sess: Value) -> (Vec<(String, String, Option<i64>)>, Value) {
+        let sh = shared(cfg.clone());
+        let f = fake(sess);
+        let mut bot = Bot::default();
+        for _ in 0..4 {
+            bot.champ_select(&f, &sh, cfg).unwrap();
+        }
+        let me = f.sess.borrow()["myTeam"][0].clone();
+        (calls(&f), json!([me["spell1Id"], me["spell2Id"]]))
+    }
+
+    #[test]
+    fn chatiment_obligatoire_en_jungle_et_flash_sur_sa_touche() {
+        let mut cfg = config(&[]);
+        cfg.spells.insert(64, [4, 14]); // Saut éclair + Embrasement choisis pour Lee Sin
+        cfg.flash = Some(1); // Saut éclair sur F
+        let (_, spells) = spells_after(&cfg, with_spells("jungle", 4, 14));
+        assert_eq!(spells, json!([11, 4]));
+    }
+
+    #[test]
+    fn sorts_du_client_on_corrige_seulement_ce_qui_cloche() {
+        let mut cfg = config(&[]);
+        cfg.flash = Some(0);
+        // Rien de choisi, le client a déjà Châtiment et Saut éclair sur D : on ne touche à rien.
+        let (calls, spells) = spells_after(&cfg, with_spells("jungle", 4, 11));
+        assert_eq!(calls, vec![c("PATCH", "lock", Some(64))]);
+        assert_eq!(spells, json!([4, 11]));
+        // Autofill au milieu avec Châtiment : remplacé (Embrasement), Saut éclair reste sur D.
+        let (_, spells) = spells_after(&cfg, with_spells("middle", 11, 4));
+        assert_eq!(spells, json!([4, 14]));
     }
 }

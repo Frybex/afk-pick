@@ -156,6 +156,11 @@
   .sgrid button { height: 40px; padding: 0; justify-content: center; border: 1px solid transparent; }
   .sgrid button.on { border-color: var(--gold); }
   .sgrid img { width: 34px; height: 34px; }
+  .fkey { display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 8px; font-size: 14px; color: var(--muted); }
+  .fkey span { flex: 1; }
+  .rmenu .fkey button { width: 38px; height: 34px; justify-content: center; padding: 0; border: 1px solid var(--line);
+                        font: 700 16px var(--title); color: var(--muted); }
+  .rmenu .fkey button.on { border-color: var(--gold); color: var(--gold); }
   .rmenu .switch { color: var(--muted); font-weight: 600; padding-left: 12px; }
   .rmenu .switch.on { color: var(--gold); }
   .rmenu .switch:hover { color: var(--cream); }
@@ -436,7 +441,8 @@ function spellHTML(key, id) {
       : `<div class="none">Chargement…</div>`;
     menu = `<div class="rveil" data-runeclose></div><div class="rmenu smenu">
       <button data-spellreset="${id}" class="game ${pair ? "" : "on"}">Comme dans le client</button><hr>
-      <div class="slots2">${slot(0, "D")}${slot(1, "F")}</div><div class="sgrid">${grid}</div></div>`;
+      <div class="slots2">${slot(0, "D")}${slot(1, "F")}</div><div class="sgrid">${grid}</div><hr>
+      <div class="fkey"><span>Saut éclair sur</span>${["D", "F"].map(k => `<button data-flashkey="${k}" class="${cfg.flash === k ? "on" : ""}">${k}</button>`).join("")}</div></div>`;
   }
   return `<button class="spells${pair ? "" : " none"}${open ? " open" : ""}" data-spell="${key}:${id}" title="${pair ? "Tes sorts" : "Sorts du client"}">${mini}</button>${menu}`;
 }
@@ -562,8 +568,14 @@ stage.addEventListener("click", e => {
   if (b.dataset.spell) {
     const open = spellMenu !== b.dataset.spell;
     spellMenu = open ? b.dataset.spell : null; runeMenu = null; editing = open;
-    spellDraft = open ? [...((cfg.spells || {})[+b.dataset.spell.split(":")[1]] || [0, 0])] : [0, 0];
-    spellSlot = 0;
+    const [list, champ] = b.dataset.spell.split(":");
+    spellDraft = open ? [...((cfg.spells || {})[+champ] || [0, 0])] : [0, 0];
+    // Jungle sans sorts choisis : on part de Châtiment (+ Saut éclair sur sa touche si elle est réglée).
+    if (open && list === "JUNGLE" && !spellDraft[0] && !spellDraft[1]) {
+      const fk = cfg.flash === "F" ? 1 : cfg.flash === "D" ? 0 : -1;
+      if (fk >= 0) { spellDraft[fk] = 4; spellDraft[1 - fk] = 11; } else spellDraft = [11, 0];
+    }
+    spellSlot = spellDraft[0] ? 1 : 0;
     render(); return;
   }
   if (b.dataset.spellslot) { spellSlot = +b.dataset.spellslot; render(); return; }
@@ -571,7 +583,19 @@ stage.addEventListener("click", e => {
     cfg.spells = cfg.spells || {}; delete cfg.spells[b.dataset.spellreset];
     spellMenu = null; editing = false; render(); save(); return;
   }
+  if (b.dataset.flashkey) {
+    cfg.flash = cfg.flash === b.dataset.flashkey ? null : b.dataset.flashkey;
+    // Saut éclair déjà choisi : il passe sur la bonne touche, partout.
+    const fk = cfg.flash === "D" ? 0 : cfg.flash === "F" ? 1 : -1;
+    if (fk >= 0) {
+      for (const pair of Object.values(cfg.spells || {})) if (pair.indexOf(4) === 1 - fk) pair.reverse();
+      if (spellDraft.indexOf(4) === 1 - fk) spellDraft.reverse();
+    }
+    render(); save(); return;
+  }
   if (b.dataset.spellpick) {
+    // Saut éclair va toujours sur sa touche quand elle est réglée.
+    if (+b.dataset.spellpick === 4 && cfg.flash) spellSlot = cfg.flash === "D" ? 0 : 1;
     const s = +b.dataset.spellpick, other = 1 - spellSlot;
     // Déjà dans l'autre case : on échange (Saut éclair passe de D à F…).
     if (spellDraft[other] === s) spellDraft[other] = spellDraft[spellSlot];
