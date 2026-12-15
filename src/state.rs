@@ -172,6 +172,8 @@ pub struct Inner {
     pub champions_live: bool,
     /// Rôles que le client affiche dans le salon, une fois vérifiés par le robot.
     pub lobby_roles: Option<[String; 2]>,
+    /// Nom du chef du groupe quand ce n'est pas toi (seul le chef peut lancer la file).
+    pub leader: Option<String>,
     /// Mode de la partie dans le client (« Classé en solo/duo »…), vide hors salon.
     pub queue: String,
     /// Secondes passées en file et temps estimé, pendant la recherche.
@@ -203,6 +205,7 @@ impl Shared {
                 owned: HashSet::new(),
                 champions_live: false,
                 lobby_roles: None,
+                leader: None,
                 queue: String::new(),
                 queue_time: None,
                 update: String::new(),
@@ -276,6 +279,7 @@ impl Shared {
             "log": log,
             "config": s.config.to_json(),
             "lobby_roles": s.lobby_roles,
+            "leader": s.leader,
             "champions_live": s.champions_live,
             "queue": s.queue,
             "queue_time": s.queue_time.map(|(t, e)| json!({ "elapsed": t, "estimate": e })),

@@ -195,6 +195,9 @@
   /* Le bouton façon « Trouver un match » du client : trapèze au bas arrondi, contour turquoise
      qui vire au bleu en bas, dégradé ardoise vers turquoise. Au survol il s'éclaire, le contour
      devient cyan clair et un reflet le traverse. Gris quand c'est en pause. */
+  /* Nom du chef sous le bouton ; la place est toujours gardée pour que rien ne bouge */
+  .chef { height: 20px; font-size: 14px; font-weight: 600; color: var(--muted); }
+  .chef b { color: var(--cream); font-weight: 700; }
   .autobox { width: 100%; margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .auto { position: relative; width: 278px; height: 66px; display: grid; place-items: center; transition: filter .2s, transform .1s; }
   .auto:focus { outline: none; }
@@ -311,6 +314,7 @@
         </svg>
         <b><i class="dot"></i><span id="autoTitle"></span></b>
       </button>
+      <span class="chef" id="chef"></span>
     </div>
   </section>
 
@@ -440,17 +444,19 @@ function renderAuto() {
 }
 
 // Gros bouton : lance la file depuis le salon, ou la quitte.
-let phase = "", connected = false, pinUntil = 0;
+let phase = "", connected = false, pinUntil = 0, leader = null;
 function renderPlay() {
   const b = document.getElementById("auto");
   const label = !connected ? "Lancer la file"
     : { Lobby: "Lancer la file", Matchmaking: "Annuler", ReadyCheck: "Partie trouvée",
         ChampSelect: "Sélection", GameStart: "En partie", InProgress: "En partie", Reconnect: "En partie" }[phase] || "Lancer la file";
-  const live = connected && (phase === "Lobby" || phase === "Matchmaking");
+  const notChef = connected && leader !== null && (phase === "Lobby" || phase === "Matchmaking");
+  const live = connected && (phase === "Lobby" || phase === "Matchmaking") && !notChef;
   b.disabled = !live;
   b.classList.toggle("off", !live && !["ReadyCheck", "ChampSelect"].includes(phase));
   b.classList.toggle("searching", connected && phase === "Matchmaking");
-  document.getElementById("autoTitle").textContent = label;
+  document.getElementById("autoTitle").textContent = notChef ? "Pas le chef" : label;
+  document.getElementById("chef").innerHTML = notChef && leader ? `Chef : <b>${esc(leader)}</b>` : "";
 }
 
 // ---------- Actions ----------
@@ -693,6 +699,7 @@ async function poll() {
     // Juste après un clic, une réponse partie avant le clic ne doit pas remettre l'ancien bouton.
     if (connected !== s.connected) { connected = s.connected; renderAuto(); }
     if (Date.now() > pinUntil) phase = s.phase;
+    leader = s.leader ?? null;
     if (s.config.enabled !== cfg.enabled && !editing) { cfg.enabled = s.config.enabled; renderAuto(); }
     renderPlay();
     checkRoles(s);

@@ -3,7 +3,7 @@
 use crate::lcu::{Api, ApiError, Lcu};
 use crate::state::{Config, Shared, role_name};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
 
@@ -104,6 +104,8 @@ pub struct Bot {
     runes_tries: u32,
     /// Dernier état de l'interrupteur des runes appliqué au client depuis la connexion.
     autorunes: Option<bool>,
+    /// Noms des joueurs déjà cherchés (puuid → nom), pour afficher le chef du groupe.
+    player_names: HashMap<String, String>,
 }
 
 impl Bot {
@@ -206,6 +208,7 @@ impl Bot {
         }
         sh.lock().phase = phase.clone();
         self.queue_info(api, sh, &phase)?;
+        self.leader(api, sh, &phase)?;
         let (cfg, _) = sh.config();
         if cfg.enabled && self.autorunes != Some(cfg.runes_on) {
             let switched = self.autorunes.is_some();
@@ -284,6 +287,46 @@ impl Bot {
         // Liste des champions possédés pas encore prête : on considère qu'ils le sont tous.
         s.owned = if mine.is_empty() { every.iter().map(|c| c.0).collect() } else { mine.iter().map(|c| c.0).collect() };
         Ok(())
+    }
+
+    /// Chef du groupe, quand ce n'est pas toi : le bouton « Lancer la file » ne marche que pour lui.
+    fn leader(&mut self, api: &dyn Api, sh: &Shared, phase: &str) -> Result<(), ApiError> {
+        let lobby = match phase {
+            "Lobby" | "Matchmaking" => api.get("/lol-lobby/v2/lobby")?,
+            _ => None,
+        };
+        let leader = match lobby {
+            Some(lobby) if !flag(&lobby["localMember"], "isLeader") => {
+                let puuid = lobby["members"]
+                    .as_array()
+                    .and_then(|m| m.iter().find(|x| flag(x, "isLeader")))
+                    .and_then(|x| x["puuid"].as_str())
+                    .unwrap_or("")
+                    .to_string();
+                Some(self.player_name(api, &puuid)?)
+            }
+            _ => None,
+        };
+        sh.lock().leader = leader;
+        Ok(())
+    }
+
+    fn player_name(&mut self, api: &dyn Api, puuid: &str) -> Result<String, ApiError> {
+        if puuid.is_empty() {
+            return Ok(String::new());
+        }
+        if let Some(n) = self.player_names.get(puuid) {
+            return Ok(n.clone());
+        }
+        let who = api.get(&format!("/lol-summoner/v2/summoners/puuid/{puuid}"))?.unwrap_or_default();
+        let name = who["gameName"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .or(who["displayName"].as_str())
+            .unwrap_or("")
+            .to_string();
+        self.player_names.insert(puuid.to_string(), name.clone());
+        Ok(name)
     }
 
     /// Règle les deux rôles du salon, une fois par salon et par choix de rôles,

@@ -96,7 +96,10 @@ fn handle(mut rq: Request, sh: &Shared, lcu: &Lcu, icons: &Icons) {
             let start = !body.contains("stop");
             let (method, what) = if start { ("POST", "Recherche de partie lancée") } else { ("DELETE", "File quittée") };
             // Le client répond 404 hors salon, ce que l'API lit comme « rien » : on vérifie la phase avant.
-            let phase = sh.lock().phase.clone();
+            let (phase, chef) = { let s = sh.lock(); (s.phase.clone(), s.leader.is_none()) };
+            if !chef {
+                return send_json(rq, 409, &json!({ "error": "Seul le chef du groupe peut lancer la file" }));
+            }
             let allowed = if start { phase == "Lobby" } else { phase == "Matchmaking" };
             match allowed.then(|| lcu.call(method, "/lol-lobby/v2/lobby/matchmaking/search", None)) {
                 Some(Ok(_)) => {
