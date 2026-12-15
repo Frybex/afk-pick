@@ -10,7 +10,8 @@ bannit et choisit ton champion à ta place, selon le rôle que tu reçois.
 3. Double-clique dessus. Si Windows affiche « Windows a protégé votre ordinateur », clique sur
    **Informations complémentaires**, puis **Exécuter quand même** (le programme n'est pas signé par un éditeur payant).
 
-La fenêtre d'AFK Pick s'ouvre. Quand tu la fermes, il continue dans l'icône du trône à côté
+La fenêtre d'AFK Pick s'ouvre, et il s'ajoute au menu Démarrer : pour le relancer, tape « AFK Pick »
+dans la recherche Windows. Quand tu fermes la fenêtre, il continue dans l'icône du trône à côté
 de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'arrêter.
 
 ## Régler
