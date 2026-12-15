@@ -58,6 +58,9 @@
            border-radius: 13px; font-size: 14px; font-weight: 600; color: #bff5ee;
            background: rgb(10 200 185 / .12); border: 1px solid rgb(10 200 185 / .45); transition: background .15s, border-color .15s; }
   .pilot.off { color: var(--muted); background: var(--field); border-color: var(--line); }
+  /* Clic : désactive / réactive AFK Pick */
+  .pilot:hover { filter: brightness(1.25); }
+  .pilot.paused { color: #f0a8a0; background: rgb(200 70 60 / .12); border-color: rgb(200 70 60 / .5); }
   .bar .space { flex: 1; align-self: stretch; }
   .win { display: none; }
   html.app .win { display: flex; align-self: stretch; }
@@ -294,7 +297,7 @@
     <p class="phase" id="phase"></p>
     <div class="slots" id="slots"></div>
     <div class="autobox">
-      <div class="pilot off" id="pilot"><span id="pilotText">Pas connecté</span></div>
+      <button class="pilot off" id="pilot"><span id="pilotText">Pas connecté</span></button>
       <button class="auto" id="auto">
         <svg viewBox="0 0 278 66" preserveAspectRatio="none" aria-hidden="true">
           <defs>
@@ -435,13 +438,16 @@ function render() {
   renderAuto();
 }
 
-// Pastille au-dessus du bouton : connecté au client League ou non.
-// Plus de pause : AFK Pick reste toujours en marche (une ancienne pause est levée).
+// Pastille au-dessus du bouton : connecté ou non, et un clic désactive AFK Pick
+// (plus d'acceptation, de rôles, de choix, de bans ni de runes) ou le réactive.
 function renderAuto() {
-  document.getElementById("pilot").classList.toggle("off", !connected);
-  document.getElementById("pilotText").textContent = connected ? "Connecté" : "Pas connecté";
-  if (cfg && !cfg.enabled) { cfg.enabled = true; save(); }
+  const on = !cfg || cfg.enabled, p = document.getElementById("pilot");
+  p.classList.toggle("off", on && !connected);
+  p.classList.toggle("paused", !on);
+  document.getElementById("pilotText").textContent = !on ? "Désactivé" : connected ? "Connecté" : "Pas connecté";
+  p.title = on ? "Clique pour désactiver AFK Pick" : "Clique pour réactiver AFK Pick";
 }
+document.getElementById("pilot").onclick = () => { cfg.enabled = !cfg.enabled; renderAuto(); save(); };
 
 // Gros bouton : lance la file depuis le salon, ou la quitte.
 let phase = "", connected = false, pinUntil = 0, leader = null;
@@ -466,7 +472,6 @@ document.getElementById("auto").onclick = async () => {
   phase = stop ? "Lobby" : "Matchmaking"; pinUntil = Date.now() + 1500; renderPlay();
   const r = await fetch("/api/queue", { method: "POST", body: stop ? "stop" : "start" });
   if (!r.ok) { phase = before; pinUntil = 0; renderPlay(); toast((await r.json()).error || "Le client n'a pas répondu"); }
-  else if (!stop && !cfg.enabled) { cfg.enabled = true; renderAuto(); }
   poll();
 };
 

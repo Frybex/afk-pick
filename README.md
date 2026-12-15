@@ -26,6 +26,7 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
   Par défaut : Maître Yi.
 - Le gros bouton **Lancer la file** lance la recherche depuis ton salon (et **Annuler** l'arrête).
 - Au-dessus du bouton, **Connecté / Pas connecté** dit si AFK Pick voit ton client League.
+  Clique dessus pour le passer en **Désactivé** : il ne fait plus rien (re-clic pour le réactiver).
 
 En sélection, AFK Pick pré-choisit ton champion dès les premières secondes (tes alliés le voient et ne le bannissent pas),
 puis bannit et verrouille à ton tour, après quelques secondes comme un humain, sans jamais laisser filer le temps.

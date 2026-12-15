@@ -103,11 +103,6 @@ fn handle(mut rq: Request, sh: &Shared, lcu: &Lcu, icons: &Icons) {
             let allowed = if start { phase == "Lobby" } else { phase == "Matchmaking" };
             match allowed.then(|| lcu.call(method, "/lol-lobby/v2/lobby/matchmaking/search", None)) {
                 Some(Ok(_)) => {
-                    if start && !sh.config().0.enabled {
-                        let mut c = sh.config().0;
-                        c.enabled = true;
-                        sh.set_config(c);
-                    }
                     sh.log(what);
                     // Nouvelle phase tout de suite, sans attendre le prochain passage du robot :
                     // le bouton passe à « Annuler » dès le clic.
