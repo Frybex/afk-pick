@@ -102,6 +102,9 @@ pub struct Bot {
     /// Runes réglées pour cette sélection, et nombre d'essais.
     runes_done: bool,
     runes_tries: u32,
+    /// Sorts d'invocateur réglés pour cette sélection, et nombre d'essais.
+    spells_done: bool,
+    spells_tries: u32,
     /// Dernier état de l'interrupteur des runes appliqué au client depuis la connexion.
     autorunes: Option<bool>,
     /// Noms des joueurs déjà cherchés (puuid → nom), pour afficher le chef du groupe.
@@ -421,6 +424,8 @@ impl Bot {
             self.locked_at = None;
             self.runes_done = false;
             self.runes_tries = 0;
+            self.spells_done = false;
+            self.spells_tries = 0;
             // Ta page choisie la partie d'avant a coupé les runes du jeu dans le client : on les remet.
             self.autorunes = None;
             sh.log(format!("Sélection des champions, rôle : {}", role_name(&role).unwrap_or("libre")));
@@ -447,6 +452,9 @@ impl Bot {
                     sh.log(format!("{} verrouillé", sh.name(my_champion)));
                 }
                 sh.set_status(format!("{} verrouillé, la partie va se lancer", sh.name(my_champion)));
+                if enabled {
+                    self.spells(api, sh, cfg, my_champion, &me.clone())?;
+                }
                 if enabled && cfg.runes_on {
                     self.runes(api, sh, cfg, my_champion)?;
                 }
@@ -556,6 +564,38 @@ impl Bot {
             Err(ApiError::Http(_)) => {
                 self.runes_done = true;
                 sh.log("Ta page de runes n'existe plus : runes du jeu gardées");
+            }
+            Err(e) => return Err(e),
+        }
+        Ok(())
+    }
+
+    /// Une fois ton champion verrouillé : les sorts choisis pour lui (sinon on n'y touche pas).
+    fn spells(&mut self, api: &dyn Api, sh: &Shared, cfg: &Config, champ: i64, me: &Value) -> Result<(), ApiError> {
+        if self.spells_done || self.locked_at.is_none() {
+            return Ok(());
+        }
+        let Some(&[d, f]) = cfg.spells.get(&champ) else {
+            self.spells_done = true;
+            return Ok(());
+        };
+        if me["spell1Id"].as_i64() == Some(d) && me["spell2Id"].as_i64() == Some(f) {
+            self.spells_done = true;
+            sh.log(format!("Sorts : {} et {}", spell_name(d), spell_name(f)));
+            return Ok(());
+        }
+        if self.spells_tries >= 3 {
+            self.spells_done = true;
+            sh.log("Le client n'a pas pris tes sorts");
+            return Ok(());
+        }
+        self.spells_tries += 1;
+        let body = json!({ "spell1Id": d, "spell2Id": f });
+        match api.call("PATCH", "/lol-champ-select/v1/session/my-selection", Some(&body)) {
+            Ok(_) => {} // vérifié au prochain passage
+            Err(ApiError::Http(_)) => {
+                self.spells_done = true;
+                sh.log("Le client refuse tes sorts");
             }
             Err(e) => return Err(e),
         }
@@ -782,6 +822,23 @@ impl Bot {
     }
 }
 
+/// Nom français d'un sort d'invocateur (pour le journal).
+fn spell_name(id: i64) -> &'static str {
+    match id {
+        1 => "Purge",
+        3 => "Fatigue",
+        4 => "Saut éclair",
+        6 => "Fantôme",
+        7 => "Soins",
+        11 => "Châtiment",
+        12 => "Téléportation",
+        14 => "Embrasement",
+        21 => "Barrière",
+        32 => "Marque",
+        _ => "un sort",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -817,6 +874,14 @@ mod tests {
                 let id = body.and_then(Value::as_i64).unwrap_or(0);
                 self.calls.borrow_mut().push((method.to_string(), "currentpage".into(), Some(id)));
                 *self.page.borrow_mut() = (id, format!("Page {id}"));
+                return Ok(None);
+            }
+            if path.ends_with("/my-selection") {
+                let b = body.cloned().unwrap_or_default();
+                self.calls.borrow_mut().push((method.to_string(), "my-selection".into(), b["spell1Id"].as_i64()));
+                let mut s = self.sess.borrow_mut();
+                s["myTeam"][0]["spell1Id"] = b["spell1Id"].clone();
+                s["myTeam"][0]["spell2Id"] = b["spell2Id"].clone();
                 return Ok(None);
             }
             // Choisir et valider d'un coup (« completed »), comme le vrai client l'accepte.
@@ -1194,5 +1259,19 @@ mod tests {
         }
         assert_eq!(calls(&f), vec![c("PATCH", "lock", Some(64))]);
         assert!(!sh.lock().log.iter().any(|l| l.1.starts_with("Runes")));
+    }
+
+    #[test]
+    fn sorts_choisis_pour_le_champion() {
+        let mut cfg = config(&[]);
+        cfg.spells.insert(64, [11, 4]);
+        let sh = shared(cfg.clone());
+        let f = fake(session("jungle", true, false, &[], 0));
+        let mut bot = Bot::default();
+        for _ in 0..4 {
+            bot.champ_select(&f, &sh, &cfg).unwrap();
+        }
+        assert_eq!(calls(&f), vec![c("PATCH", "lock", Some(64)), c("PATCH", "my-selection", Some(11))]);
+        assert_eq!(sh.lock().log.iter().filter(|l| l.1 == "Sorts : Châtiment et Saut éclair").count(), 1);
     }
 }

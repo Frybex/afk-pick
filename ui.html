@@ -104,7 +104,7 @@
   html.noicons .rname { display: inline; }
 
   ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-  li { display: flex; align-items: center; gap: 12px; height: 60px; padding: 0 8px 0 12px; position: relative;
+  li { display: flex; align-items: center; gap: 9px; height: 60px; padding: 0 6px 0 10px; position: relative;
        background: var(--field); border: 1px solid transparent; border-radius: 4px;
        user-select: none; touch-action: none; transition: transform .18s ease, border-color .12s; }
   li:hover { border-color: var(--line); }
@@ -137,6 +137,25 @@
   .rmenu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 2px; }
   .rmenu .none { padding: 8px; color: var(--muted); font-size: 15px; }
   .rune.off { opacity: .35; filter: grayscale(1); }
+  /* Sorts d'invocateur : deux petites icônes à gauche des runes */
+  .spells { display: flex; flex-direction: column; gap: 2px; padding: 2px; border-radius: 4px; flex: none; border: 1px solid transparent;
+            margin-right: -4px;
+            transition: border-color .12s, transform .12s; }
+  .spells:hover, .spells.open { border-color: var(--gold-dark); transform: scale(1.06); }
+  .spells img, .spells i { width: 21px; height: 21px; border: 1px solid var(--gold-dark); background: var(--bg); display: block; }
+  .spells.none i { border-style: dashed; opacity: .6; }
+  .smenu { width: 232px; }
+  .smenu .game { padding-left: 12px; }
+  .slots2 { display: flex; gap: 8px; padding: 2px 4px 8px; }
+  .slots2 .sk { flex: 1; height: 46px; justify-content: center; gap: 10px; border: 1px solid var(--line); }
+  .slots2 .sk.on { border-color: var(--gold); background: var(--field); }
+  .slots2 .sk span { font: 700 16px var(--title); color: var(--gold); }
+  .slots2 .sk img, .slots2 .sk i { width: 32px; height: 32px; display: block; border: 1px dashed var(--line); }
+  .slots2 .sk img { border: 1px solid var(--gold-dark); }
+  .sgrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 0 4px 2px; }
+  .sgrid button { height: 40px; padding: 0; justify-content: center; border: 1px solid transparent; }
+  .sgrid button.on { border-color: var(--gold); }
+  .sgrid img { width: 34px; height: 34px; }
   .rmenu .switch { color: var(--muted); font-weight: 600; padding-left: 12px; }
   .rmenu .switch.on { color: var(--gold); }
   .rmenu .switch:hover { color: var(--cream); }
@@ -348,6 +367,10 @@ const ROLES = [["TOP","Haut"],["JUNGLE","Jungle"],["MIDDLE","Milieu"],["BOTTOM",
 const ROLE_NAME = Object.fromEntries(ROLES);
 const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 let runeMenu = null, runePages = null;
+// Sorts d'invocateur : menu ouvert (« clé:champion »), case en cours (0 = D, 1 = F), choix en cours.
+let spellMenu = null, spellSlot = 0, spellDraft = [0, 0], spellList = [];
+fetch("/api/spells").then(r => r.ok ? r.json() : []).then(l => { spellList = l; if (l.length && cfg && !editing) render(); });
+const spellIcon = id => (spellList.find(s => s.id === id) || {}).icon;
 const RUNES_ICON = "/lol-game-data/assets/v1/perk-images/Styles/RunesIcon.png";
 let cfg = null, champs = [], champsLive = false, byId = {}, editing = false, pendingRoles = null, lastUpdate = "", pickerSlot = null;
 
@@ -393,7 +416,7 @@ function listHTML(key, emptyText) {
       <span class="n">${j + 1}</span>
       <img src="/icon/${id}.png" alt="">
       <span class="name">${esc(byId[id] || "Champion " + id)}</span>
-      ${key === "BAN" ? "" : runeHTML(key, id)}
+      ${key === "BAN" ? "" : spellHTML(key, id) + runeHTML(key, id)}
       <button class="del" title="Retirer" data-del="${key}:${j}">${X}</button>
     </li>`).join("");
   return (ids.length ? `<ol data-axis="${key === "BAN" ? "x" : "y"}">${items}</ol>` : `<div class="empty">${emptyText}</div>`)
@@ -401,6 +424,23 @@ function listHTML(key, emptyText) {
 }
 
 // Icône de runes d'un champion, et son menu quand il est ouvert.
+// Sorts d'un champion : deux petites icônes (vides = ceux du client), menu D / F au clic.
+function spellHTML(key, id) {
+  const pair = (cfg.spells || {})[id], open = spellMenu === key + ":" + id;
+  const mini = pair ? pair.map(s => `<img src="${esc(spellIcon(s) || "")}" alt="">`).join("") : `<i></i><i></i>`;
+  let menu = "";
+  if (open) {
+    const slot = (n, label) => `<button data-spellslot="${n}" class="sk${spellSlot === n ? " on" : ""}"><span>${label}</span>${spellDraft[n] ? `<img src="${esc(spellIcon(spellDraft[n]) || "")}" alt="">` : "<i></i>"}</button>`;
+    const grid = spellList.length
+      ? spellList.map(s => `<button data-spellpick="${s.id}" title="${esc(s.name)}" class="${spellDraft.includes(s.id) ? "on" : ""}"><img src="${esc(s.icon)}" alt=""></button>`).join("")
+      : `<div class="none">Chargement…</div>`;
+    menu = `<div class="rveil" data-runeclose></div><div class="rmenu smenu">
+      <button data-spellreset="${id}" class="game ${pair ? "" : "on"}">Comme dans le client</button><hr>
+      <div class="slots2">${slot(0, "D")}${slot(1, "F")}</div><div class="sgrid">${grid}</div></div>`;
+  }
+  return `<button class="spells${pair ? "" : " none"}${open ? " open" : ""}" data-spell="${key}:${id}" title="${pair ? "Tes sorts" : "Sorts du client"}">${mini}</button>${menu}`;
+}
+
 function runeHTML(key, id) {
   const on = cfg.runes_on !== false;
   const pid = (cfg.runes || {})[id], page = pid && (runePages || []).find(p => p.id === pid);
@@ -490,7 +530,7 @@ document.getElementById("auto").onclick = async () => {
 
 const stage = document.getElementById("stage");
 stage.addEventListener("click", e => {
-  if (e.target.matches("[data-runeclose]")) { runeMenu = null; editing = false; render(); return; }
+  if (e.target.matches("[data-runeclose]")) { runeMenu = spellMenu = null; editing = false; render(); return; }
   const b = e.target.closest("button");
   if (!b || b.id === "auto") {
     if (pickerSlot !== null && !e.target.closest(".picker")) { pickerSlot = null; render(); }
@@ -518,6 +558,31 @@ stage.addEventListener("click", e => {
     render();
     if (runeMenu) fetch("/api/runes").then(r => r.ok ? r.json() : []).then(list => { runePages = list; if (runeMenu) render(); });
     return;
+  }
+  if (b.dataset.spell) {
+    const open = spellMenu !== b.dataset.spell;
+    spellMenu = open ? b.dataset.spell : null; runeMenu = null; editing = open;
+    spellDraft = open ? [...((cfg.spells || {})[+b.dataset.spell.split(":")[1]] || [0, 0])] : [0, 0];
+    spellSlot = 0;
+    render(); return;
+  }
+  if (b.dataset.spellslot) { spellSlot = +b.dataset.spellslot; render(); return; }
+  if (b.dataset.spellreset) {
+    cfg.spells = cfg.spells || {}; delete cfg.spells[b.dataset.spellreset];
+    spellMenu = null; editing = false; render(); save(); return;
+  }
+  if (b.dataset.spellpick) {
+    const s = +b.dataset.spellpick, other = 1 - spellSlot;
+    // Déjà dans l'autre case : on échange (Saut éclair passe de D à F…).
+    if (spellDraft[other] === s) spellDraft[other] = spellDraft[spellSlot];
+    spellDraft[spellSlot] = s;
+    if (spellDraft[0] && spellDraft[1]) {
+      const champ = +spellMenu.split(":")[1];
+      cfg.spells = cfg.spells || {}; cfg.spells[champ] = [...spellDraft];
+      save();
+      if (spellSlot === 1 || other === 0) { spellMenu = null; editing = false; render(); return; }
+    }
+    spellSlot = other; render(); return;
   }
   if (b.dataset.runeswitch) {
     cfg.runes_on = false;
@@ -550,7 +615,7 @@ stage.addEventListener("click", e => {
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   if (pickerSlot !== null) { pickerSlot = null; render(); }
-  if (runeMenu !== null) { runeMenu = null; editing = false; render(); }
+  if (runeMenu !== null || spellMenu !== null) { runeMenu = spellMenu = null; editing = false; render(); }
 });
 
 // Recherche de champion

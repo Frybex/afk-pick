@@ -37,6 +37,8 @@ pub struct Config {
     pub runes: BTreeMap<i64, i64>,
     /// AFK Pick s'occupe des runes (éteint si une autre appli le fait).
     pub runes_on: bool,
+    /// Sorts d'invocateur choisis pour un champion ([D, F]). Absent : on n'y touche pas.
+    pub spells: BTreeMap<i64, [i64; 2]>,
 }
 
 impl Default for Config {
@@ -47,7 +49,7 @@ impl Default for Config {
             .collect();
         // Ban par défaut tant que la personne n'a rien mis : Maître Yi (11).
         champs.insert("BAN".into(), vec![11]);
-        Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true }
+        Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true, spells: BTreeMap::new() }
     }
 }
 
@@ -132,11 +134,30 @@ impl Config {
             Some(_) if strict => return None,
             Some(_) => true,
         };
-        Some(Config { enabled, roles, champs, runes, runes_on })
+        // Sorts : { "254": [11, 4] }. Absent = ceux du client.
+        let mut spells = BTreeMap::new();
+        match v.get("spells") {
+            None | Some(Value::Null) => {}
+            Some(Value::Object(map)) => {
+                for (champ, pair) in map {
+                    let ids = pair.as_array().filter(|a| a.len() == 2).and_then(|a| Some([a[0].as_i64()?, a[1].as_i64()?]));
+                    match (champ.parse::<i64>(), ids) {
+                        (Ok(c), Some([d, f])) if d != f => {
+                            spells.insert(c, [d, f]);
+                        }
+                        _ if strict => return None,
+                        _ => {}
+                    }
+                }
+            }
+            Some(_) if strict => return None,
+            Some(_) => {}
+        }
+        Some(Config { enabled, roles, champs, runes, runes_on, spells })
     }
 
     pub fn to_json(&self) -> Value {
-        json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs, "runes": self.runes, "runes_on": self.runes_on })
+        json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs, "runes": self.runes, "runes_on": self.runes_on, "spells": self.spells })
     }
 
     pub fn load(path: &PathBuf) -> Config {
@@ -335,6 +356,15 @@ mod tests {
         let c = Config::parse(&v, true).unwrap();
         assert_eq!(c.list("BAN").len(), 12);
         assert!(c.champs.get("XYZ").is_none());
+    }
+
+    #[test]
+    fn config_sorts_par_champion() {
+        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "spells": {"254": [11, 4]}});
+        let c = Config::parse(&v, true).unwrap();
+        assert_eq!(c.spells.get(&254), Some(&[11, 4]));
+        assert_eq!(Config::parse(&c.to_json(), true).unwrap(), c);
+        assert!(Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "spells": {"254": [4, 4]}}), true).is_none());
     }
 
     #[test]

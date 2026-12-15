@@ -67,10 +67,33 @@ fn handle(mut rq: Request, sh: &Shared, lcu: &Lcu, icons: &Icons) {
             }
             _ => send_json(rq, 503, &json!({ "error": "Lance League pour voir tes pages" })),
         },
-        // Images du jeu (runes) lues dans le client : seulement le dossier des images.
+        // Sorts d'invocateur de la Faille (client, sinon CommunityDragon).
+        (Method::Get, "/api/spells") => {
+            let list = lcu.get("/lol-game-data/assets/v1/summoner-spells.json").ok().flatten().or_else(|| {
+                let url = "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/fr_fr/v1/summoner-spells.json";
+                crate::http::get_url(url, "application/json", 512 * 1024).and_then(|b| serde_json::from_slice(&b).ok())
+            });
+            let spells: Vec<Value> = list
+                .as_ref()
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter(|s| s["gameModes"].as_array().is_some_and(|m| m.iter().any(|x| x == "CLASSIC")))
+                        .map(|s| json!({ "id": s["id"], "name": s["name"], "icon": s["iconPath"] }))
+                        .collect()
+                })
+                .unwrap_or_default();
+            send_json(rq, if spells.is_empty() { 503 } else { 200 }, &Value::Array(spells))
+        }
+        // Images du jeu (runes, sorts) lues dans le client, sinon sur CommunityDragon (League fermé).
         (Method::Get, p) if p.starts_with("/lol-game-data/assets/") => {
             let safe = p.bytes().all(|c| c.is_ascii_alphanumeric() || b"/_-.".contains(&c)) && !p.contains("..");
-            match safe.then(|| lcu.raw(p)).flatten() {
+            let cdragon = |p: &str| {
+                let rest = p["/lol-game-data/assets/".len()..].to_ascii_lowercase();
+                let url = format!("https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/{rest}");
+                crate::http::get_url(&url, "image/png", 512 * 1024)
+            };
+            match safe.then(|| lcu.raw(p).or_else(|| cdragon(p))).flatten() {
                 Some(png) => send(rq, 200, png, "image/png", true),
                 None => send(rq, 404, Vec::new(), "text/plain", false),
             }

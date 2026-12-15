@@ -22,6 +22,8 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
 - **Runes** : la petite icône à côté de chaque champion. Par défaut, les runes recommandées par le jeu ;
   clique dessus pour prendre une de tes pages. **Pas de runes auto** (en bas de ce menu) laisse les runes
   tranquilles pour tous tes champions, si tu utilises une autre appli pour ça.
+- **Sorts** : les deux petites cases à gauche des runes. Clique, choisis ton **D** puis ton **F** ;
+  AFK Pick les met dès que ton champion est verrouillé. Vide : il garde ceux du client.
 - **Bans** : dans l'ordre. Si le 1er est déjà banni ou qu'un allié veut le jouer, il passe au suivant : mets-en 2 ou 3.
   Par défaut : Maître Yi.
 - Le gros bouton **Lancer la file** lance la recherche depuis ton salon (et **Annuler** l'arrête).
