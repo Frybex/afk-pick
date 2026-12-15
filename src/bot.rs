@@ -101,7 +101,7 @@ pub fn run(lcu: &Lcu, sh: &Shared) -> ! {
                 s.connected = false;
                 s.phase.clear();
                 s.summoner.clear();
-                s.status = "League n'est pas lancé".into();
+                s.status = "Jeu pas lancé".into();
                 drop(s);
                 if was {
                     sh.log("Client League fermé");

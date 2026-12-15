@@ -573,7 +573,7 @@ async function poll() {
       if (!editing) render();
     }
     document.getElementById("queue").textContent = s.connected ? s.queue : "";
-    document.getElementById("me").textContent = s.connected ? (s.summoner || "Connecté") : "League n'est pas lancé";
+    document.getElementById("me").textContent = s.connected ? (s.summoner || "Connecté") : "Jeu pas lancé";
     const ph = document.getElementById("phase");
     ph.classList.toggle("off", !s.connected);
     ph.textContent = !s.connected ? "Lance League of Legends, ça se connecte tout seul"
