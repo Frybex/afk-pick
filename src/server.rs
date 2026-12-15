@@ -1,6 +1,6 @@
 //! Page de réglages sur http://127.0.0.1:8777 (accessible seulement depuis ce PC).
 
-use crate::lcu::Lcu;
+use crate::lcu::{Api, Lcu};
 use crate::state::{Config, Shared};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -69,6 +69,28 @@ fn handle(mut rq: Request, sh: &Shared, lcu: &Lcu, icons: &Icons) {
                 None => send(rq, 404, Vec::new(), "text/plain", false),
             }
         }
+        // Le gros bouton : lance la recherche de partie dans le salon, ou quitte la file.
+        (Method::Post, "/api/queue") => {
+            let mut body = String::new();
+            let _ = rq.as_reader().take(MAX_BODY).read_to_string(&mut body);
+            let start = !body.contains("stop");
+            let (method, what) = if start { ("POST", "Recherche de partie lancée") } else { ("DELETE", "File quittée") };
+            // Le client répond 404 hors salon, ce que l'API lit comme « rien » : on vérifie la phase avant.
+            let phase = sh.lock().phase.clone();
+            let allowed = if start { phase == "Lobby" } else { phase == "Matchmaking" };
+            match allowed.then(|| lcu.call(method, "/lol-lobby/v2/lobby/matchmaking/search", None)) {
+                Some(Ok(_)) => {
+                    if start && !sh.config().0.enabled {
+                        let mut c = sh.config().0;
+                        c.enabled = true;
+                        sh.set_config(c);
+                    }
+                    sh.log(what);
+                    send_json(rq, 200, &json!({ "ok": true }))
+                }
+                _ => send_json(rq, 409, &json!({ "error": "Ouvre un salon dans League" })),
+            }
+        }
         (Method::Post, "/api/config") => {
             let mut body = Vec::new();
             let read = rq.as_reader().take(MAX_BODY).read_to_end(&mut body).is_ok();
@@ -94,7 +116,14 @@ fn icon(id: i64, lcu: &Lcu, icons: &Icons) -> Option<Arc<Vec<u8>>> {
     if let Some(png) = icons.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
         return Some(png.clone());
     }
-    let png = Arc::new(lcu.raw(&format!("/lol-game-data/assets/v1/champion-icons/{id}.png"))?);
+    // League fermé : la même icône sur CommunityDragon.
+    let png = lcu.raw(&format!("/lol-game-data/assets/v1/champion-icons/{id}.png")).or_else(|| {
+        let url = format!(
+            "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/champion-icons/{id}.png"
+        );
+        crate::http::get_url(&url, "image/png", 512 * 1024)
+    });
+    let png = Arc::new(png?);
     icons.lock().unwrap_or_else(|e| e.into_inner()).insert(id, png.clone());
     Some(png)
 }

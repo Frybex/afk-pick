@@ -53,6 +53,16 @@
   .bar .upd::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--bg);
                       border-right-color: transparent; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(1turn); } }
+  /* Marche / pause : petite pastille à côté du nom */
+  .pilot { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px 0 9px; margin-left: 6px;
+           border-radius: 13px; font-size: 14px; font-weight: 600; color: #bff5ee;
+           background: rgb(10 200 185 / .12); border: 1px solid rgb(10 200 185 / .45); transition: background .15s, border-color .15s; }
+  .pilot:hover { background: rgb(10 200 185 / .22); }
+  .pilot i { width: 8px; height: 8px; border-radius: 50%; background: #5ff2e3; box-shadow: 0 0 6px #0ac8b9;
+             animation: breathe 1.8s ease-in-out infinite; }
+  .pilot.off { color: var(--muted); background: var(--field); border-color: var(--line); }
+  .pilot.off:hover { background: var(--field-hi); }
+  .pilot.off i { background: var(--muted); box-shadow: none; animation: none; }
   .bar .space { flex: 1; align-self: stretch; }
   .win { display: none; }
   html.app .win { display: flex; align-self: stretch; }
@@ -74,7 +84,6 @@
   .side-head { display: flex; align-items: center; gap: 12px; padding-bottom: 4px; }
   .side.r .side-head { flex-direction: row-reverse; text-align: right; }
   .side-head i { width: 34px; height: 34px; flex: none; }
-  .side-head small { display: block; color: var(--muted); font-size: 15px; }
   .side-head b { display: block; font: 700 22px/1.15 var(--title); color: var(--gold); letter-spacing: .03em; }
 
   /* Logos des rôles (dessin officiel, teinté par la couleur du texte) */
@@ -121,9 +130,9 @@
            min-height: 21px; }
   .me { margin: -6px 0 0; font: 700 30px/1.15 var(--title); color: var(--cream); max-width: 100%;
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .phase { margin: -4px 0 0; font-size: 18px; font-weight: 600; color: var(--blue); min-height: 25px; }
+  .phase { margin: -4px 0 0; font-size: 18px; line-height: 25px; font-weight: 600; color: var(--blue); height: 50px;
+           display: flex; align-items: center; justify-content: center; overflow: hidden; }
   .phase.off { color: var(--red); }
-  .hint { margin: -8px 0 0; color: var(--muted); font-size: 16px; min-height: 22px; }
 
   .slots { display: flex; gap: 22px; margin-top: 4px; position: relative; }
   .slot { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 120px; position: relative;
@@ -144,9 +153,8 @@
   .hex:hover { transform: scale(1.06); filter: drop-shadow(0 0 10px rgb(134 185 196 / .45)); }
   .hex:hover > span, .slot.open .hex > span { color: var(--cream); }
   .slot.open .hex { transform: scale(1.06); filter: drop-shadow(0 0 12px rgb(134 185 196 / .6)); }
-  .slot small { color: var(--muted); font-size: 15px; transition: opacity .12s; }
-  .slot b { font: 700 17px var(--title); color: var(--cream); margin-top: -6px; transition: opacity .12s; }
-  .slot.open small, .slot.open b { opacity: 0; }
+  .slot b { font: 700 17px var(--title); color: var(--cream); transition: opacity .12s; }
+  .slot.open b { opacity: 0; }
 
   .ring { position: absolute; left: 60px; top: 48px; width: 0; height: 0; z-index: 12; }
   .ring button { position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border-radius: 50%;
@@ -184,18 +192,19 @@
   .auto.off .hi { fill: url(#offFillHi); stroke: url(#offLine); }
   .auto.off:hover { filter: none; }
   .auto.off .sheen { display: none; }
+  .auto:disabled { cursor: default; }
+  .auto:disabled:active { transform: none; }
   .auto:active { transform: translateY(1px); }
   .auto b { position: relative; margin-top: -8px; display: flex; align-items: center; gap: 10px;
             font: 700 16px var(--title); letter-spacing: .07em; text-transform: uppercase;
             color: #f0f6f6; white-space: nowrap; text-shadow: 0 1px 2px rgb(0 0 0 / .6); }
   .auto.off b { color: var(--muted); }
-  /* Point qui respire tant qu'AFK Pick est en marche */
+  /* Point qui respire pendant la recherche */
   .auto .dot { width: 9px; height: 9px; border-radius: 50%; background: #5ff2e3; box-shadow: 0 0 8px #0ac8b9;
                animation: breathe 1.8s ease-in-out infinite; }
-  .auto.off .dot { background: var(--muted); box-shadow: none; animation: none; }
+  .auto:not(.searching) .dot { display: none; }
   @keyframes breathe { 50% { opacity: .35; } }
-  .autobox small { font-size: 14px; line-height: 1.45; color: #c9c3b3; text-align: center; }
-  .autobox small em { font-style: normal; color: var(--muted); font-size: 13px; }  .bans { grid-area: b; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .bans { grid-area: b; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
   .bans-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
   .bans h2 { margin: 0; font: 700 22px var(--title); color: var(--gold); flex: none; }
   .bans-head p { margin: 0; color: var(--muted); font-size: 15px; }
@@ -238,6 +247,7 @@
   <img src="/favicon.png" alt="">
   <b>AFK Pick</b>
   <span class="ver" id="ver"></span>
+  <button class="pilot" id="pilot"><i></i><span id="pilotText"></span></button>
   <span class="upd" id="upd">Mise à jour en cours</span>
   <div class="space"></div>
   <div class="win">
@@ -255,7 +265,6 @@
     <p class="queue" id="queue"></p>
     <h1 class="me" id="me">Connexion…</h1>
     <p class="phase" id="phase"></p>
-    <p class="hint" id="hint"></p>
     <div class="slots" id="slots"></div>
     <div class="autobox">
       <button class="auto" id="auto">
@@ -277,7 +286,6 @@
         </svg>
         <b><i class="dot"></i><span id="autoTitle"></span></b>
       </button>
-      <small id="autoText"></small>
     </div>
   </section>
 
@@ -295,7 +303,7 @@
 const ROLES = [["TOP","Haut"],["JUNGLE","Jungle"],["MIDDLE","Milieu"],["BOTTOM","Bas"],["UTILITY","Support"]];
 const ROLE_NAME = Object.fromEntries(ROLES);
 const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-let cfg = null, champs = [], byId = {}, editing = false, pendingRoles = null, lastUpdate = "", pickerSlot = null;
+let cfg = null, champs = [], champsLive = false, byId = {}, editing = false, pendingRoles = null, lastUpdate = "", pickerSlot = null;
 
 const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -349,7 +357,7 @@ function render() {
   [0, 1].forEach(slot => {
     const k = cfg.roles[slot];
     document.getElementById("side" + slot).innerHTML = `
-      <div class="side-head">${roleIcon(k)}<div><small>Rôle ${slot + 1}</small><b>${ROLE_NAME[k]}</b></div></div>
+      <div class="side-head">${roleIcon(k)}<b>${ROLE_NAME[k]}</b></div>
       ${listHTML(k, "Ajoute tes champions, du préféré au moins préféré.")}`;
   });
   document.querySelectorAll(".side-head .ri").forEach(i => { i.style.width = i.style.height = "34px"; i.style.color = "var(--gold)"; });
@@ -366,29 +374,47 @@ function render() {
   slots.innerHTML = [0, 1].map(slot => `
     <div class="slot${pickerSlot === slot ? " open" : ""}">
       <button class="hex" data-slot="${slot}" title="Changer le rôle ${slot + 1}"><span>${roleIcon(cfg.roles[slot])}</span></button>
-      <small>Rôle ${slot + 1}</small><b>${ROLE_NAME[cfg.roles[slot]]}</b>
+      <b>${ROLE_NAME[cfg.roles[slot]]}</b>
       ${pickerSlot === slot ? `<div class="veil"></div>` + ringHTML(slot) : ""}
     </div>`).join("");
   document.getElementById("bans").innerHTML = `<div class="bans-head"><h2>Bans</h2><p>${(cfg.champs.BAN || []).length
-    ? "Dans l'ordre : si le 1er est déjà banni ou qu'un allié veut le jouer, il passe au suivant. Mets-en 2 ou 3."
-    : "Vide : pas de ban automatique, tu bannis toi-même."}</p></div><div class="bans-row">${listHTML("BAN", "")}</div>`;
+    ? "Si le 1er est déjà banni ou voulu par un allié, il prend le suivant."
+    : "Vide : tu bannis toi-même."}</p></div><div class="bans-row">${listHTML("BAN", "")}</div>`;
   renderAuto();
 }
 
+// Pastille du haut : AFK Pick en marche ou en pause.
 function renderAuto() {
-  const on = cfg.enabled, b = document.getElementById("auto");
-  b.classList.toggle("off", !on);
-  const bans = (cfg.champs.BAN || []).length;
-  // Le bouton dit l'état (en marche / en pause), la phrase dessous dit ce que fait un clic.
-  document.getElementById("autoTitle").textContent = on ? "En marche" : "En pause";
-  document.getElementById("autoText").innerHTML = on
-    ? (bans ? "Il accepte, bannit et choisit à ta place" : "Il accepte et choisit à ta place") + "<br><em>Clique pour le mettre en pause</em>"
-    : "Tu fais tout toi-même<br><em>Clique pour le mettre en marche</em>";
-  b.title = "";
+  const p = document.getElementById("pilot");
+  p.classList.toggle("off", !cfg.enabled);
+  document.getElementById("pilotText").textContent = cfg.enabled ? "En marche" : "En pause";
+  p.title = cfg.enabled ? "Il accepte, bannit et choisit pour toi. Clique pour le mettre en pause."
+                        : "Il ne fait rien. Clique pour le remettre en marche.";
+}
+
+// Gros bouton : lance la file depuis le salon, ou la quitte.
+let phase = "", connected = false;
+function renderPlay() {
+  const b = document.getElementById("auto");
+  const label = !connected ? "Lancer la file"
+    : { Lobby: "Lancer la file", Matchmaking: "Quitter la file", ReadyCheck: "Partie trouvée",
+        ChampSelect: "Sélection", GameStart: "En partie", InProgress: "En partie", Reconnect: "En partie" }[phase] || "Lancer la file";
+  const live = connected && (phase === "Lobby" || phase === "Matchmaking");
+  b.disabled = !live;
+  b.classList.toggle("off", !live && !["ReadyCheck", "ChampSelect"].includes(phase));
+  b.classList.toggle("searching", connected && phase === "Matchmaking");
+  document.getElementById("autoTitle").textContent = label;
 }
 
 // ---------- Actions ----------
-document.getElementById("auto").onclick = () => { cfg.enabled = !cfg.enabled; renderAuto(); save(); };
+document.getElementById("pilot").onclick = () => { cfg.enabled = !cfg.enabled; renderAuto(); save(); };
+document.getElementById("auto").onclick = async () => {
+  const stop = phase === "Matchmaking";
+  const r = await fetch("/api/queue", { method: "POST", body: stop ? "stop" : "start" });
+  if (!r.ok) toast((await r.json()).error || "Le client n'a pas répondu");
+  else if (!stop && !cfg.enabled) { cfg.enabled = true; renderAuto(); }
+  poll();
+};
 
 const stage = document.getElementById("stage");
 stage.addEventListener("click", e => {
@@ -457,7 +483,7 @@ stage.addEventListener("keydown", e => {
     opts[i]?.classList.remove("sel");
     i = (i + (e.key === "ArrowDown" ? 1 : -1) + opts.length) % opts.length;
     opts[i].classList.add("sel"); opts[i].scrollIntoView({ block: "nearest" });
-  } else if (e.key === "Enter" && opts[i]) {
+  } else if ((e.key === "Enter" || (e.key === "Tab" && e.target.value.trim())) && opts[i]) {
     e.preventDefault(); opts[i].click();
   } else if (e.key === "Escape") {
     e.target.value = ""; box.hidden = true;
@@ -567,10 +593,14 @@ async function poll() {
   try {
     const s = await (await fetch("/api/state")).json();
     if (!cfg) { cfg = s.config; render(); }
-    if (s.connected && !champs.length) {
-      champs = await (await fetch("/api/champions")).json();
-      byId = Object.fromEntries(champs.map(c => [c.id, c.name]));
-      if (!editing) render();
+    // Noms des champions : d'internet tant que League est fermé, puis ceux du client (avec tes champions possédés).
+    if (!champs.length || (s.champions_live && !champsLive)) {
+      const list = await (await fetch("/api/champions")).json();
+      if (list.length) {
+        champs = list; champsLive = s.champions_live;
+        byId = Object.fromEntries(champs.map(c => [c.id, c.name]));
+        if (!editing) render();
+      }
     }
     document.getElementById("queue").textContent = s.connected ? s.queue : "";
     document.getElementById("me").textContent = s.connected ? (s.summoner || "Connecté") : "Jeu pas lancé";
@@ -582,12 +612,9 @@ async function poll() {
     document.getElementById("log").innerHTML = s.log.length
       ? s.log.slice(0, 6).map(l => `<div class="row"><time>${l.t}</time><span>${esc(l.msg)}</span></div>`).join("")
       : `<div class="row"><span style="color:var(--muted)">Rien pour l'instant</span></div>`;
-    document.getElementById("hint").textContent = !s.connected ? "" : !cfg.enabled ? "En pause : rien ne se fait tout seul"
-      : ({ Lobby: "Lance la recherche dans League, AFK Pick fait le reste",
-           Matchmaking: "Tu peux partir : la partie sera acceptée toute seule",
-           ReadyCheck: "Partie acceptée pour toi",
-           ChampSelect: "Tu peux encore choisir toi-même, il te laisse faire",
-           InProgress: "Bonne partie !", GameStart: "Bonne partie !" }[s.phase] || "Ouvre un salon dans League pour commencer");
+    connected = s.connected; phase = s.phase;
+    if (s.config.enabled !== cfg.enabled && !editing) { cfg.enabled = s.config.enabled; renderAuto(); }
+    renderPlay();
     checkRoles(s);
     checkUpdate(s);
   } catch {

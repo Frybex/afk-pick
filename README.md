@@ -17,10 +17,15 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
 
 - **Rôle 1 et Rôle 2** : clique sur un rôle pour le changer. AFK Pick les règle aussi dans le salon.
 - Pour chaque rôle, tes champions **du préféré au moins préféré** (glisse-les pour changer l'ordre). S'il est banni ou pris, on passe au suivant.
+  Tape le début d'un nom puis **Tab** (ou Entrée) pour ajouter le premier proposé.
 - Si le jeu te met à un autre rôle (autofill), AFK Pick prend dans tes champions du rôle 1, puis du rôle 2.
 - **Bans** : dans l'ordre. Si le 1er est déjà banni ou qu'un allié veut le jouer, il passe au suivant : mets-en 2 ou 3.
   Par défaut : Maître Yi.
-- Le gros bouton **En marche / En pause** arrête tout sans fermer le programme.
+- Le gros bouton **Lancer la file** lance la recherche depuis ton salon (et **Quitter la file** l'arrête).
+- La pastille **En marche / En pause**, en haut, arrête tout sans fermer le programme.
+
+En sélection, AFK Pick pré-choisit ton champion dès les premières secondes (tes alliés le voient et ne le bannissent pas),
+puis bannit et verrouille à ton tour, après quelques secondes comme un humain, sans jamais laisser filer le temps.
 
 Si tu es devant ton écran, tu gardes la main : un champion ou un ban que tu choisis toi-même est respecté.
 

@@ -54,6 +54,10 @@ fn main() {
     update::spawn(shared.clone());
     server::spawn(server, shared.clone(), lcu.clone());
     {
+        let shared = shared.clone();
+        std::thread::spawn(move || bot::preload_names(&shared));
+    }
+    {
         let (shared, lcu) = (shared.clone(), lcu.clone());
         std::thread::spawn(move || bot::run(&lcu, &shared));
     }

@@ -138,6 +138,8 @@ pub struct Inner {
     pub config_version: u64,
     pub names: HashMap<i64, String>,
     pub owned: HashSet<i64>,
+    /// Noms et champions possédés lus dans le client (sinon : noms pris sur internet, tous « possédés »).
+    pub champions_live: bool,
     /// Rôles que le client affiche dans le salon, une fois vérifiés par le robot.
     pub lobby_roles: Option<[String; 2]>,
     /// Mode de la partie dans le client (« Classé en solo/duo »…), vide hors salon.
@@ -169,6 +171,7 @@ impl Shared {
                 config_version: 0,
                 names: HashMap::new(),
                 owned: HashSet::new(),
+                champions_live: false,
                 lobby_roles: None,
                 queue: String::new(),
                 queue_time: None,
@@ -183,9 +186,14 @@ impl Shared {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Ajoute une ligne au journal, sauf si c'est la même que la dernière (rien de nouveau).
     pub fn log(&self, msg: impl Into<String>) {
+        let msg = msg.into();
         let mut s = self.lock();
-        s.log.push_front((hhmm(), msg.into()));
+        if s.log.front().is_some_and(|(_, last)| *last == msg) {
+            return;
+        }
+        s.log.push_front((hhmm(), msg));
         s.log.truncate(LOG_SIZE);
     }
 
@@ -238,6 +246,7 @@ impl Shared {
             "log": log,
             "config": s.config.to_json(),
             "lobby_roles": s.lobby_roles,
+            "champions_live": s.champions_live,
             "queue": s.queue,
             "queue_time": s.queue_time.map(|(t, e)| json!({ "elapsed": t, "estimate": e })),
             "version": crate::update::VERSION,
