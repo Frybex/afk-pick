@@ -14,6 +14,8 @@ use wry::{WebContext, WebView, WebViewBuilder};
 pub enum Msg {
     Show,
     Page(String),
+    /// La partie commence (true) ou se termine (false).
+    Game(bool),
 }
 
 static PROXY: OnceLock<Mutex<EventLoopProxy<Msg>>> = OnceLock::new();
@@ -35,18 +37,42 @@ pub fn show() {
     }
 }
 
+/// Partie lancée : la fenêtre se réduit ; partie finie : elle revient (si c'est nous qui l'avions réduite).
+pub fn game(started: bool) {
+    if let Some(p) = PROXY.get() {
+        let _ = p.lock().unwrap_or_else(|e| e.into_inner()).send_event(Msg::Game(started));
+    }
+}
+
 /// Fait tourner la fenêtre sur ce fil. Ne revient jamais.
 pub fn run(open_now: bool) -> ! {
     let event_loop = EventLoopBuilder::<Msg>::with_user_event().build();
     let _ = PROXY.set(Mutex::new(event_loop.create_proxy()));
     let mut context = WebContext::new(data_dir());
     let mut open: Option<(WebView, Window)> = None;
+    // Fenêtre réduite par nous au début de la partie (à rouvrir à la fin).
+    let mut hidden_for_game = false;
 
     event_loop.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;
         match event {
             Event::NewEvents(StartCause::Init) if open_now => show_window(&mut open, target, &mut context),
             Event::UserEvent(Msg::Show) => show_window(&mut open, target, &mut context),
+            Event::UserEvent(Msg::Game(true)) => {
+                if let Some((_, w)) = &open
+                    && !w.is_minimized()
+                {
+                    w.set_minimized(true);
+                    hidden_for_game = true;
+                }
+            }
+            Event::UserEvent(Msg::Game(false)) => {
+                if std::mem::take(&mut hidden_for_game)
+                    && let Some((_, w)) = &open
+                {
+                    w.set_minimized(false);
+                }
+            }
             Event::UserEvent(Msg::Page(m)) => {
                 if let Some((_, w)) = &open {
                     match m.as_str() {

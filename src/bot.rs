@@ -204,6 +204,14 @@ impl Bot {
                 self.lobby_done = None;
             }
             sh.lock().lobby_roles = None;
+            // Fenêtre réduite pendant la partie, rouverte à la fin.
+            let in_game = |p: &str| matches!(p, "GameStart" | "InProgress" | "Reconnect");
+            let was = self.last_phase.as_deref().is_some_and(in_game);
+            if in_game(&phase) && !was {
+                crate::app::game(true);
+            } else if was && !in_game(&phase) {
+                crate::app::game(false);
+            }
             self.last_phase = Some(phase.clone());
         }
         sh.lock().phase = phase.clone();
