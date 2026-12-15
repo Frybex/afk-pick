@@ -167,23 +167,35 @@
   @keyframes pop { from { transform: translate(0, 0) scale(.3); opacity: 0; } }
 
   /* Le bouton façon « Trouver un match » du client : trapèze au bas arrondi, contour turquoise
-     qui vire au bleu en bas, dégradé ardoise vers turquoise, ailes grises. Gris quand c'est en pause. */
+     qui vire au bleu en bas, dégradé ardoise vers turquoise. Au survol il s'éclaire, le contour
+     devient cyan clair et un reflet le traverse. Gris quand c'est en pause. */
   .autobox { width: 100%; margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-  .auto { position: relative; width: 100%; height: 66px; display: grid; place-items: center; transition: filter .15s, transform .1s; }
+  .auto { position: relative; width: 278px; height: 66px; display: grid; place-items: center; transition: filter .2s, transform .1s; }
+  .auto:focus { outline: none; }
   .auto svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-  .auto .wing { fill: none; stroke: #3c3c41; stroke-width: 1.5; }
-  .auto .shape { fill: url(#playFill); stroke: url(#playLine); stroke-width: 2.5; }
+  .auto .shape { fill: url(#playFill); stroke: url(#playLine); stroke-width: 2.5; transition: fill .2s; }
+  .auto .hi { fill: url(#playFillHi); stroke: url(#playLineHi); stroke-width: 2.5; opacity: 0; transition: opacity .2s; }
+  .auto:hover .hi { opacity: 1; }
+  .auto:hover { filter: drop-shadow(0 0 12px rgb(10 200 185 / .35)); }
+  .auto .sheen { transform: translateX(-90px); }
+  .auto:hover .sheen { animation: sheen .8s ease-out; }
+  @keyframes sheen { from { transform: translateX(-90px); } to { transform: translateX(300px); } }
   .auto.off .shape { fill: url(#offFill); stroke: url(#offLine); }
-  .auto b { position: relative; margin-top: -8px; font: 700 15px var(--title); letter-spacing: .06em; text-transform: uppercase;
+  .auto.off .hi { fill: url(#offFillHi); stroke: url(#offLine); }
+  .auto.off:hover { filter: none; }
+  .auto.off .sheen { display: none; }
+  .auto:active { transform: translateY(1px); }
+  .auto b { position: relative; margin-top: -8px; display: flex; align-items: center; gap: 10px;
+            font: 700 16px var(--title); letter-spacing: .07em; text-transform: uppercase;
             color: #f0f6f6; white-space: nowrap; text-shadow: 0 1px 2px rgb(0 0 0 / .6); }
   .auto.off b { color: var(--muted); }
-  .auto:hover { filter: brightness(1.18) drop-shadow(0 0 10px rgb(10 200 185 / .3)); }
-  .auto.off:hover { filter: brightness(1.2); }
-  .auto:active { transform: translateY(1px); }
-  .auto:focus { outline: none; }
-  .auto:focus-visible b { text-decoration: underline; text-underline-offset: 4px; }
-  .autobox small { font-size: 14px; color: var(--muted); }  /* Bans : même taille que les lignes de champions, portrait grisé, de gauche à droite */
-  .bans { grid-area: b; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  /* Point qui respire tant qu'AFK Pick est en marche */
+  .auto .dot { width: 9px; height: 9px; border-radius: 50%; background: #5ff2e3; box-shadow: 0 0 8px #0ac8b9;
+               animation: breathe 1.8s ease-in-out infinite; }
+  .auto.off .dot { background: var(--muted); box-shadow: none; animation: none; }
+  @keyframes breathe { 50% { opacity: .35; } }
+  .autobox small { font-size: 14px; line-height: 1.45; color: #c9c3b3; text-align: center; }
+  .autobox small em { font-style: normal; color: var(--muted); font-size: 13px; }  .bans { grid-area: b; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
   .bans-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
   .bans h2 { margin: 0; font: 700 22px var(--title); color: var(--gold); flex: none; }
   .bans-head p { margin: 0; color: var(--muted); font-size: 15px; }
@@ -247,17 +259,23 @@
     <div class="slots" id="slots"></div>
     <div class="autobox">
       <button class="auto" id="auto">
-        <svg viewBox="0 0 320 66" preserveAspectRatio="none" aria-hidden="true">
+        <svg viewBox="0 0 278 66" preserveAspectRatio="none" aria-hidden="true">
           <defs>
             <linearGradient id="playFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f2a31"/><stop offset=".55" stop-color="#1b4d58"/><stop offset="1" stop-color="#156a78"/></linearGradient>
+            <linearGradient id="playFillHi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26404a"/><stop offset=".55" stop-color="#1f6a78"/><stop offset="1" stop-color="#1a8d9c"/></linearGradient>
             <linearGradient id="playLine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0ac8b9"/><stop offset="1" stop-color="#1ea7e4"/></linearGradient>
+            <linearGradient id="playLineHi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cdfafa"/><stop offset="1" stop-color="#5fd0ff"/></linearGradient>
             <linearGradient id="offFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e2328"/><stop offset="1" stop-color="#2c3136"/></linearGradient>
+            <linearGradient id="offFillHi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3036"/><stop offset="1" stop-color="#3a4046"/></linearGradient>
             <linearGradient id="offLine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b5a56"/><stop offset="1" stop-color="#463f35"/></linearGradient>
+            <linearGradient id="sheenG" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#e6fffd" stop-opacity=".32"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+            <clipPath id="playClip"><path d="M22 4H256L276 44Q139 70 2 44Z"/></clipPath>
           </defs>
-          <path class="wing" d="M0 4H30L12 40M320 4H290L308 40"/>
-          <path class="shape" d="M44 4H276L298 44Q160 70 22 44Z"/>
+          <path class="shape" d="M22 4H256L276 44Q139 70 2 44Z"/>
+          <path class="hi" d="M22 4H256L276 44Q139 70 2 44Z"/>
+          <g clip-path="url(#playClip)"><g transform="skewX(-20)"><rect class="sheen" x="0" y="0" width="70" height="66" fill="url(#sheenG)"/></g></g>
         </svg>
-        <b id="autoTitle"></b>
+        <b><i class="dot"></i><span id="autoTitle"></span></b>
       </button>
       <small id="autoText"></small>
     </div>
@@ -361,11 +379,12 @@ function renderAuto() {
   const on = cfg.enabled, b = document.getElementById("auto");
   b.classList.toggle("off", !on);
   const bans = (cfg.champs.BAN || []).length;
-  document.getElementById("autoTitle").textContent = on ? "Accepte et choisit" : "En pause";
-  document.getElementById("autoText").textContent = on
-    ? (bans ? "La partie, ton ban et ton champion, à ta place" : "La partie et ton champion, à ta place")
-    : "Tu fais tout toi-même. Clique pour relancer";
-  b.title = on ? "Clique pour mettre en pause" : "Clique pour relancer";
+  // Le bouton dit l'état (en marche / en pause), la phrase dessous dit ce que fait un clic.
+  document.getElementById("autoTitle").textContent = on ? "En marche" : "En pause";
+  document.getElementById("autoText").innerHTML = on
+    ? (bans ? "Il accepte, bannit et choisit à ta place" : "Il accepte et choisit à ta place") + "<br><em>Clique pour le mettre en pause</em>"
+    : "Tu fais tout toi-même<br><em>Clique pour le mettre en marche</em>";
+  b.title = "";
 }
 
 // ---------- Actions ----------

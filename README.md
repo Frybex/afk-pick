@@ -20,7 +20,7 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
 - Si le jeu te met à un autre rôle (autofill), AFK Pick prend dans tes champions du rôle 1, puis du rôle 2.
 - **Bans** : dans l'ordre. Si le 1er est déjà banni ou qu'un allié veut le jouer, il passe au suivant : mets-en 2 ou 3.
   Par défaut : Maître Yi.
-- Le gros bouton **Accepte et choisit** met tout en pause sans fermer le programme.
+- Le gros bouton **En marche / En pause** arrête tout sans fermer le programme.
 
 Si tu es devant ton écran, tu gardes la main : un champion ou un ban que tu choisis toi-même est respecté.
 
