@@ -190,24 +190,14 @@
   /* Bans : une rangée de portraits barrés, comme dans la sélection */
   .bans { grid-area: b; padding: 16px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
   .bans h2 { margin: 0; font: 700 22px var(--title); color: var(--gold); flex: none; }
-  .bans ol { flex-direction: row; flex-wrap: wrap; gap: 10px; }
-  .bans li { width: 104px; height: auto; flex-direction: column; gap: 0; padding: 0; overflow: hidden;
-             background: var(--bg); border-color: var(--gold-dark); }
-  .bans li:hover { border-color: var(--gold); }
-  .bans li img { width: 100%; height: 102px; border: 0; object-fit: cover; filter: grayscale(.7) brightness(.7) contrast(1.1); }
-  /* Portrait barré en rouge, comme les bans de la sélection */
-  .bans li::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 102px; pointer-events: none;
-                    background: linear-gradient(135deg, transparent 47%, var(--red) 47% 53%, transparent 53%),
-                                radial-gradient(circle at 50% 50%, transparent 35%, rgb(232 64 87 / .28)); }
-  .bans li .n { position: absolute; left: 6px; top: 6px; width: 24px; height: 24px; z-index: 1; border-radius: 50%;
-                display: grid; place-items: center; font-size: 14px; color: var(--bg);
-                background: linear-gradient(180deg, #f0e6d2, #c8aa6e); box-shadow: 0 2px 6px rgb(0 0 0 / .6); }
-  .bans li .name { display: block; width: 100%; padding: 6px 6px 7px; text-align: center; font-size: 14px;
-                   font-weight: 600; color: var(--cream); border-top: 1px solid var(--gold-dark); background: var(--panel); }
-  .bans li .del { position: absolute; right: 4px; top: 4px; width: 26px; height: 26px; z-index: 2;
-                  background: rgb(1 10 19 / .85); color: var(--cream); opacity: 0; transition: opacity .12s, background .12s; }
+  .bans ol { flex-direction: row; flex-wrap: wrap; gap: 8px; }
+  /* Bans : petites pastilles, portrait grisé */
+  .bans li { width: 168px; height: 44px; gap: 8px; padding: 0 10px; }
+  .bans li .n { width: auto; font-size: 15px; }
+  .bans li img { width: 32px; height: 32px; filter: grayscale(1) brightness(.75); border-color: var(--line); }
+  .bans li .name { font-size: 15px; color: var(--muted); }
+  .bans li .del { position: absolute; right: 6px; width: 26px; height: 26px; opacity: 0; background: var(--field-hi); transition: opacity .12s, background .12s, color .12s; }
   .bans li:hover .del { opacity: 1; }
-  .bans li .del:hover { background: var(--red); }
   .bans li .del svg { width: 12px; height: 12px; }
   .bans .add { width: 240px; }
   .bans .empty { padding: 0; }
