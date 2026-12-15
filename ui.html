@@ -139,7 +139,7 @@
             transition: border-color .12s, transform .12s; }
   .spells:hover, .spells.open { border-color: var(--gold-dark); transform: scale(1.06); }
   .spells img, .spells i { width: 21px; height: 21px; border: 1px solid var(--gold-dark); background: var(--bg); display: block; }
-  .spells.none i { border-style: dashed; opacity: .6; }
+  .spells i { border-style: dashed !important; opacity: .6; }
   .smenu { width: 232px; }
   .smenu .game { padding-left: 12px; }
   .slots2 { display: flex; gap: 8px; padding: 2px 4px 8px; }
@@ -431,7 +431,15 @@ function listHTML(key, emptyText) {
 // Sorts d'un champion : deux petites icônes (vides = ceux du client), menu D / F au clic.
 function spellHTML(key, id) {
   const sk = key + ":" + id, pair = (cfg.spells || {})[sk], open = spellMenu === sk, jg = key === "JUNGLE";
-  const mini = pair ? pair.map(s => `<img src="${esc(spellIcon(s) || "")}" alt="">`).join("") : `<i></i><i></i>`;
+  // Sans sorts choisis, on montre déjà ce qu'AFK Pick imposera : Saut éclair sur ta touche,
+  // et Châtiment en jungle. Ça suit en direct le réglage « Saut éclair sur D / F ».
+  const fk = cfg.flash === "D" ? 0 : cfg.flash === "F" ? 1 : -1;
+  // Menu ouvert : la case suit ton choix en cours, dès le premier sort cliqué.
+  const base = open ? spellDraft : pair;
+  const shown = base ? [...base] : [0, 0];
+  if (!base && fk >= 0) shown[fk] = 4;
+  if (!base && jg) shown[fk >= 0 ? 1 - fk : 0] = 11;
+  const mini = shown.map(s => s ? `<img src="${esc(spellIcon(s) || "")}" alt="">` : `<i></i>`).join("");
   let menu = "";
   if (open) {
     // Jungle : Châtiment est verrouillé dans sa case. Ailleurs : pas de Châtiment.
@@ -576,6 +584,8 @@ stage.addEventListener("click", e => {
       else spellDraft[spellDraft[1] === 4 ? 0 : 1] = 11;
     }
     if (!jg) spellDraft = spellDraft.map(s => s === 11 ? 0 : s);
+    // Saut éclair d'office sur sa touche (on peut toujours le remplacer).
+    if (!jg && fk >= 0 && !spellDraft[0] && !spellDraft[1]) spellDraft[fk] = 4;
     spellSlot = jg ? 1 - spellDraft.indexOf(11) : spellDraft[0] ? 1 : 0;
     render(); return;
   }
@@ -588,7 +598,7 @@ stage.addEventListener("click", e => {
     spellMenu = null; editing = false; render(); save(); return;
   }
   if (b.dataset.flashkey) {
-    cfg.flash = cfg.flash === b.dataset.flashkey ? null : b.dataset.flashkey;
+    cfg.flash = b.dataset.flashkey;
     // Saut éclair déjà choisi : il passe sur la bonne touche, partout.
     const fk = cfg.flash === "D" ? 0 : cfg.flash === "F" ? 1 : -1;
     if (fk >= 0) {
