@@ -92,10 +92,16 @@ pub fn spawn(sh: Arc<Shared>) {
                 }
             };
             // On n'interrompt jamais une file, une partie trouvée, une sélection ni une partie en cours.
-            while matches!(
-                sh.lock().phase.as_str(),
-                "Matchmaking" | "ReadyCheck" | "ChampSelect" | "GameStart" | "InProgress" | "Reconnect"
-            ) {
+            let busy = |sh: &Shared| {
+                matches!(
+                    sh.lock().phase.as_str(),
+                    "Matchmaking" | "ReadyCheck" | "ChampSelect" | "GameStart" | "InProgress" | "Reconnect"
+                )
+            };
+            if busy(&sh) {
+                sh.lock().update = "waiting".into();
+            }
+            while busy(&sh) {
                 std::thread::sleep(Duration::from_secs(5));
             }
             sh.lock().update = "installing".into();

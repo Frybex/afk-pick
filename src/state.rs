@@ -228,7 +228,7 @@ pub struct Inner {
     pub queue_id: i64,
     /// Secondes passées en file et temps estimé, pendant la recherche.
     pub queue_time: Option<(f64, f64)>,
-    /// Où en est la mise à jour : "", "checking", "uptodate", "installing", "error".
+    /// Où en est la mise à jour : "", "checking", "uptodate", "waiting" (après la partie), "installing", "error".
     pub update: String,
 }
 

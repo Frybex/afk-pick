@@ -91,6 +91,10 @@
          text-align: left; font-weight: 600; transition: background .12s; }
   .opt:hover { background: var(--field-hi); }
   .opt span { flex: 1; }
+  /* Mise à jour : l'état à droite, largeur fixe pour que rien ne bouge */
+  .opt em { width: 150px; flex: none; text-align: right; font-style: normal; color: var(--muted); }
+  .opt em.ok { color: #7fe3d6; }
+  .opt em.bad { color: #f0a8a0; }
   /* Interrupteur : turquoise quand c'est actif, comme la pastille « Activé » */
   .sw { position: relative; width: 42px; height: 24px; flex: none; border-radius: 12px; background: var(--field-hi);
         border: 1px solid var(--line); transition: background .15s, border-color .15s; }
@@ -831,8 +835,18 @@ function checkUpdate(s) {
   document.getElementById("ver").textContent = "v" + s.version;
   const u = s.update;
   if (u === "installing" && lastUpdate !== "installing") toast("<strong>Nouvelle version trouvée</strong> : AFK Pick redémarre tout seul");
-  lastUpdate = u;
+  if (u !== lastUpdate) { lastUpdate = u; renderUpdState(); }
   document.getElementById("upd").classList.toggle("on", u === "installing");
+}
+// État à droite de « Chercher une mise à jour » (sinon le numéro de version).
+function renderUpdState() {
+  const el = document.getElementById("updState");
+  if (!el) return;
+  const [text, cls] = {
+    checking: ["Recherche…", ""], uptodate: ["À jour", "ok"], installing: ["Installation…", "ok"],
+    waiting: ["Après la partie", ""], error: ["Échec, réessaie", "bad"],
+  }[lastUpdate] || [last ? "v" + last.version : "", ""];
+  el.textContent = text; el.className = cls;
 }
 // La barre du haut ne prend une couleur que quand on fait défiler
 addEventListener("scroll", () => document.querySelector(".bar").classList.toggle("scrolled", scrollY > 4), { passive: true });
@@ -850,7 +864,9 @@ function renderSettings() {
     ${opt("autostart", "Lancer AFK Pick au démarrage du PC", autostart)}
     ${opt("launch_league", "Ouvrir League quand AFK Pick se lance", !!cfg.launch_league)}
     ${opt("hide_in_game", "Réduire AFK Pick pendant les parties", cfg.hide_in_game !== false)}
-    ${opt("runes_when_off", "Mes runes et sorts même en Désactivé", cfg.runes_when_off !== false)}</div>`;
+    ${opt("runes_when_off", "Mes runes et sorts même en Désactivé", cfg.runes_when_off !== false)}
+    <button class="opt" data-opt="update"><span>Chercher une mise à jour</span><em id="updState"></em></button></div>`;
+  renderUpdState();
   // Aligné sur le bord droit de la roue.
   box.querySelector(".sets").style.right = (innerWidth - gear.getBoundingClientRect().right) + "px";
 }
@@ -860,6 +876,12 @@ document.getElementById("settings").addEventListener("click", async e => {
   const b = e.target.closest("[data-opt]");
   if (!b) return;
   const k = b.dataset.opt;
+  if (k === "update") {
+    if (["checking", "installing", "waiting"].includes(lastUpdate)) return;
+    lastUpdate = "checking"; renderUpdState();
+    fetch("/api/update", { method: "POST" }).catch(() => { lastUpdate = "error"; renderUpdState(); });
+    return;
+  }
   if (k === "autostart") {
     if (autostart === null) return;
     const want = !autostart;
