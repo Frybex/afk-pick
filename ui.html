@@ -362,10 +362,10 @@
   .ranks em { font-style: normal; font-weight: 700; color: var(--gold); font-variant-numeric: tabular-nums; }
   .games .note { margin: -4px 0 0; color: var(--muted); font-size: 15px; }
   .glist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  .match { display: grid; grid-template-columns: 44px minmax(0, 1fr) 96px 72px 96px; align-items: center; gap: 14px;
+  .match { display: grid; grid-template-columns: 44px minmax(0, 1fr) 92px 70px 104px; align-items: center; gap: 14px;
           height: 64px; padding: 0 14px 0 10px; border-radius: 4px; background: var(--field); }
-  .match.win { background: rgb(30 167 228 / .11); }
-  .match.loss { background: rgb(232 64 87 / .11); }
+  .match.won { background: rgb(30 167 228 / .11); }
+  .match.lost { background: rgb(232 64 87 / .11); }
   .match img { width: 44px; height: 44px; border: 1px solid var(--gold-dark); background: var(--panel); }
   .match.remake img { filter: grayscale(1); opacity: .6; }
   .match > div { display: flex; flex-direction: column; justify-content: center; min-width: 0; line-height: 1.3; }
@@ -373,7 +373,7 @@
   .match span { font-size: 15px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
                font-variant-numeric: tabular-nums; }
   .match .res { color: #5fc3f0; }
-  .match.loss .res { color: #ff6b81; }
+  .match.lost .res { color: #ff6b81; }
   .match.remake .res { color: var(--muted); }
   .match .end { text-align: right; }
   .match .up { color: #5fd38d; }
@@ -1247,7 +1247,7 @@ async function loadHistory() {
   hist = await r.json(); renderGames();
 }
 function gameHTML(g) {
-  const [res, cls] = g.remake ? ["Remake", "remake"] : g.win ? ["Victoire", "win"] : ["Défaite", "loss"];
+  const [res, cls] = g.remake ? ["Remake", "remake"] : g.win ? ["Victoire", "won"] : ["Défaite", "lost"];
   // KDA : (kills + assistances) / morts. Au-dessus de 1 en vert, en dessous en rouge.
   const ratio = (g.k + g.a) / Math.max(1, g.d);
   const kda = g.d === 0 ? (g.k + g.a ? "KDA parfait" : "") : ratio.toFixed(2).replace(".", ",") + " KDA";

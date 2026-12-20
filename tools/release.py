@@ -116,7 +116,10 @@ def main():
         run("git", "commit", "-m", f"release: {tag}")
     run("git", "tag", "-a", tag, "-m", tag)
     run("git", "push", "origin", "main", tag)
-    run("gh", "release", "create", tag, str(exe), str(manifest), "--title", f"AFK Pick {version}", "--notes", args.notes)
+    # Notes passées par un fichier UTF-8 : en argument, gh casse les accents sous Windows.
+    notes = DIST / "notes.md"
+    notes.write_text(args.notes + "\n", encoding="utf-8")
+    run("gh", "release", "create", tag, str(exe), str(manifest), "--title", f"AFK Pick {version}", "--notes-file", str(notes))
     print(f"Publié : {tag}")
 
 
