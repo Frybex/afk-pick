@@ -6,9 +6,11 @@
 mod app;
 mod autostart;
 mod bot;
+mod history;
 mod http;
 mod install;
 mod lcu;
+mod riot;
 mod server;
 mod state;
 mod tray;
@@ -74,7 +76,7 @@ fn main() {
     }
     // « Ouvrir League quand AFK Pick se lance » (pas après une mise à jour ou l'installation).
     if shared.config().0.launch_league && !has("--updated") && !has("--installed") && !lcu::league_running() {
-        match lcu::launch_league() {
+        match riot::launch_league() {
             Ok(()) => shared.log("Lancement de League"),
             Err(e) => shared.log(e),
         }

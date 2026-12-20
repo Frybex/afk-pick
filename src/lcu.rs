@@ -57,9 +57,7 @@ impl Lcu {
         candidates.push(PathBuf::from(r"C:\Riot Games\League of Legends\lockfile"));
         for path in candidates {
             let Ok(text) = std::fs::read_to_string(&path) else { continue };
-            let parts: Vec<&str> = text.trim().split(':').collect();
-            let (Some(port), Some(password)) = (parts.get(2), parts.get(3)) else { continue };
-            let Ok(port) = port.parse::<u16>() else { continue };
+            let Some((port, password)) = parse_lockfile(&text) else { continue };
             if let Some(c) = Client::lcu(port, password) {
                 *self.client.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(c));
                 return true;
@@ -96,38 +94,61 @@ impl Api for Lcu {
     }
 }
 
+/// Port et mot de passe d'un fichier « lockfile » (client League ou Riot Client) :
+/// `nom:pid:port:mot de passe:https`.
+pub fn parse_lockfile(text: &str) -> Option<(u16, &str)> {
+    let mut parts = text.trim().split(':').skip(2);
+    let port = parts.next()?.parse().ok()?;
+    let password = parts.next().filter(|p| !p.is_empty())?;
+    Some((port, password))
+}
+
+/// Une page de runes faite par le joueur (pas une page du jeu ni la page recommandée du moment).
+pub fn is_user_page(p: &Value) -> bool {
+    p["isDeletable"] == true && p["isTemporary"] != true
+}
+
 /// League est-il ouvert (client lancé) ?
 pub fn league_running() -> bool {
     league_dir().is_some()
 }
 
-/// Ouvre League of Legends par le Riot Client (comme le raccourci du bureau).
-pub fn launch_league() -> Result<(), String> {
-    let exe = riot_client().ok_or("Riot Client introuvable sur ce PC")?;
-    std::process::Command::new(exe)
-        .args(["--launch-product=league_of_legends", "--launch-patchline=live"])
-        .spawn()
-        .map(drop)
-        .map_err(|_| "Impossible de lancer League".to_string())
+/// Un processus de ce nom (« LeagueClientUx.exe »…) tourne-t-il ?
+pub fn process_running(name: &str) -> bool {
+    find_process(name).is_some()
 }
 
-/// Chemin du Riot Client, lu dans le fichier que Riot tient à jour, sinon l'emplacement par défaut.
-fn riot_client() -> Option<PathBuf> {
-    let data = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
-    let installs: Value = std::fs::read(data.join(r"Riot Games\RiotClientInstalls.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    let league = installs["associated_client"]
-        .as_object()
-        .and_then(|m| m.iter().find(|(k, _)| k.to_ascii_lowercase().contains("league of legends")))
-        .and_then(|(_, v)| v.as_str());
-    [league, installs["rc_default"].as_str(), installs["rc_live"].as_str()]
-        .into_iter()
-        .flatten()
-        .map(PathBuf::from)
-        .chain([PathBuf::from(r"C:\Riot Games\Riot Client\RiotClientServices.exe")])
-        .find(|p| p.is_file())
+/// Identifiant du premier processus de ce nom (casse ignorée).
+fn find_process(name: &str) -> Option<u32> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
+
+    let target = wide(name);
+    let target = &target[..target.len() - 1];
+    // SAFETY: instantané des processus parcouru puis fermé ; tampons de taille fixe.
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE || snap.is_null() {
+            return None;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut pid = None;
+        if Process32FirstW(snap, &mut entry) != 0 {
+            loop {
+                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+                if entry.szExeFile[..len].eq_ignore_ascii_case_utf16(target) {
+                    pid = Some(entry.th32ProcessID);
+                    break;
+                }
+                if Process32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+        pid
+    }
 }
 
 /// Modes de jeu qu'on peut ouvrir maintenant, dans l'ordre de l'écran « Jouer » du client :
@@ -170,36 +191,12 @@ pub fn modes(queues: &Value) -> Vec<Value> {
 /// Dossier d'installation de League, d'après le processus LeagueClientUx.exe en cours.
 /// Aucun processus : League n'est pas lancé (on ne lit pas un vieux lockfile).
 fn league_dir() -> Option<PathBuf> {
-    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
+    use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::*;
 
-    let target = wide("LeagueClientUx.exe");
-    let target = &target[..target.len() - 1];
-    // SAFETY: instantané des processus parcouru puis fermé ; tampons de taille fixe.
+    let pid = find_process("LeagueClientUx.exe")?;
+    // SAFETY: poignée du processus ouverte puis fermée ; tampon de taille fixe.
     unsafe {
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snap == INVALID_HANDLE_VALUE || snap.is_null() {
-            return None;
-        }
-        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
-        let mut pid = None;
-        if Process32FirstW(snap, &mut entry) != 0 {
-            loop {
-                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
-                if entry.szExeFile[..len].eq_ignore_ascii_case_utf16(target) {
-                    pid = Some(entry.th32ProcessID);
-                    break;
-                }
-                if Process32NextW(snap, &mut entry) == 0 {
-                    break;
-                }
-            }
-        }
-        CloseHandle(snap);
-        let pid = pid?;
-
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if process.is_null() {
             // Processus trouvé mais illisible : on tente le dossier par défaut.
@@ -243,6 +240,15 @@ mod tests {
         ]);
         let names: Vec<String> = modes(&list).iter().map(|m| m["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(names, ["Normale (draft)", "Classé en solo/duo", "ARAM", "Arena"]);
+    }
+
+    #[test]
+    fn lockfile_league_et_riot_client() {
+        assert_eq!(parse_lockfile("LeagueClient:1234:58012:abc-DEF_1:https"), Some((58012, "abc-DEF_1")));
+        assert_eq!(parse_lockfile("Riot Client:30172:62788:pw:https\r\n"), Some((62788, "pw")));
+        assert_eq!(parse_lockfile("Riot Client:30172:pas-un-port:pw:https"), None);
+        assert_eq!(parse_lockfile("Riot Client:30172:62788::https"), None);
+        assert_eq!(parse_lockfile(""), None);
     }
 }
 

@@ -1,7 +1,7 @@
 //! Réglages et état partagé entre le robot, le serveur et l'icône.
 
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 
@@ -27,14 +27,52 @@ fn is_list_key(key: &str) -> bool {
 
 const MAX_PER_LIST: usize = 12;
 
+/// Page de runes choisie pour un champion sur un compte.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunePage {
+    /// 0 : les runes du jeu, choisies exprès sur ce compte.
+    pub id: i64,
+    /// Nom de la page : un autre compte qui a une page du même nom la prend aussi.
+    pub name: String,
+}
+
+/// Les runes à mettre pour un champion sur le compte connecté.
+#[derive(Debug, PartialEq)]
+pub enum RuneChoice {
+    /// Celles du jeu (le client les met tout seul).
+    Game,
+    /// Cette page du compte.
+    Page(i64),
+    /// La page choisie sur ce compte n'existe plus (son nom).
+    Missing(String),
+}
+
+/// `{ "id": 2079585905, "name": "Lee Sin" }` (nom facultatif).
+fn rune_page(v: &Value) -> Option<RunePage> {
+    let id = v.get("id")?.as_i64().filter(|&id| id >= 0)?;
+    let name = match v.get("name") {
+        None | Some(Value::Null) => "",
+        Some(Value::String(s)) => s,
+        Some(_) => return None,
+    };
+    Some(RunePage { id, name: name.chars().take(64).collect() })
+}
+
+/// Deux noms de pages pareils, à la casse et aux espaces près.
+fn same_name(a: &str, b: &str) -> bool {
+    let a = a.trim().to_lowercase();
+    !a.is_empty() && a == b.trim().to_lowercase()
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub enabled: bool,
     pub roles: [String; 2],
     pub champs: BTreeMap<String, Vec<i64>>,
-    /// Page de runes choisie pour un champion (id du champion → id de la page).
-    /// Absent : les runes recommandées par le jeu.
-    pub runes: BTreeMap<i64, i64>,
+    /// Pages de runes choisies, par compte puis par champion : chaque compte a ses propres pages.
+    /// Compte "" : choix faits avant qu'AFK Pick distingue les comptes.
+    /// Absent : les runes recommandées par le jeu (voir `rune_choice`).
+    pub runes: BTreeMap<String, BTreeMap<i64, RunePage>>,
     /// AFK Pick s'occupe des runes (éteint si une autre appli le fait).
     pub runes_on: bool,
     /// Sorts d'invocateur choisis pour un champion dans une liste (« JUNGLE:254 » → [D, F]).
@@ -48,6 +86,8 @@ pub struct Config {
     pub hide_in_game: bool,
     /// AFK Pick désactivé : il met quand même tes runes et tes sorts sur le champion que tu choisis.
     pub runes_when_off: bool,
+    /// Listes de champions où AFK Pick tire au hasard au lieu de suivre l'ordre (« JUNGLE »…).
+    pub random: BTreeSet<String>,
 }
 
 impl Default for Config {
@@ -59,7 +99,7 @@ impl Default for Config {
         // Ban par défaut tant que la personne n'a rien mis : Maître Yi (11).
         champs.insert("BAN".into(), vec![11]);
         Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true, spells: BTreeMap::new(), flash: None,
-            launch_league: false, hide_in_game: true, runes_when_off: true }
+            launch_league: false, hide_in_game: true, runes_when_off: true, random: BTreeSet::new() }
     }
 }
 
@@ -120,15 +160,31 @@ impl Config {
             None if strict => return None,
             None => champs = default.champs,
         }
-        // Runes : { "254": 2079585905 }. Absent = runes du jeu.
-        let mut runes = BTreeMap::new();
+        // Runes : { "<compte>": { "254": { "id": 2079585905, "name": "Lee Sin" } } }. Absent = runes du jeu.
+        // Avant les comptes : { "254": 2079585905 }, rangé sous le compte "".
+        let mut runes: BTreeMap<String, BTreeMap<i64, RunePage>> = BTreeMap::new();
         match v.get("runes") {
             None | Some(Value::Null) => {}
             Some(Value::Object(map)) => {
-                for (champ, page) in map {
-                    match (champ.parse::<i64>(), page.as_i64()) {
-                        (Ok(c), Some(p)) => {
-                            runes.insert(c, p);
+                for (key, val) in map {
+                    match val {
+                        Value::Number(_) => match (key.parse::<i64>(), val.as_i64().filter(|&p| p >= 0)) {
+                            (Ok(c), Some(id)) => {
+                                runes.entry(String::new()).or_default().insert(c, RunePage { id, name: String::new() });
+                            }
+                            _ if strict => return None,
+                            _ => {}
+                        },
+                        Value::Object(champs) => {
+                            for (champ, page) in champs {
+                                match (champ.parse::<i64>(), rune_page(page)) {
+                                    (Ok(c), Some(p)) => {
+                                        runes.entry(key.clone()).or_default().insert(c, p);
+                                    }
+                                    _ if strict => return None,
+                                    _ => {}
+                                }
+                            }
                         }
                         _ if strict => return None,
                         _ => {}
@@ -178,13 +234,77 @@ impl Config {
             Some(_) if strict => return None,
             Some(_) => None,
         };
-        Some(Config { enabled, roles, champs, runes, runes_on, spells, flash, launch_league, hide_in_game, runes_when_off })
+        // Au hasard : [ "JUNGLE", "MIDDLE" ]. Absent = l'ordre de la liste.
+        let mut random = BTreeSet::new();
+        match v.get("random") {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(keys)) => {
+                for key in keys {
+                    match key.as_str() {
+                        Some(k) if is_list_key(k) && k != "BAN" => {
+                            random.insert(k.to_string());
+                        }
+                        _ if strict => return None,
+                        _ => {}
+                    }
+                }
+            }
+            Some(_) if strict => return None,
+            Some(_) => {}
+        }
+        Some(Config { enabled, roles, champs, runes, runes_on, spells, flash, launch_league, hide_in_game, runes_when_off, random })
+    }
+
+    /// Runes à mettre pour ce champion sur ce compte, d'après ses pages (id, nom) :
+    /// le choix fait sur ce compte (sa page, ou une page du même nom s'il l'a refaite) ;
+    /// sinon une page choisie sur un autre compte qu'il a aussi (même page, ou même nom) ;
+    /// sinon les runes du jeu.
+    pub fn rune_choice(&self, account: &str, champ: i64, pages: &[(i64, String)]) -> RuneChoice {
+        let by_id = |id: i64| pages.iter().find(|p| p.0 == id).map(|p| p.0);
+        let by_name = |name: &str| pages.iter().find(|p| same_name(&p.1, name)).map(|p| p.0);
+        if let Some(mine) = self.runes.get(account).and_then(|m| m.get(&champ)) {
+            return match mine.id {
+                0 => RuneChoice::Game,
+                // Pages pas encore lues : on tente quand même, le client dira si elle existe.
+                id if pages.is_empty() => RuneChoice::Page(id),
+                id => by_id(id)
+                    .or_else(|| by_name(&mine.name))
+                    .map_or_else(|| RuneChoice::Missing(mine.name.clone()), RuneChoice::Page),
+            };
+        }
+        let others: Vec<&RunePage> = self
+            .runes
+            .iter()
+            .filter(|(a, _)| a.as_str() != account)
+            .filter_map(|(_, m)| m.get(&champ))
+            .filter(|p| p.id != 0)
+            .collect();
+        others
+            .iter()
+            .find_map(|p| by_id(p.id))
+            .or_else(|| others.iter().find_map(|p| by_name(&p.name)))
+            .map_or(RuneChoice::Game, RuneChoice::Page)
     }
 
     pub fn to_json(&self) -> Value {
-        json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs, "runes": self.runes, "runes_on": self.runes_on, "spells": self.spells,
+        let runes: serde_json::Map<String, Value> = self
+            .runes
+            .iter()
+            .map(|(account, champs)| {
+                let champs: serde_json::Map<String, Value> = champs
+                    .iter()
+                    .map(|(c, p)| {
+                        let page = if p.name.is_empty() { json!({ "id": p.id }) } else { json!({ "id": p.id, "name": p.name }) };
+                        (c.to_string(), page)
+                    })
+                    .collect();
+                (account.clone(), Value::Object(champs))
+            })
+            .collect();
+        json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs, "runes": runes, "runes_on": self.runes_on, "spells": self.spells,
             "flash": self.flash.map(|i| if i == 0 { "D" } else { "F" }),
-            "launch_league": self.launch_league, "hide_in_game": self.hide_in_game, "runes_when_off": self.runes_when_off })
+            "launch_league": self.launch_league, "hide_in_game": self.hide_in_game, "runes_when_off": self.runes_when_off,
+            "random": self.random })
     }
 
     pub fn load(path: &PathBuf) -> Config {
@@ -210,6 +330,8 @@ pub struct Inner {
     pub phase: String,
     pub status: String,
     pub summoner: String,
+    /// Identifiant (puuid) du compte connecté, vide hors connexion : les runes sont par compte.
+    pub account: String,
     pub log: VecDeque<(String, String)>,
     pub config: Config,
     /// Augmente à chaque changement de réglages (le robot refait alors les rôles du salon).
@@ -218,6 +340,8 @@ pub struct Inner {
     pub owned: HashSet<i64>,
     /// Noms et champions possédés lus dans le client (sinon : noms pris sur internet, tous « possédés »).
     pub champions_live: bool,
+    /// Augmente quand la liste des champions (ou ceux que tu possèdes) change : la page la relit.
+    pub champions_rev: u64,
     /// Rôles que le client affiche dans le salon, une fois vérifiés par le robot.
     pub lobby_roles: Option<[String; 2]>,
     /// Nom du chef du groupe quand ce n'est pas toi (seul le chef peut lancer la file).
@@ -253,12 +377,14 @@ impl Shared {
                 phase: String::new(),
                 status: "Connexion au client…".into(),
                 summoner: String::new(),
+                account: String::new(),
                 log: VecDeque::with_capacity(LOG_SIZE + 1),
                 config,
                 config_version: 0,
                 names: HashMap::new(),
                 owned: HashSet::new(),
                 champions_live: false,
+                champions_rev: 0,
                 lobby_roles: None,
                 leader: None,
                 queue: String::new(),
@@ -337,10 +463,12 @@ impl Shared {
             "lobby_roles": s.lobby_roles,
             "leader": s.leader,
             "champions_live": s.champions_live,
+            "champions_rev": s.champions_rev,
             "queue": s.queue,
             "queue_id": s.queue_id,
             "queue_time": s.queue_time.map(|(t, e)| json!({ "elapsed": t, "estimate": e })),
             "version": crate::update::VERSION,
+            "history": crate::history::version(),
             "update": s.update,
         })
     }
@@ -406,13 +534,51 @@ mod tests {
         assert!(bad(json!({"254": [11, 4]})).is_none());
     }
 
+    fn page(id: i64, name: &str) -> RunePage {
+        RunePage { id, name: name.into() }
+    }
+
     #[test]
-    fn config_runes_par_champion() {
-        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "runes": {"254": 2079585905_i64}});
-        let c = Config::parse(&v, true).unwrap();
-        assert_eq!(c.runes.get(&254), Some(&2079585905));
+    fn config_runes_par_compte_et_ancien_format() {
+        let with = |runes: Value| Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "runes": runes}), true);
+        // Ancien format (sans compte) : rangé sous le compte "".
+        let old = with(json!({"254": 2079585905_i64})).unwrap();
+        assert_eq!(old.runes[""][&254], page(2079585905, ""));
+        let c = with(json!({"abc-puuid": {"254": {"id": 77, "name": "Lee Sin"}, "64": {"id": 0}}, "": {"121": {"id": 5}}})).unwrap();
+        assert_eq!(c.runes["abc-puuid"][&254], page(77, "Lee Sin"));
+        assert_eq!(c.runes["abc-puuid"][&64], page(0, ""));
+        assert_eq!(c.runes[""][&121], page(5, ""));
         assert_eq!(Config::parse(&c.to_json(), true).unwrap(), c);
-        assert!(Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "runes": {"x": 1}}), true).is_none());
+        for bad in [json!({"x": 1}), json!({"abc": {"254": {"id": -1}}}), json!({"abc": {"254": {"name": "x"}}}), json!({"abc": 3.5})] {
+            assert!(with(bad.clone()).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn runes_du_compte_puis_meme_page_ou_meme_nom_ailleurs() {
+        let mut c = Config::default();
+        c.runes.entry("A".into()).or_default().insert(64, page(10, "Lee Sin"));
+        c.runes.entry("A".into()).or_default().insert(121, page(11, "Kha"));
+        c.runes.entry("B".into()).or_default().insert(121, page(0, ""));
+        c.runes.entry("".into()).or_default().insert(103, page(30, ""));
+        let pages_a = [(10, "Lee Sin".to_string()), (12, "Autre".to_string()), (30, "Ahri".to_string())];
+        let pages_b = [(20, " lee SIN ".to_string()), (21, "Kha".to_string())];
+        // Compte A : ses choix, et ceux d'avant les comptes qui sont ses pages.
+        assert_eq!(c.rune_choice("A", 64, &pages_a), RuneChoice::Page(10));
+        assert_eq!(c.rune_choice("A", 103, &pages_a), RuneChoice::Page(30));
+        // Compte B : rien choisi pour Lee Sin, mais une page du même nom.
+        assert_eq!(c.rune_choice("B", 64, &pages_b), RuneChoice::Page(20));
+        // Runes du jeu choisies exprès sur B : même s'il a une page « Kha ».
+        assert_eq!(c.rune_choice("B", 121, &pages_b), RuneChoice::Game);
+        // Page d'avant les comptes qui n'est pas à B, champion sans choix : runes du jeu.
+        assert_eq!(c.rune_choice("B", 103, &pages_b), RuneChoice::Game);
+        assert_eq!(c.rune_choice("B", 1, &pages_b), RuneChoice::Game);
+        // Page supprimée sur A ; refaite sous le même nom, on la retrouve.
+        assert_eq!(c.rune_choice("A", 121, &pages_a), RuneChoice::Missing("Kha".into()));
+        assert_eq!(c.rune_choice("A", 121, &[(13, "kha".into())]), RuneChoice::Page(13));
+        // Pages pas lues : on tente le choix du compte.
+        assert_eq!(c.rune_choice("A", 64, &[]), RuneChoice::Page(10));
+        assert_eq!(c.rune_choice("B", 64, &[]), RuneChoice::Game);
     }
 
     #[test]

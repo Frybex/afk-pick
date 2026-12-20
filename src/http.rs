@@ -36,7 +36,7 @@ pub struct Client {
 }
 
 impl Client {
-    /// Client League sur https://127.0.0.1:<port>.
+    /// Client local de Riot (client League ou Riot Client) sur https://127.0.0.1:<port>.
     pub fn lcu(port: u16, password: &str) -> Option<Client> {
         let token = base64(format!("riot:{password}").as_bytes());
         let headers =

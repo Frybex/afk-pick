@@ -116,26 +116,50 @@ fn handle(mut rq: Request, sh: &Shared, lcu: &Lcu, icons: &Icons) {
         (Method::Get, "/cinzel.woff2") => send(rq, 200, CINZEL.to_vec(), "font/woff2", true),
         (Method::Get, "/api/state") => send_json(rq, 200, &sh.state_json()),
         (Method::Get, "/api/champions") => send_json(rq, 200, &sh.champions_json()),
-        // Tes pages de runes (nom et rune principale), pour le menu à côté de chaque champion.
+        // Relit tout de suite tes champions possédés (un champion que tu viens d'acheter).
+        (Method::Post, "/api/champions") => {
+            if !sh.connected() {
+                return send_json(rq, 409, &json!({ "error": "Lance League pour relire tes champions" }));
+            }
+            match crate::bot::load_champions(lcu, sh) {
+                Ok(()) => send_json(rq, 200, &sh.champions_json()),
+                Err(_) => send_json(rq, 503, &json!({ "error": "Le client n'a pas répondu" })),
+            }
+        }
+        // Tes parties : celles du compte connecté, sinon celles gardées (?account=… pour un autre compte).
+        (Method::Get, "/api/history") => {
+            let wanted = rq.url().split_once("account=").map(|(_, a)| a.split('&').next().unwrap_or("").to_string());
+            let api: Option<&dyn Api> = sh.connected().then_some(lcu as &dyn Api);
+            send_json(rq, 200, &crate::history::get(sh, api, wanted.as_deref()))
+        }
+        // Tes pages de runes (nom et rune principale), pour le menu à côté de chaque champion, avec
+        // le compte à qui elles sont (les runes choisies sont rangées par compte).
         // Gardées sur le PC : League fermé, on montre celles de la dernière fois.
         (Method::Get, "/api/runes") => {
             let saved = sh.file("runes.json");
             match lcu.get("/lol-perks/v1/pages") {
                 Ok(Some(Value::Array(pages))) => {
-                    let list = Value::Array(
-                        pages
-                            .iter()
-                            .filter(|p| p["isDeletable"] == true && p["isTemporary"] != true)
-                            .map(|p| json!({ "id": p["id"], "name": p["name"], "icon": p["pageKeystone"]["iconPath"] }))
-                            .collect(),
-                    );
-                    if let Ok(text) = serde_json::to_vec(&list) {
+                    let account = lcu
+                        .get("/lol-summoner/v1/current-summoner")
+                        .ok()
+                        .flatten()
+                        .and_then(|me| me["puuid"].as_str().map(String::from))
+                        .unwrap_or_else(|| sh.lock().account.clone());
+                    let list: Vec<Value> = pages
+                        .iter()
+                        .filter(|p| crate::lcu::is_user_page(p))
+                        .map(|p| json!({ "id": p["id"], "name": p["name"], "icon": p["pageKeystone"]["iconPath"] }))
+                        .collect();
+                    let runes = json!({ "account": account, "pages": list });
+                    if let Ok(text) = serde_json::to_vec(&runes) {
                         let _ = std::fs::write(&saved, text);
                     }
-                    send_json(rq, 200, &list)
+                    send_json(rq, 200, &runes)
                 }
                 _ => match std::fs::read(&saved).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
-                    Some(list @ Value::Array(_)) => send_json(rq, 200, &list),
+                    // Fichier d'avant les comptes : une simple liste de pages, compte inconnu.
+                    Some(list @ Value::Array(_)) => send_json(rq, 200, &json!({ "account": "", "pages": list })),
+                    Some(runes @ Value::Object(_)) => send_json(rq, 200, &runes),
                     _ => send_json(rq, 503, &json!({ "error": "Lance League pour voir tes pages" })),
                 },
             }
@@ -199,7 +223,7 @@ fn handle(mut rq: Request, sh: &Shared, lcu: &Lcu, icons: &Icons) {
             }
         }
         // League fermé : on l'ouvre par le Riot Client.
-        (Method::Post, "/api/launch") => match crate::lcu::launch_league() {
+        (Method::Post, "/api/launch") => match crate::riot::launch_league() {
             Ok(()) => {
                 sh.log("Lancement de League");
                 send_json(rq, 200, &json!({ "ok": true }))

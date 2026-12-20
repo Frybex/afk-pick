@@ -1,7 +1,7 @@
 //! Le robot : accepte la partie, règle les rôles du salon, bannit et choisit le champion.
 
 use crate::lcu::{Api, ApiError, Lcu};
-use crate::state::{Config, Shared, role_name};
+use crate::state::{Config, RuneChoice, Shared, role_name};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -59,18 +59,38 @@ fn banned(s: &Value) -> HashSet<i64> {
 
 /// Liste de champions à utiliser pour le rôle reçu. Rôle 1 ou 2 : sa liste.
 /// Partie sans rôle, ou autofill sur un autre rôle : les listes des rôles 1 puis 2.
-fn pref_list(cfg: &Config, role: &str) -> Vec<i64> {
+fn pref_keys<'a>(cfg: &'a Config, role: &'a str) -> Vec<&'a str> {
     let [r1, r2] = &cfg.roles;
-    if role == r1 || role == r2 {
-        cfg.list(role).to_vec()
-    } else {
-        [cfg.list(r1), cfg.list(r2)].concat()
+    if role == r1 || role == r2 { vec![role] } else { vec![r1, r2] }
+}
+
+/// Champions dans l'ordre où les essayer. Une liste « au hasard » est mélangée avec `seed`,
+/// tiré une fois par sélection : le même champion reste visé tant qu'il est dispo.
+fn pref_list(cfg: &Config, role: &str, seed: u64) -> Vec<i64> {
+    let mut out = Vec::new();
+    for key in pref_keys(cfg, role) {
+        let mut list = cfg.list(key).to_vec();
+        if cfg.random.contains(key) {
+            list.sort_by_key(|&c| mix(seed ^ c as u64));
+        }
+        out.extend(list);
     }
+    out
+}
+
+/// Mélange de bits (splitmix64) : un ordre au hasard sans dépendance.
+fn mix(x: u64) -> u64 {
+    let mut z = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
 }
 
 #[derive(Default)]
 pub struct Bot {
     last_phase: Option<String>,
+    /// Note les LP gagnés ou perdus à chaque partie classée.
+    history: crate::history::Tracker,
     /// Rôles déjà réglés dans ce salon, pour ces réglages.
     lobby_done: Option<(String, String)>,
     /// Mode du salon au dernier passage (un autre mode = un nouveau salon).
@@ -79,6 +99,8 @@ pub struct Bot {
     cs_key: Option<String>,
     /// Champion que le robot a survolé lui-même.
     my_hover: i64,
+    /// Tirage de la sélection en cours pour les listes « au hasard ».
+    seed: u64,
     /// Tu as choisi un autre champion à la main.
     user_override: bool,
     locked: bool,
@@ -113,12 +135,54 @@ pub struct Bot {
     autorunes: Option<bool>,
     /// Noms des joueurs déjà cherchés (puuid → nom), pour afficher le chef du groupe.
     player_names: HashMap<String, String>,
+    /// Dernière lecture de tes champions possédés (on la refait de temps en temps : achats, rotation).
+    champs_at: Option<Instant>,
 }
 
 impl Bot {
     pub fn new() -> Bot {
         Bot { human: true, ..Bot::default() }
     }
+}
+
+/// Noms des champions et ceux que tu possèdes (ou en rotation gratuite), lus dans le client.
+pub fn load_champions(api: &dyn Api, sh: &Shared) -> Result<(), ApiError> {
+    let valid = |c: &Value| (1..10000).contains(&int(c, "id"));
+    let name = |c: &Value| (int(c, "id"), c["name"].as_str().unwrap_or("").to_string());
+    let owned_list = api.get("/lol-champions/v1/owned-champions-minimal")?.unwrap_or_default();
+    let mine: Vec<(i64, String)> = owned_list
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+        .iter()
+        .filter(|c| valid(c) && (flag(&c["ownership"], "owned") || flag(c, "freeToPlay")))
+        .map(name)
+        .collect();
+    let summary = api.get("/lol-game-data/assets/v1/champion-summary.json")?.unwrap_or_default();
+    let every: Vec<(i64, String)> =
+        summary.as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter(|c| valid(c)).map(name).collect();
+
+    if every.is_empty() && mine.is_empty() {
+        return Ok(()); // client pas encore prêt : on réessaiera
+    }
+    let names: HashMap<i64, String> =
+        if every.is_empty() { mine.iter().cloned().collect() } else { every.iter().cloned().collect() };
+    let mut s = sh.lock();
+    // Liste des champions possédés pas encore prête : on garde celle d'avant, sinon on
+    // considère qu'ils le sont tous.
+    let owned: HashSet<i64> = match () {
+        _ if !mine.is_empty() => mine.iter().map(|c| c.0).collect(),
+        _ if s.champions_live => s.owned.clone(),
+        _ => every.iter().map(|c| c.0).collect(),
+    };
+    // La page relit la liste seulement quand elle a changé.
+    if !s.champions_live || s.names != names || s.owned != owned {
+        s.champions_rev += 1;
+    }
+    s.champions_live = true;
+    s.names = names;
+    s.owned = owned;
+    Ok(())
 }
 
 /// Noms des champions pris sur CommunityDragon (copie publique des fichiers du jeu), pour
@@ -140,6 +204,9 @@ pub fn preload_names(sh: &Shared) {
     }
 }
 
+/// Tous les combien on relit tes champions possédés.
+const CHAMPS_EVERY: Duration = Duration::from_secs(20);
+
 /// Boucle principale, ne s'arrête jamais.
 pub fn run(lcu: &Lcu, sh: &Shared) -> ! {
     let mut bot = Bot::new();
@@ -157,6 +224,7 @@ pub fn run(lcu: &Lcu, sh: &Shared) -> ! {
                 s.connected = false;
                 s.phase.clear();
                 s.summoner.clear();
+                s.account.clear();
                 s.status = "Jeu pas lancé".into();
                 drop(s);
                 if was {
@@ -194,11 +262,15 @@ impl Bot {
                 // Autre compte (ou client relancé) : on relit ses champions possédés.
                 s.champions_live = false;
                 s.summoner = name;
+                s.account = me["puuid"].as_str().unwrap_or("").to_string();
             }
             sh.log("Connecté au client League");
         }
-        if !sh.lock().champions_live {
-            self.load_champions(api, sh)?;
+        // Champion acheté pendant qu'AFK Pick tourne : on relit la liste régulièrement.
+        let stale = self.champs_at.is_none_or(|t| t.elapsed() >= CHAMPS_EVERY);
+        if !sh.lock().champions_live || stale {
+            self.champs_at = Some(Instant::now());
+            load_champions(api, sh)?;
         }
 
         let phase = api
@@ -226,6 +298,7 @@ impl Bot {
             self.last_phase = Some(phase.clone());
         }
         sh.lock().phase = phase.clone();
+        self.history.tick(api, sh, &phase);
         self.queue_info(api, sh, &phase)?;
         self.leader(api, sh, &phase)?;
         let (cfg, _) = sh.config();
@@ -285,33 +358,6 @@ impl Bot {
         s.queue = queue;
         s.queue_id = queue_id;
         s.queue_time = time;
-        Ok(())
-    }
-
-    fn load_champions(&mut self, api: &dyn Api, sh: &Shared) -> Result<(), ApiError> {
-        let valid = |c: &Value| (1..10000).contains(&int(c, "id"));
-        let name = |c: &Value| (int(c, "id"), c["name"].as_str().unwrap_or("").to_string());
-        let owned_list = api.get("/lol-champions/v1/owned-champions-minimal")?.unwrap_or_default();
-        let mine: Vec<(i64, String)> = owned_list
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or(&[])
-            .iter()
-            .filter(|c| valid(c) && (flag(&c["ownership"], "owned") || flag(c, "freeToPlay")))
-            .map(name)
-            .collect();
-        let summary = api.get("/lol-game-data/assets/v1/champion-summary.json")?.unwrap_or_default();
-        let every: Vec<(i64, String)> =
-            summary.as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter(|c| valid(c)).map(name).collect();
-
-        if every.is_empty() && mine.is_empty() {
-            return Ok(()); // client pas encore prêt : on réessaiera
-        }
-        let mut s = sh.lock();
-        s.champions_live = true;
-        s.names = if every.is_empty() { mine.iter().cloned().collect() } else { every.iter().cloned().collect() };
-        // Liste des champions possédés pas encore prête : on considère qu'ils le sont tous.
-        s.owned = if mine.is_empty() { every.iter().map(|c| c.0).collect() } else { mine.iter().map(|c| c.0).collect() };
         Ok(())
     }
 
@@ -436,6 +482,10 @@ impl Bot {
             self.refused.clear();
             self.turn = None;
             self.cs_start = Some((Instant::now(), self.jitter(1500, 3000)));
+            self.seed = mix(std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(0));
             self.locked_at = None;
             self.runes_done = false;
             self.runes_tries = 0;
@@ -550,8 +600,9 @@ impl Bot {
         Ok(())
     }
 
-    /// Une fois ton champion verrouillé : ta page de runes choisie pour lui, sinon celle du jeu
-    /// (mise par le client lui-même). On vérifie, et on dit dans le journal quelle page est active.
+    /// Une fois ton champion verrouillé : ta page de runes choisie pour lui sur ce compte (voir
+    /// `Config::rune_choice`), sinon celle du jeu (mise par le client lui-même). On vérifie, et on
+    /// dit dans le journal quelle page est active.
     fn runes(&mut self, api: &dyn Api, sh: &Shared, cfg: &Config, champ: i64) -> Result<(), ApiError> {
         let wait = if self.human { Duration::from_millis(2500) } else { Duration::ZERO };
         if self.runes_done || self.locked_at.is_none_or(|t| t.elapsed() < wait) {
@@ -559,12 +610,34 @@ impl Bot {
         }
         let current = api.get("/lol-perks/v1/currentpage")?.unwrap_or_default();
         let current_name = current["name"].as_str().unwrap_or("").to_string();
-        let Some(&page) = cfg.runes.get(&champ) else {
-            self.runes_done = true;
-            if !current_name.is_empty() {
-                sh.log(format!("Runes du jeu : {current_name}"));
+        let pages: Vec<(i64, String)> = api
+            .get("/lol-perks/v1/pages")?
+            .as_ref()
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+            .iter()
+            .filter(|p| crate::lcu::is_user_page(p))
+            .filter_map(|p| Some((p["id"].as_i64()?, p["name"].as_str().unwrap_or("").to_string())))
+            .collect();
+        let account = sh.lock().account.clone();
+        let page = match cfg.rune_choice(&account, champ, &pages) {
+            RuneChoice::Page(id) => id,
+            RuneChoice::Game => {
+                self.runes_done = true;
+                if !current_name.is_empty() {
+                    sh.log(format!("Runes du jeu : {current_name}"));
+                }
+                return Ok(());
             }
-            return Ok(());
+            RuneChoice::Missing(name) => {
+                self.runes_done = true;
+                sh.log(match name.as_str() {
+                    "" => "Ta page de runes n'existe plus : runes du jeu gardées".to_string(),
+                    _ => format!("Ta page de runes « {name} » n'existe plus : runes du jeu gardées"),
+                });
+                return Ok(());
+            }
         };
         if current["id"].as_i64() == Some(page) {
             self.runes_done = true;
@@ -741,7 +814,7 @@ impl Bot {
         let choice = if self.user_override && ok(current) {
             current
         } else {
-            let free: Vec<i64> = pref_list(cfg, role).into_iter().filter(|&c| ok(c)).collect();
+            let free: Vec<i64> = pref_list(cfg, role, self.seed).into_iter().filter(|&c| ok(c)).collect();
             // Évite ce qu'un allié a survolé, sauf s'il ne reste que ça.
             free.iter().copied().find(|c| !intents.contains(c)).or(free.first().copied()).unwrap_or(0)
         };
@@ -758,6 +831,8 @@ impl Bot {
 
         let path = format!("{SESSION}/actions/{}", int(my_pick, "id"));
         let name = sh.name(choice);
+        let lucky = !self.user_override
+            && pref_keys(cfg, role).iter().any(|k| cfg.random.contains(*k) && cfg.list(k).contains(&choice));
         if in_progress {
             if !turn_ready {
                 status(format!("À toi : {name} dans un instant"));
@@ -784,7 +859,7 @@ impl Bot {
                 Err(e) => return Err(e),
             }
         } else {
-            status(format!("{name} pré-choisi, en attente de ton tour"));
+            status(format!("{name} {}, en attente de ton tour", if lucky { "tiré au hasard" } else { "pré-choisi" }));
             let started = self.cs_start.is_none_or(|(t, wait)| t.elapsed() >= wait);
             let refused_now = self.hover_refused.is_some_and(|(c, t)| c == choice && t.elapsed() < Duration::from_secs(3));
             if current != choice && started && !refused_now {
@@ -792,7 +867,11 @@ impl Bot {
                 match api.call("PATCH", &path, Some(&json!({ "championId": choice }))) {
                     Ok(_) => {
                         if self.my_hover != choice {
-                            sh.log(format!("{name} pré-choisi : tes alliés le voient"));
+                            sh.log(if lucky {
+                                format!("{name} tiré au hasard : tes alliés le voient")
+                            } else {
+                                format!("{name} pré-choisi : tes alliés le voient")
+                            });
                         }
                         self.my_hover = choice;
                     }
@@ -919,6 +998,8 @@ mod tests {
         calls: RefCell<Vec<(String, String, Option<i64>)>>,
         /// Page de runes active (id, nom).
         page: RefCell<(i64, String)>,
+        /// Tes pages de runes (id, nom) ; aucune : le client ne les donne pas.
+        pages: Vec<(i64, &'static str)>,
     }
 
     impl Api for Fake {
@@ -931,6 +1012,13 @@ mod tests {
                     "/lol-perks/v1/currentpage" => {
                         let (id, name) = self.page.borrow().clone();
                         json!({ "id": id, "name": name })
+                    }
+                    "/lol-perks/v1/pages" if !self.pages.is_empty() => {
+                        let mut list: Vec<Value> =
+                            self.pages.iter().map(|(id, n)| json!({ "id": id, "name": n, "isDeletable": true })).collect();
+                        // Une page du jeu, jamais prise pour une des tiennes.
+                        list.push(json!({ "id": 5, "name": "Lee Sin", "isDeletable": false }));
+                        json!(list)
                     }
                     _ => return Ok(None),
                 }));
@@ -1035,7 +1123,13 @@ mod tests {
             refuse: vec![],
             calls: RefCell::new(vec![]),
             page: RefCell::new((1, "Recommandée".into())),
+            pages: vec![],
         }
+    }
+
+    fn set_rune(cfg: &mut Config, account: &str, champ: i64, id: i64, name: &str) {
+        let page = crate::state::RunePage { id, name: name.into() };
+        cfg.runes.entry(account.into()).or_default().insert(champ, page);
     }
 
     fn calls(f: &Fake) -> Vec<(String, String, Option<i64>)> {
@@ -1054,6 +1148,40 @@ mod tests {
         Bot::default().champ_select(&f, &sh, &cfg).unwrap();
         assert_eq!(calls(&f), vec![c("PATCH", "7", Some(121))]);
         assert_eq!(sh.lock().status, "Kha'Zix pré-choisi, en attente de ton tour");
+    }
+
+    #[test]
+    fn au_hasard_melange_la_liste_et_garde_le_meme_tirage() {
+        let mut cfg = config(&[]);
+        assert_eq!(pref_list(&cfg, "JUNGLE", 7), vec![64, 234, 121]);
+        cfg.random.insert("JUNGLE".into());
+        let firsts: HashSet<i64> = (0..64u64).map(|seed| pref_list(&cfg, "JUNGLE", seed)[0]).collect();
+        assert_eq!(firsts, HashSet::from([64, 234, 121]));
+        for seed in 0..64u64 {
+            let mut l = pref_list(&cfg, "JUNGLE", seed);
+            assert_eq!(l, pref_list(&cfg, "JUNGLE", seed));
+            l.sort();
+            assert_eq!(l, vec![64, 121, 234]);
+            // Le mid n'est pas au hasard : son ordre ne bouge pas.
+            assert_eq!(pref_list(&cfg, "MIDDLE", seed), vec![103, 134, 61]);
+        }
+    }
+
+    #[test]
+    fn au_hasard_le_robot_garde_son_champion_toute_la_selection() {
+        let mut cfg = config(&[]);
+        cfg.random.insert("JUNGLE".into());
+        let sh = shared(cfg.clone());
+        let f = fake(session("jungle", false, false, &[], 0));
+        let mut bot = Bot::default();
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        let hover = calls(&f)[0].clone();
+        let champ = hover.2.unwrap();
+        assert!([64, 234, 121].contains(&champ));
+        assert!(sh.lock().status.ends_with("tiré au hasard, en attente de ton tour"));
+        f.sess.borrow_mut()["actions"][1][0]["isInProgress"] = json!(true);
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        assert_eq!(calls(&f), vec![hover, c("PATCH", "lock", Some(champ))]);
     }
 
     #[test]
@@ -1300,7 +1428,7 @@ mod tests {
     #[test]
     fn page_de_runes_choisie_pour_le_champion() {
         let mut cfg = config(&[]);
-        cfg.runes.insert(64, 777);
+        set_rune(&mut cfg, "", 64, 777, "");
         let sh = shared(cfg.clone());
         let f = fake(session("jungle", true, false, &[], 0));
         let mut bot = Bot::default();
@@ -1317,7 +1445,7 @@ mod tests {
             let mut cfg = config(&[]);
             cfg.enabled = false;
             cfg.runes_when_off = keep;
-            cfg.runes.insert(64, 777);
+            set_rune(&mut cfg, "", 64, 777, "");
             let sh = shared(cfg.clone());
             // Tu as verrouillé Lee Sin toi-même.
             let mut sess = session("jungle", false, false, &[], 0);
@@ -1334,10 +1462,60 @@ mod tests {
         }
     }
 
+    /// Lee Sin verrouillé sur le compte « B » qui a ces pages ; renvoie les requêtes et le journal.
+    fn lock_lee_on_account_b(cfg: Config, pages: Vec<(i64, &'static str)>) -> (Vec<(String, String, Option<i64>)>, Vec<String>) {
+        let sh = shared(cfg.clone());
+        sh.lock().account = "B".into();
+        let mut f = fake(session("jungle", true, false, &[], 0));
+        f.pages = pages;
+        let mut bot = Bot::default();
+        for _ in 0..4 {
+            bot.champ_select(&f, &sh, &cfg).unwrap();
+        }
+        let log = sh.lock().log.iter().map(|l| l.1.clone()).collect();
+        (calls(&f), log)
+    }
+
+    #[test]
+    fn autre_compte_page_du_meme_nom() {
+        let mut cfg = config(&[]);
+        set_rune(&mut cfg, "A", 64, 777, "Lee Sin jungle");
+        let (calls, log) = lock_lee_on_account_b(cfg, vec![(999, "Autre"), (888, "lee sin Jungle ")]);
+        assert_eq!(calls, vec![c("PATCH", "lock", Some(64)), c("PUT", "currentpage", Some(888))]);
+        assert!(log.contains(&"Runes : Page 888".to_string()), "{log:?}");
+    }
+
+    #[test]
+    fn autre_compte_sans_page_pareille_runes_du_jeu() {
+        let mut cfg = config(&[]);
+        set_rune(&mut cfg, "A", 64, 777, "Lee Sin jungle");
+        let (calls, log) = lock_lee_on_account_b(cfg, vec![(999, "Autre")]);
+        assert_eq!(calls, vec![c("PATCH", "lock", Some(64))]);
+        assert!(log.contains(&"Runes du jeu : Recommandée".to_string()), "{log:?}");
+    }
+
+    #[test]
+    fn runes_du_jeu_choisies_sur_ce_compte() {
+        let mut cfg = config(&[]);
+        set_rune(&mut cfg, "A", 64, 777, "Lee Sin jungle");
+        set_rune(&mut cfg, "B", 64, 0, "");
+        let (calls, _) = lock_lee_on_account_b(cfg, vec![(888, "Lee Sin jungle")]);
+        assert_eq!(calls, vec![c("PATCH", "lock", Some(64))]);
+    }
+
+    #[test]
+    fn page_du_compte_supprimee() {
+        let mut cfg = config(&[]);
+        set_rune(&mut cfg, "B", 64, 777, "Vieille page");
+        let (calls, log) = lock_lee_on_account_b(cfg, vec![(888, "Autre")]);
+        assert_eq!(calls, vec![c("PATCH", "lock", Some(64))]);
+        assert!(log.contains(&"Ta page de runes « Vieille page » n'existe plus : runes du jeu gardées".to_string()), "{log:?}");
+    }
+
     #[test]
     fn runes_desactivees_on_ne_touche_a_rien() {
         let mut cfg = config(&[]);
-        cfg.runes.insert(64, 777);
+        set_rune(&mut cfg, "", 64, 777, "");
         cfg.runes_on = false;
         let sh = shared(cfg.clone());
         let f = fake(session("jungle", true, false, &[], 0));

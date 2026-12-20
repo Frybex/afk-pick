@@ -108,7 +108,7 @@
 
   /* Scène : rôle 1 | centre | rôle 2, puis les bans */
   .stage { display: grid; grid-template-columns: minmax(0, 1fr) 360px minmax(0, 1fr);
-           grid-template-areas: "l c r" "b b b" "h h h"; gap: 18px;
+           grid-template-areas: "l c r" "b b b"; gap: 18px;
            max-width: 1280px; margin: 0 auto; padding: 60px 20px 32px; }
   .panel { background: rgb(10 20 40 / .85); border: 1px solid var(--line); border-radius: 6px; }
 
@@ -118,6 +118,21 @@
   .side.r .side-head { flex-direction: row-reverse; text-align: right; }
   .side-head i { width: 34px; height: 34px; flex: none; }
   .side-head b { display: block; font: 700 22px/1.15 var(--title); color: var(--gold); letter-spacing: .03em; }
+  /* Au hasard : AFK Pick tire un champion de la liste au lieu de suivre l'ordre */
+  /* Boutons du haut de colonne : revérifier tes champions, au hasard */
+  .tools { margin-left: auto; display: flex; gap: 6px; flex: none; }
+  .side.r .tools { margin: 0 auto 0 0; flex-direction: row-reverse; }
+  .dice { display: grid; place-items: center; width: 34px; height: 34px; flex: none;
+          border-radius: 4px; border: 1px solid var(--line); color: var(--muted);
+          transition: background .12s, border-color .12s, color .12s; }
+  .dice:hover { background: var(--field); border-color: var(--gold-dark); color: var(--cream); }
+  .dice.on { background: var(--field); border-color: var(--gold); color: var(--gold); }
+  .dice svg { width: 18px; height: 18px; flex: none; }
+  .dice.roll svg { animation: roll .4s ease-in-out; }
+  @keyframes roll { 50% { transform: scaleY(-1); } }
+  .dice.spin svg { animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  ol.rand li .n { opacity: .3; }
 
   /* Logos des rôles (dessin officiel, teinté par la couleur du texte) */
   .ri { display: inline-block; background: currentColor;
@@ -330,17 +345,76 @@
   .bans .add { width: 240px; }
   .bans .empty { display: none; }
 
-  .history { grid-area: h; padding: 14px 20px; }
-  .history h2 { margin: 0; font: 700 17px var(--title); color: var(--gold); }
-  /* Fermé au départ : on clique sur le titre pour dérouler */
-  .history summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; user-select: none; }
-  .history summary::-webkit-details-marker { display: none; }
-  .history summary svg { width: 18px; height: 18px; color: var(--gold-dark); transition: transform .18s, color .12s; }
-  .history summary:hover svg { color: var(--gold); }
-  .history[open] summary svg { transform: rotate(180deg); }
-  .history[open] #log { margin-top: 6px; }
-  .history .row { display: flex; gap: 14px; padding: 4px 0; }
-  .history time { color: var(--blue); font-weight: 600; font-variant-numeric: tabular-nums; flex: none; }
+  /* Tes parties : le compte, son rang, puis ses dernières parties (fond bleuté gagnée, rougeâtre perdue) */
+  .games { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .games-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; min-height: 34px; }
+  .games h2 { margin: 0; font: 700 22px var(--title); color: var(--gold); }
+  .games .acc { font-weight: 600; color: var(--cream); }
+  .accs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .accs button { height: 34px; padding: 0 12px; border-radius: 4px; font-weight: 600; color: var(--muted);
+                 border: 1px solid var(--line); transition: background .12s, color .12s, border-color .12s; }
+  .accs button:hover { background: var(--field-hi); color: var(--cream); }
+  .accs button.on { color: var(--gold); border-color: var(--gold-dark); background: var(--field); }
+  .ranks { margin-left: auto; display: flex; gap: 22px; flex-wrap: wrap; }
+  .ranks div { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+  .ranks span { color: var(--muted); font-size: 15px; font-weight: 600; }
+  .ranks b { font-weight: 700; }
+  .ranks em { font-style: normal; font-weight: 700; color: var(--gold); font-variant-numeric: tabular-nums; }
+  .games .note { margin: -4px 0 0; color: var(--muted); font-size: 15px; }
+  .glist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .match { display: grid; grid-template-columns: 44px minmax(0, 1fr) 96px 72px 96px; align-items: center; gap: 14px;
+          height: 64px; padding: 0 14px 0 10px; border-radius: 4px; background: var(--field); }
+  .match.win { background: rgb(30 167 228 / .11); }
+  .match.loss { background: rgb(232 64 87 / .11); }
+  .match img { width: 44px; height: 44px; border: 1px solid var(--gold-dark); background: var(--panel); }
+  .match.remake img { filter: grayscale(1); opacity: .6; }
+  .match > div { display: flex; flex-direction: column; justify-content: center; min-width: 0; line-height: 1.3; }
+  .match b { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .match span { font-size: 15px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+               font-variant-numeric: tabular-nums; }
+  .match .res { color: #5fc3f0; }
+  .match.loss .res { color: #ff6b81; }
+  .match.remake .res { color: var(--muted); }
+  .match .end { text-align: right; }
+  .match .up { color: #5fd38d; }
+  .match .down { color: #ff6b81; }
+  .games .more { align-self: center; height: 40px; }
+  .games .empty { padding: 4px 2px; }
+  @media (max-width: 520px) {
+    .match { grid-template-columns: 44px minmax(0, 1fr) 84px 80px; gap: 10px; }
+    .match .cs { display: none; }
+  }
+
+  /* Onglets au milieu de la barre du haut */
+  .tabs { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); display: flex; gap: 4px; padding: 3px;
+          border-radius: 6px; background: rgb(1 10 19 / .6); border: 1px solid var(--line); }
+  .tabs button { height: 28px; padding: 0 16px; border-radius: 4px; font-size: 15px; font-weight: 600; color: var(--muted);
+                 transition: background .12s, color .12s; }
+  .tabs button:hover { color: var(--cream); background: var(--field-hi); }
+  .tabs button.on { color: var(--gold); background: var(--field); }
+  /* Fenêtre étroite : les onglets passent sous la barre */
+  @media (max-width: 640px) {
+    .tabs { top: 50px; z-index: 19; }
+    .stage, .page { padding-top: 96px !important; }
+  }
+  [hidden] { display: none !important; }
+
+  /* Historique : tes parties, sur toute la largeur */
+  .page { max-width: 1280px; margin: 0 auto; padding: 60px 20px 32px; }
+
+  /* Launcher sans défilement quand la fenêtre est assez grande : les listes de champions
+     défilent dans leur colonne, la page reste en place. */
+  @media (min-width: 1001px) and (min-height: 760px) {
+    body.play { height: 100vh; overflow: hidden; }
+    .stage { height: 100vh; grid-template-rows: minmax(0, 1fr) auto; }
+    .side { min-height: 0; }
+    .side ol { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: -4px; padding: 4px; }
+    .side ol > li { flex: none; }
+    .side .add, .side .side-head { flex: none; }
+    .center { min-height: 0; overflow: hidden; }
+  }
+  .rmenu { max-height: calc(100vh - 16px); overflow-y: auto; }
+
 
   /* Bulle de confirmation */
   .toast { position: fixed; left: 50%; bottom: 24px; z-index: 30; max-width: calc(100% - 32px);
@@ -354,19 +428,23 @@
   .toast strong { color: var(--blue); }
 
   @media (max-width: 1000px) {
-    .stage { grid-template-columns: minmax(0, 1fr); grid-template-areas: "c" "l" "r" "b" "h"; padding: 56px 12px 28px; gap: 12px; }
+    .stage { grid-template-columns: minmax(0, 1fr); grid-template-areas: "c" "l" "r" "b"; padding: 56px 12px 28px; gap: 12px; }
+    .page { padding: 56px 12px 28px; }
+    .glist { grid-template-columns: minmax(0, 1fr); }
     .side.r .side-head { flex-direction: row; text-align: left; }
+    .side.r .tools { margin: 0 0 0 auto; flex-direction: row; }
     .bans .add { width: 100%; }
   }
 </style>
 </head>
-<body>
+<body class="play">
 <div class="edge" id="edge"></div>
 <header class="bar" id="bar">
   <img src="/favicon.png" alt="">
   <b>AFK Pick</b>
   <span class="ver" id="ver"></span>
   <span class="upd" id="upd">Mise à jour en cours</span>
+  <nav class="tabs" id="tabs"><button data-tab="play" class="on">Launcher</button><button data-tab="hist">Historique</button></nav>
   <div class="space"></div>
   <button class="gear" id="gear" title="Réglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
   <div class="win">
@@ -416,23 +494,28 @@
 
   <section class="panel bans" id="bans"></section>
 
-  <details class="panel history">
-    <summary><h2>Ce qui s'est passé</h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></summary>
-    <div id="log"></div>
-  </details>
+</main>
+
+<main class="page" id="histPage" hidden>
+  <section class="panel games" id="games"></section>
 </main>
 
 <script>
 const ROLES = [["TOP","Haut"],["JUNGLE","Jungle"],["MIDDLE","Milieu"],["BOTTOM","Bas"],["UTILITY","Support"]];
 const ROLE_NAME = Object.fromEntries(ROLES);
+const SHUFFLE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg>';
+// Liste qui vient de passer au hasard : les flèches se croisent une fois.
+let rolled = null;
+const REFRESH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>';
 const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-let runeMenu = null, runePages = null, runesLive = false;
+// Runes : menu ouvert, tes pages, le compte à qui elles sont, et le joueur pour qui on les a lues.
+let runeMenu = null, runePages = null, runeAcct = "", runesFor = null;
 // Sorts d'invocateur : menu ouvert (« clé:champion »), case en cours (0 = D, 1 = F), choix en cours.
 let spellMenu = null, spellSlot = 0, spellDraft = [0, 0], spellList = [];
 fetch("/api/spells").then(r => r.ok ? r.json() : []).then(l => { spellList = l; if (l.length && cfg && !editing) render(); });
 const spellIcon = id => (spellList.find(s => s.id === id) || {}).icon;
 const RUNES_ICON = "/lol-game-data/assets/v1/perk-images/Styles/RunesIcon.png";
-let cfg = null, champs = [], champsFor = null, notOwned = new Set(), byId = {}, editing = false, pendingRoles = null, lastUpdate = "", pickerSlot = null;
+let cfg = null, champs = [], champsRev = null, notOwned = new Set(), byId = {}, editing = false, pendingRoles = null, lastUpdate = "", pickerSlot = null;
 
 const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -479,7 +562,8 @@ function listHTML(key, emptyText) {
       ${key === "BAN" ? "" : spellHTML(key, id) + runeHTML(key, id)}
       <button class="del" title="Retirer" data-del="${key}:${j}">${X}</button>
     </li>`; }).join("");
-  return (ids.length ? `<ol data-axis="${key === "BAN" ? "x" : "y"}">${items}</ol>` : `<div class="empty">${emptyText}</div>`)
+  const rand = (cfg.random || []).includes(key);
+  return (ids.length ? `<ol data-axis="${key === "BAN" ? "x" : "y"}"${rand ? ` class="rand"` : ""}>${items}</ol>` : `<div class="empty">${emptyText}</div>`)
     + `<div class="add"><input data-list="${key}" placeholder="${key === "BAN" ? "Ajouter un ban" : "Ajouter un champion"}" autocomplete="off" spellcheck="false"><div class="sugg" hidden></div></div>`;
 }
 
@@ -511,33 +595,79 @@ function spellHTML(key, id) {
   return `<button class="spells${pair ? "" : " none"}${open ? " open" : ""}" data-spell="${key}:${id}" title="${pair ? "Tes sorts" : "Sorts du client"}">${mini}</button>${menu}`;
 }
 
+// Tes pages de runes et le compte à qui elles sont (celui connecté, sinon le dernier).
+function loadRunes(then) {
+  fetch("/api/runes").then(r => r.ok ? r.json() : null).then(d => {
+    runePages = d && Array.isArray(d.pages) ? d.pages : [];
+    if (d && typeof d.account === "string") runeAcct = d.account;
+    then();
+  });
+}
+
+// Runes d'un champion sur ce compte, comme AFK Pick les mettra (même règle que le robot) :
+// le choix fait sur ce compte (sa page, ou une page du même nom s'il l'a refaite) ; sinon une
+// page choisie sur un autre compte que celui-ci a aussi (même page, ou même nom) ; sinon celles du jeu.
+const sameName = (a, b) => { a = (a || "").trim().toLowerCase(); return !!a && a === (b || "").trim().toLowerCase(); };
+function runeFor(id) {
+  const all = cfg.runes || {}, pages = runePages || [];
+  const byId = pid => pages.find(p => p.id === pid), byName = n => pages.find(p => sameName(p.name, n));
+  const mine = (all[runeAcct] || {})[id];
+  if (mine) {
+    if (!mine.id) return {};
+    if (!pages.length) return { unknown: true };
+    const p = byId(mine.id) || byName(mine.name);
+    return p ? { page: p } : { missing: mine.name || "" };
+  }
+  const others = Object.keys(all).sort().filter(a => a !== runeAcct).map(a => all[a][id]).filter(c => c && c.id);
+  for (const c of others) { const p = byId(c.id); if (p) return { page: p }; }
+  for (const c of others) { const p = byName(c.name); if (p) return { page: p, borrowed: true }; }
+  return {};
+}
+
 function runeHTML(key, id) {
-  const on = cfg.runes_on !== false;
-  const pid = (cfg.runes || {})[id], page = pid && (runePages || []).find(p => p.id === pid);
+  const on = cfg.runes_on !== false, r = runeFor(id), game = !r.page && !r.unknown;
   const open = runeMenu === key + ":" + id;
-  const icon = pid && page ? `<img src="${esc(page.icon)}" alt="">` : `<img src="${RUNES_ICON}" alt="">`;
-  const title = !on ? "Runes désactivées" : pid ? (page ? page.name : "Ta page de runes") : "Runes du jeu";
+  const icon = `<img src="${esc(r.page ? r.page.icon : RUNES_ICON)}" alt="">`;
+  const title = !on ? "Runes désactivées"
+    : r.page ? r.page.name + (r.borrowed ? " (même nom que sur ton autre compte)" : "")
+    : r.unknown ? "Ta page de runes"
+    : r.missing !== undefined ? `Ta page de runes${r.missing ? ` « ${r.missing} »` : ""} n'existe plus : runes du jeu`
+    : "Runes du jeu";
   let menu = "";
   if (open) {
     const items = runePages === null ? `<div class="none">Chargement…</div>`
       : !runePages.length ? `<div class="none">Lance League pour voir tes pages</div>`
-      : runePages.map(p => `<button data-runepage="${id}:${p.id}" class="${on && p.id === pid ? "on" : ""}"><img src="${esc(p.icon)}" alt="">${esc(p.name)}</button>`).join("");
+      : runePages.map(p => `<button data-runepage="${id}:${p.id}" class="${on && r.page && p.id === r.page.id ? "on" : ""}"><img src="${esc(p.icon)}" alt="">${esc(p.name)}</button>`).join("");
     // « Pas de runes auto » vaut pour tous les champions ; choisir une autre ligne les remet.
     menu = `<div class="rveil" data-runeclose></div><div class="rmenu">
-      <button data-runepage="${id}:0" class="game ${on && !pid ? "on" : ""}"><img src="${RUNES_ICON}" alt="">Runes du jeu</button><hr>${items}<hr>
+      <button data-runepage="${id}:0" class="game ${on && game ? "on" : ""}"><img src="${RUNES_ICON}" alt="">Runes du jeu</button><hr>${items}<hr>
       <button class="switch ${on ? "" : "on"}" data-runeswitch="1">Pas de runes auto</button></div>`;
   }
-  return `<button class="rune${pid ? "" : " game"}${on ? "" : " off"}${open ? " open" : ""}" data-rune="${key}:${id}" title="${esc(title)}">${icon}</button>${menu}`;
+  return `<button class="rune${game ? " game" : ""}${on ? "" : " off"}${open ? " open" : ""}" data-rune="${key}:${id}" title="${esc(title)}">${icon}</button>${menu}`;
+}
+
+// Revérifie tes champions dans le client (un champion que tu viens d'acheter).
+let rechecking = false;
+function recheckHTML(k) {
+  return `<button class="dice${rechecking ? " spin" : ""}" data-recheck="${k}" aria-label="Revérifier mes champions" title="Tu viens d'acheter un champion ? Clique pour revérifier ceux que tu as">${REFRESH}</button>`;
+}
+
+function diceHTML(k) {
+  const on = (cfg.random || []).includes(k);
+  return `<button class="dice${on ? " on" : ""}${rolled === k ? " roll" : ""}" data-random="${k}" aria-label="Au hasard" title="${on
+    ? "AFK Pick tire un champion de ta liste à chaque partie. Clique pour revenir à l'ordre de la liste."
+    : "Tu ne sais pas quoi jouer ? AFK Pick tire un champion de ta liste à chaque partie."}">${SHUFFLE}</button>`;
 }
 
 function render() {
   [0, 1].forEach(slot => {
     const k = cfg.roles[slot];
     document.getElementById("side" + slot).innerHTML = `
-      <div class="side-head">${roleIcon(k)}<b>${ROLE_NAME[k]}</b></div>
+      <div class="side-head">${roleIcon(k)}<b>${ROLE_NAME[k]}</b><div class="tools">${recheckHTML(k)}${diceHTML(k)}</div></div>
       ${listHTML(k, "Ajoute tes champions, du préféré au moins préféré.")}`;
   });
   document.querySelectorAll(".side-head .ri").forEach(i => { i.style.width = i.style.height = "34px"; i.style.color = "var(--gold)"; });
+  rolled = null;
   // Les 5 rôles en cercle autour de l'hexagone, Haut en haut puis dans le sens des aiguilles.
   function ringHTML(slot) {
     return `<div class="ring">${ROLES.map(([k, n], i) => {
@@ -558,6 +688,7 @@ function render() {
     ? "Si le 1er est déjà banni ou voulu par un allié, il prend le suivant."
     : "Vide : tu bannis toi-même."}</p></div><div class="bans-row">${listHTML("BAN", "")}</div>`;
   renderAuto();
+  placeMenus();
 }
 
 // Pastille au-dessus du bouton : Activé / Désactivé, un clic change.
@@ -606,6 +737,27 @@ stage.addEventListener("click", e => {
     if (pickerSlot !== null && !e.target.closest(".picker")) { pickerSlot = null; render(); }
     return;
   }
+  if (b.dataset.recheck) {
+    if (!last || !last.connected) { toast("Lance League pour revérifier tes champions"); return; }
+    if (rechecking) return;
+    const before = new Set(notOwned), started = Date.now();
+    rechecking = true;
+    document.querySelectorAll("[data-recheck]").forEach(x => x.classList.add("spin"));
+    recheckChamps().then(list => {
+      // L'icône tourne au moins un tour, pour qu'on voie que ça a cherché.
+      setTimeout(() => {
+        rechecking = false;
+        document.querySelectorAll("[data-recheck]").forEach(x => x.classList.remove("spin"));
+        if (!list) { toast("Le client n'a pas répondu"); return; }
+        const mine = [...new Set(ROLES.map(r => r[0]).flatMap(r => cfg.champs[r] || []))];
+        const back = mine.filter(id => before.has(id) && !notOwned.has(id)).map(id => `<strong>${esc(byId[id] || "Champion")}</strong>`);
+        const still = mine.filter(id => notOwned.has(id)).length;
+        toast(back.length ? `${back.join(", ")} ${back.length > 1 ? "sont" : "est"} dispo`
+          : still ? "Rien de nouveau : ces champions ne sont toujours pas sur ce compte" : "Tes champions sont à jour");
+      }, Math.max(0, 700 - (Date.now() - started)));
+    });
+    return;
+  }
   if (b.dataset.slot !== undefined) {
     pickerSlot = pickerSlot === +b.dataset.slot ? null : +b.dataset.slot;
     render(); return;
@@ -626,7 +778,7 @@ stage.addEventListener("click", e => {
     runeMenu = runeMenu === b.dataset.rune ? null : b.dataset.rune;
     editing = runeMenu !== null;
     render();
-    if (runeMenu) fetch("/api/runes").then(r => r.ok ? r.json() : []).then(list => { runePages = list; if (runeMenu) render(); });
+    if (runeMenu) loadRunes(() => { if (runeMenu) render(); });
     return;
   }
   if (b.dataset.spell) {
@@ -693,12 +845,30 @@ stage.addEventListener("click", e => {
     render(); save(); return;
   }
   if (b.dataset.runepage) {
+    // Choix rangé sous le compte de ces pages : chaque compte a les siennes.
     const [id, page] = b.dataset.runepage.split(":").map(Number);
-    cfg.runes = cfg.runes || {};
+    const all = cfg.runes = cfg.runes || {}, pages = runePages || [];
+    // Choix d'avant les comptes qui était en fait une page de ce compte : remplacé par celui-ci.
+    if (runeAcct && all[""] && all[""][id] && pages.some(p => p.id === all[""][id].id)) delete all[""][id];
+    const mine = all[runeAcct] = all[runeAcct] || {}, p = pages.find(x => x.id === page);
+    if (page) mine[id] = p ? { id: page, name: p.name } : { id: page };
+    // Runes du jeu : notées exprès si un autre compte a une page pour ce champion (sinon AFK Pick
+    // prendrait ici une page du même nom).
+    else if (Object.keys(all).some(a => a !== runeAcct && all[a][id] && all[a][id].id)) mine[id] = { id: 0 };
+    else delete mine[id];
+    for (const a of Object.keys(all)) if (!Object.keys(all[a]).length) delete all[a];
     cfg.runes_on = true;
-    if (page) cfg.runes[id] = page; else delete cfg.runes[id];
     runeMenu = null; editing = false;
     render(); save(); return;
+  }
+  if (b.dataset.random) {
+    const k = b.dataset.random, list = cfg.random = cfg.random || [], on = !list.includes(k);
+    cfg.random = on ? [...list, k] : list.filter(x => x !== k);
+    rolled = on ? k : null;
+    render(); save();
+    toast(on ? `<strong>${ROLE_NAME[k]} au hasard</strong> : AFK Pick tire un champion de ta liste à chaque partie`
+             : `${ROLE_NAME[k]} : retour à l'ordre de ta liste`);
+    return;
   }
   if (b.dataset.del) {
     const [k, j] = b.dataset.del.split(":");
@@ -723,6 +893,27 @@ document.addEventListener("keydown", e => {
   if (setsOpen) { setsOpen = false; renderSettings(); }
 });
 
+// Noms des champions, et ceux qui ne sont pas sur le compte connecté.
+function setChamps(list, live) {
+  champs = list;
+  notOwned = new Set(live ? champs.filter(c => c.owned === false).map(c => c.id) : []);
+  byId = Object.fromEntries(champs.map(c => [c.id, c.name]));
+  if (!editing) render();
+  const input = document.activeElement;
+  if (input && input.matches(".add input")) showSugg(input);
+}
+// Relit tout de suite tes champions dans le client (un champion que tu viens d'acheter).
+let recheckAt = 0;
+async function recheckChamps() {
+  if (!last || !last.connected) return null;
+  recheckAt = Date.now();
+  const r = await fetch("/api/champions", { method: "POST" }).catch(() => null);
+  if (!r || !r.ok) return null;
+  const list = await r.json();
+  setChamps(list, true);
+  return list;
+}
+
 // Recherche de champion
 function showSugg(input) {
   const box = input.nextElementSibling, k = input.dataset.list, q = norm(input.value);
@@ -735,9 +926,16 @@ function showSugg(input) {
     `<button data-pick="${k}:${c.id}" class="${i === 0 ? "sel" : ""}"><img src="/icon/${c.id}.png" alt="">${esc(c.name)}</button>`).join("")
     : `<div class="none">Aucun champion trouvé</div>`;
   box.hidden = false;
+  const r = input.getBoundingClientRect(), up = innerHeight - r.bottom < 320 && r.top > 320;
+  box.style.top = up ? "auto" : ""; box.style.bottom = up ? "54px" : "";
 }
 stage.addEventListener("input", e => { if (e.target.matches("input")) showSugg(e.target); });
-stage.addEventListener("focusin", e => { if (e.target.matches("input")) { editing = true; showSugg(e.target); } });
+stage.addEventListener("focusin", e => {
+  if (!e.target.matches("input")) return;
+  editing = true; showSugg(e.target);
+  // Un champion acheté à l'instant apparaît dans la recherche.
+  if (Date.now() - recheckAt > 5000) recheckChamps();
+});
 stage.addEventListener("focusout", e => {
   if (e.target.matches("input")) setTimeout(() => { editing = false; e.target.nextElementSibling.hidden = true; }, 150);
 });
@@ -999,6 +1197,117 @@ function checkRoles(s) {
   if (Date.now() - p.since > 5000) done(`Enregistré : ${names}. Ce salon ne demande pas de rôles.`);
 }
 
+// ---------- Onglets : Launcher / Historique ----------
+document.getElementById("tabs").addEventListener("click", e => {
+  const b = e.target.closest("[data-tab]");
+  if (!b || b.classList.contains("on")) return;
+  const play = b.dataset.tab === "play";
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.getElementById("stage").hidden = !play;
+  document.getElementById("histPage").hidden = play;
+  document.body.classList.toggle("play", play);
+  scrollTo(0, 0);
+  if (!play) { runeMenu = spellMenu = null; pickerSlot = null; editing = false; render(); }
+});
+
+// Launcher sans défilement : un menu de runes ou de sorts sort de sa liste (qui défile) et
+// s'ouvre sous son champion, ou au-dessus s'il n'y a plus la place en bas.
+const FIT = matchMedia("(min-width: 1001px) and (min-height: 760px)");
+function placeMenus() {
+  document.querySelectorAll(".side .rmenu").forEach(m => {
+    if (!FIT.matches) { m.style.position = m.style.top = m.style.right = ""; return; }
+    const r = m.closest("li").getBoundingClientRect(), h = m.offsetHeight;
+    m.style.position = "fixed";
+    m.style.right = (innerWidth - r.right + 6) + "px";
+    m.style.top = (r.bottom + 6 + h <= innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - 6 - h)) + "px";
+  });
+}
+
+// ---------- Tes parties ----------
+// Celles du compte connecté (League fermé : du dernier compte vu). Relues quand le compte change,
+// à la fin d'une partie, et quand AFK Pick a noté les LP d'une partie classée.
+let hist = null, histKey = "", histFor = null, histAccount = null, histShown = 20, histLater = 0;
+const TIERS = { IRON: "Fer", BRONZE: "Bronze", SILVER: "Argent", GOLD: "Or", PLATINUM: "Platine", EMERALD: "Émeraude",
+                DIAMOND: "Diamant", MASTER: "Maître", GRANDMASTER: "Grand maître", CHALLENGER: "Challenger" };
+const rankName = r => TIERS[r.tier] ? TIERS[r.tier] + (["MASTER", "GRANDMASTER", "CHALLENGER"].includes(r.tier) ? "" : " " + r.division) : "";
+function ago(ms) {
+  const min = (Date.now() - ms) / 60000;
+  if (min < 60) return `il y a ${Math.max(1, Math.round(min))} min`;
+  if (min < 60 * 12) return `il y a ${Math.round(min / 60)} h`;
+  const d = new Date(ms), days = Math.round((new Date(new Date().toDateString()) - new Date(d.toDateString())) / 864e5);
+  if (days === 0) return "aujourd'hui";
+  if (days === 1) return "hier";
+  if (days < 7) return `il y a ${days} jours`;
+  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+}
+async function loadHistory() {
+  const q = histAccount ? "?account=" + encodeURIComponent(histAccount) : "";
+  const r = await fetch("/api/history" + q).catch(() => null);
+  if (!r || !r.ok) return;
+  hist = await r.json(); renderGames();
+}
+function gameHTML(g) {
+  const [res, cls] = g.remake ? ["Remake", "remake"] : g.win ? ["Victoire", "win"] : ["Défaite", "loss"];
+  // KDA : (kills + assistances) / morts. Au-dessus de 1 en vert, en dessous en rouge.
+  const ratio = (g.k + g.a) / Math.max(1, g.d);
+  const kda = g.d === 0 ? (g.k + g.a ? "KDA parfait" : "") : ratio.toFixed(2).replace(".", ",") + " KDA";
+  const kcls = g.d === 0 ? (g.k + g.a ? "up" : "") : ratio > 1 ? "up" : ratio < 1 ? "down" : "";
+  const min = Math.round(g.duration / 60);
+  let lp = "";
+  if (g.lp) {
+    const d = g.lp.delta, a = g.lp.after || {};
+    lp = `<b class="${d >= 0 ? "up" : "down"}" title="${esc(`${rankName(a)}, ${a.lp} LP après la partie`)}">${d >= 0 ? "+" : "−"}${Math.abs(d)} LP</b>`;
+  }
+  return `<div class="match ${cls}">
+    <img src="/icon/${g.champ}.png" alt="" title="${esc(byId[g.champ] || "")}">
+    <div><b class="res">${res}</b><span>${esc({ 420: "Classé solo/duo", 440: "Classé flex" }[g.queue] || g.mode)}</span></div>
+    <div><b>${g.k} / ${g.d} / ${g.a}</b><span class="${kcls}">${kda}</span></div>
+    <div class="cs"><b>${g.cs} CS</b><span>${min} min</span></div>
+    <div class="end">${lp}<span>${ago(g.at + g.duration * 1000)}</span></div>
+  </div>`;
+}
+function renderGames() {
+  const box = document.getElementById("games"), h = hist;
+  if (!h) return;
+  if (!h.account) {
+    box.innerHTML = `<div class="games-head"><h2>Tes parties</h2></div><div class="empty">Lance League pour voir tes parties.</div>`;
+    return;
+  }
+  const accs = h.accounts.length > 1
+    ? `<div class="accs">${h.accounts.map(a => `<button data-acc="${esc(a.puuid)}" class="${a.puuid === h.account.puuid ? "on" : ""}">${esc(a.name || "Compte")}</button>`).join("")}</div>`
+    : `<span class="acc">${esc(h.account.name || "")}</span>`;
+  const ranks = [["solo", "Solo/duo"], ["flex", "Flex"]].filter(([k]) => h.ranks && h.ranks[k])
+    .map(([k, n]) => `<div><span>${n}</span><b>${rankName(h.ranks[k])}</b><em>${h.ranks[k].lp} LP</em></div>`).join("");
+  const games = h.games.slice(0, histShown);
+  const ranked = h.games.some(g => g.queue === 420 || g.queue === 440), anyLp = h.games.some(g => g.lp);
+  box.innerHTML = `<div class="games-head"><h2>Tes parties</h2>${accs}<div class="ranks">${ranks}</div></div>
+    ${ranked && !anyLp ? `<p class="note">Les LP gagnés ou perdus s'affichent pour chaque partie classée jouée à partir de maintenant, AFK Pick ouvert.</p>` : ""}
+    ${games.length ? `<div class="glist">${games.map(gameHTML).join("")}</div>` : `<div class="empty">Aucune partie pour l'instant.</div>`}
+    ${h.games.length > histShown ? `<button class="go more" data-more>Parties plus anciennes</button>` : ""}`;
+}
+document.getElementById("games").addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.acc) { histAccount = b.dataset.acc; histShown = 20; loadHistory(); }
+  if (b.dataset.more !== undefined) { histShown += 20; renderGames(); }
+});
+function checkHistory(s) {
+  const group = ["GameStart", "InProgress", "Reconnect"].includes(s.phase) ? "in"
+    : ["", "None", "Lobby", "EndOfGame"].includes(s.phase) ? "out" : "queue";
+  const key = [s.connected, s.summoner, s.history, group].join("|");
+  if (key === histKey) {
+    // Le client ajoute parfois la partie à son historique quelques secondes après la fin : on relit une fois.
+    if (histLater && Date.now() > histLater) { histLater = 0; loadHistory(); }
+    return;
+  }
+  if (histKey && group === "out" && !histKey.endsWith("|out")) histLater = Date.now() + 20000;
+  // Autre compte connecté : on revient sur lui.
+  if (s.connected && s.summoner !== histFor) { histFor = s.summoner; histAccount = null; histShown = 20; }
+  histKey = key; loadHistory();
+}
+// Les « il y a 3 min » avancent tout seuls.
+setInterval(() => { if (hist) renderGames(); }, 60000);
+
 // ---------- État du client, chaque seconde ----------
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 async function poll() {
@@ -1006,28 +1315,22 @@ async function poll() {
     const s = await (await fetch("/api/state")).json();
     if (!cfg) { cfg = s.config; render(); }
     // Tes pages de runes (pour afficher l'icône de celle choisie sur chaque champion).
-    if ((runePages === null || (s.connected && !runesLive)) && Object.keys(cfg.runes || {}).length) {
-      if (s.connected) runesLive = true;
+    // Autre compte : on relit les siennes, et ses choix.
+    if ((runePages === null || (s.connected && s.summoner !== runesFor)) && Object.keys(cfg.runes || {}).length) {
+      if (s.connected) runesFor = s.summoner;
       if (runePages === null) runePages = [];
-      fetch("/api/runes").then(r => r.ok ? r.json() : []).then(list => { runePages = list; if (!editing) render(); });
+      loadRunes(() => { if (!editing) render(); });
     }
     // Noms des champions : d'internet tant que League est fermé, puis ceux du client (avec tes champions possédés).
     // Autre compte : on relit ses champions.
-    if (!champs.length || (s.champions_live && s.summoner !== champsFor)) {
+    // Autre compte, ou champion acheté : la liste change, on la relit.
+    if (!champs.length || s.champions_rev !== champsRev) {
       const list = await (await fetch("/api/champions")).json();
-      if (list.length) {
-        champs = list; champsFor = s.champions_live ? s.summoner : null;
-        notOwned = new Set(s.champions_live ? champs.filter(c => c.owned === false).map(c => c.id) : []);
-        byId = Object.fromEntries(champs.map(c => [c.id, c.name]));
-        if (!editing) render();
-      }
+      if (list.length) { champsRev = s.champions_rev; setChamps(list, s.champions_live); }
     }
     document.getElementById("me").textContent = s.connected ? (s.summoner || "Connecté") : "Jeu pas lancé";
     if (s.connected) launchUntil = 0;
     last = s; renderTop();
-    document.getElementById("log").innerHTML = s.log.length
-      ? s.log.slice(0, 6).map(l => `<div class="row"><time>${l.t}</time><span>${esc(l.msg)}</span></div>`).join("")
-      : `<div class="row"><span style="color:var(--muted)">Rien pour l'instant</span></div>`;
     // Juste après un clic, une réponse partie avant le clic ne doit pas remettre l'ancien bouton.
     if (connected !== s.connected) { connected = s.connected; renderAuto(); }
     if (Date.now() > pinUntil) phase = s.phase;
@@ -1036,6 +1339,7 @@ async function poll() {
     renderPlay();
     checkRoles(s);
     checkUpdate(s);
+    checkHistory(s);
   } catch {
     const ph = document.getElementById("phase");
     ph.classList.add("off");
