@@ -173,6 +173,57 @@ fn handle(mut rq: Request, sh: &Shared, lcu: &Lcu, icons: &Icons) {
                 None => send(rq, 404, Vec::new(), "text/plain", false),
             }
         }
+        // Réglages : lancer AFK Pick avec Windows.
+        (Method::Get, "/api/autostart") => send_json(rq, 200, &json!({ "on": crate::autostart::is_on() })),
+        (Method::Post, "/api/autostart") => {
+            let mut body = String::new();
+            let _ = rq.as_reader().take(MAX_BODY).read_to_string(&mut body);
+            let on = serde_json::from_str::<Value>(&body).ok().and_then(|v| v["on"].as_bool());
+            let Some(on) = on else { return send_json(rq, 400, &json!({ "error": "réglage invalide" })) };
+            if crate::autostart::set(on) {
+                send_json(rq, 200, &json!({ "on": crate::autostart::is_on() }))
+            } else {
+                send_json(rq, 500, &json!({ "error": "Windows a refusé ce réglage" }))
+            }
+        }
+        // League fermé : on l'ouvre par le Riot Client.
+        (Method::Post, "/api/launch") => match crate::lcu::launch_league() {
+            Ok(()) => {
+                sh.log("Lancement de League");
+                send_json(rq, 200, &json!({ "ok": true }))
+            }
+            Err(e) => send_json(rq, 500, &json!({ "error": e })),
+        },
+        // Modes de jeu qu'on peut ouvrir, pour le menu « Ouvrir un salon ».
+        (Method::Get, "/api/modes") => match lcu.get("/lol-game-queues/v1/queues") {
+            Ok(Some(queues)) => send_json(rq, 200, &Value::Array(crate::lcu::modes(&queues))),
+            _ => send_json(rq, 503, &json!({ "error": "Lance League pour voir les modes" })),
+        },
+        // Ouvre un salon dans ce mode (ou change le mode du salon, si tu es le chef).
+        (Method::Post, "/api/lobby") => {
+            let mut body = Vec::new();
+            let _ = rq.as_reader().take(MAX_BODY).read_to_end(&mut body);
+            let id = serde_json::from_slice::<Value>(&body).ok().and_then(|v| v["queueId"].as_i64());
+            let Some(id) = id else { return send_json(rq, 400, &json!({ "error": "Mode inconnu" })) };
+            let (phase, chef) = { let s = sh.lock(); (s.phase.clone(), s.leader.is_none()) };
+            if !matches!(phase.as_str(), "None" | "Lobby" | "EndOfGame") {
+                return send_json(rq, 409, &json!({ "error": "Pas maintenant : une partie est en cours" }));
+            }
+            if phase == "Lobby" && !chef {
+                return send_json(rq, 409, &json!({ "error": "Seul le chef du groupe peut changer de mode" }));
+            }
+            match lcu.call("POST", "/lol-lobby/v2/lobby", Some(&json!({ "queueId": id }))) {
+                Ok(_) => {
+                    {
+                        let mut s = sh.lock();
+                        s.phase = "Lobby".into();
+                        s.status = "Dans le salon".into();
+                    }
+                    send_json(rq, 200, &json!({ "ok": true }))
+                }
+                Err(_) => send_json(rq, 409, &json!({ "error": "Le client a refusé ce mode" })),
+            }
+        }
         // Le gros bouton : lance la recherche de partie dans le salon, ou quitte la file.
         (Method::Post, "/api/queue") => {
             let mut body = String::new();

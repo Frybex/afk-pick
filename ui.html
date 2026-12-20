@@ -76,6 +76,27 @@
   .win button:hover { background: var(--field-hi); }
   .win button.close:hover { background: #c42b1c; color: #fff; }
   .win svg { width: 11px; height: 11px; }
+  /* Réglages : roue crantée en haut à droite, panneau juste en dessous */
+  .gear { width: 48px; align-self: stretch; display: grid; place-items: center; color: var(--muted); transition: background .12s, color .12s; }
+  html:not(.app) .gear { margin-right: 8px; }
+  .gear:hover, .gear.open { background: var(--field-hi); color: var(--gold); }
+  .gear svg { width: 19px; height: 19px; transition: transform .3s; }
+  .gear.open svg { transform: rotate(60deg); }
+  .sveil { position: fixed; inset: 0; z-index: 42; }
+  .sets { position: fixed; top: 48px; z-index: 43; width: 430px; padding: 6px; border-radius: 4px;
+          background: var(--bg); border: 1px solid var(--gold-dark); box-shadow: 0 14px 34px rgb(0 0 0 / .55); animation: fade .12s both; }
+  .opt { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 52px; padding: 0 12px; border-radius: 4px;
+         text-align: left; font-weight: 600; transition: background .12s; }
+  .opt:hover { background: var(--field-hi); }
+  .opt span { flex: 1; }
+  /* Interrupteur : turquoise quand c'est actif, comme la pastille « Activé » */
+  .sw { position: relative; width: 42px; height: 24px; flex: none; border-radius: 12px; background: var(--field-hi);
+        border: 1px solid var(--line); transition: background .15s, border-color .15s; }
+  .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+               background: var(--muted); transition: transform .15s, background .15s; }
+  .sw.on { background: rgb(10 200 185 / .22); border-color: rgb(10 200 185 / .7); }
+  .sw.on::after { transform: translateX(18px); background: #5ff2e3; }
+  .sw.wait { opacity: .4; }
   .edge { display: none; }
   html.app .edge { display: block; position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 21; cursor: ns-resize; }
 
@@ -181,7 +202,7 @@
 
   /* Centre : toi, le mode, tes rôles */
   .center { grid-area: c; padding: 22px 20px; display: flex; flex-direction: column; align-items: center;
-            text-align: center; gap: 14px; }
+            text-align: center; gap: 14px; position: relative; }
   .queue { margin: 0; font: 700 15px var(--title); letter-spacing: .08em; text-transform: uppercase; color: var(--gold);
            min-height: 21px; }
   .me { margin: -6px 0 0; font: 700 30px/1.15 var(--title); color: var(--cream); max-width: 100%;
@@ -189,6 +210,29 @@
   .phase { margin: -4px 0 0; font-size: 18px; line-height: 25px; font-weight: 600; color: var(--blue); height: 50px;
            display: flex; align-items: center; justify-content: center; overflow: hidden; }
   .phase.off { color: var(--red); }
+
+  /* Action du moment à la place du texte : lancer League, ouvrir un salon */
+  .go { display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 18px; border-radius: 4px;
+        background: var(--field); border: 1px solid var(--gold-dark); color: var(--cream); font-weight: 600;
+        transition: background .12s, border-color .12s; }
+  .go:hover, .go.open { background: var(--field-hi); border-color: var(--gold); }
+  .go:active { transform: translateY(1px); }
+  .go svg, .qpick svg { width: 16px; height: 16px; color: var(--gold); flex: none; transition: transform .15s; }
+  .go.open svg, .qpick.open svg { transform: rotate(180deg); }
+  /* Mode du salon : un clic pour en changer (le chef seulement) */
+  .qpick { display: inline-flex; align-items: center; gap: 6px; height: 27px; margin: -3px 0; padding: 0 8px; border-radius: 4px;
+           font: inherit; letter-spacing: inherit; text-transform: inherit; color: var(--gold); transition: background .12s, color .12s; }
+  .qpick:hover, .qpick.open { background: var(--field); color: var(--cream); }
+  .qpick svg { width: 14px; height: 14px; }
+  /* Menu des modes, juste sous le bouton qui l'ouvre */
+  .mmenu { position: absolute; left: 50%; z-index: 25; width: 290px; max-height: 440px; overflow-y: auto; transform: translateX(-50%);
+           background: var(--bg); border: 1px solid var(--gold-dark); border-radius: 4px; padding: 6px; text-align: left;
+           box-shadow: 0 14px 34px rgb(0 0 0 / .55); animation: fade .12s both; }
+  .mmenu button { display: flex; align-items: center; width: 100%; height: 44px; padding: 0 12px; border-radius: 4px; font-weight: 600; }
+  .mmenu button:hover { background: var(--field-hi); }
+  .mmenu button.on { color: var(--gold); background: var(--field); }
+  .mmenu .sep { height: 8px; }
+  .mmenu .none { padding: 10px 12px; color: var(--muted); }
 
   .slots { display: flex; gap: 22px; margin-top: 4px; position: relative; }
   .slot { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 120px; position: relative;
@@ -315,6 +359,7 @@
   <span class="ver" id="ver"></span>
   <span class="upd" id="upd">Mise à jour en cours</span>
   <div class="space"></div>
+  <button class="gear" id="gear" title="Réglages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
   <div class="win">
     <button data-win="min" title="Réduire"><svg viewBox="0 0 11 11"><path d="M0 5.5h11" stroke="currentColor"/></svg></button>
     <button data-win="max" title="Agrandir"><svg viewBox="0 0 11 11"><rect x=".5" y=".5" width="10" height="10" fill="none" stroke="currentColor"/></svg></button>
@@ -322,14 +367,16 @@
   </div>
 </header>
 <div class="toast" id="toast"></div>
+<div id="settings"></div>
 
 <main class="stage" id="stage">
   <section class="panel side l" id="side0"></section>
 
   <section class="panel center">
-    <p class="queue" id="queue"></p>
+    <div class="queue" id="queue"></div>
     <h1 class="me" id="me">Connexion…</h1>
-    <p class="phase" id="phase"></p>
+    <div class="phase" id="phase"></div>
+    <div id="modes"></div>
     <div class="slots" id="slots"></div>
     <div class="autobox">
       <button class="pilot" id="pilot"><span id="pilotText">Activé</span></button>
@@ -662,6 +709,8 @@ document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
   if (pickerSlot !== null) { pickerSlot = null; render(); }
   if (runeMenu !== null || spellMenu !== null) { runeMenu = spellMenu = null; editing = false; render(); }
+  if (modeMenu) closeModes();
+  if (setsOpen) { setsOpen = false; renderSettings(); }
 });
 
 // Recherche de champion
@@ -782,6 +831,121 @@ function checkUpdate(s) {
 // La barre du haut ne prend une couleur que quand on fait défiler
 addEventListener("scroll", () => document.querySelector(".bar").classList.toggle("scrolled", scrollY > 4), { passive: true });
 
+// ---------- Réglages (roue crantée) ----------
+let setsOpen = false, autostart = null;
+const loadAutostart = () => fetch("/api/autostart").then(r => r.ok ? r.json() : null).then(v => { if (v) { autostart = v.on; renderSettings(); } }).catch(() => {});
+loadAutostart();
+function renderSettings() {
+  const box = document.getElementById("settings"), gear = document.getElementById("gear");
+  gear.classList.toggle("open", setsOpen);
+  if (!setsOpen || !cfg) { box.innerHTML = ""; return; }
+  const opt = (k, label, on) => `<button class="opt" data-opt="${k}"><span>${label}</span><i class="sw${on ? " on" : ""}${on === null ? " wait" : ""}"></i></button>`;
+  box.innerHTML = `<div class="sveil"></div><div class="sets">
+    ${opt("autostart", "Lancer AFK Pick au démarrage du PC", autostart)}
+    ${opt("launch_league", "Ouvrir League quand AFK Pick se lance", !!cfg.launch_league)}
+    ${opt("hide_in_game", "Réduire AFK Pick pendant les parties", cfg.hide_in_game !== false)}</div>`;
+  // Aligné sur le bord droit de la roue.
+  box.querySelector(".sets").style.right = (innerWidth - gear.getBoundingClientRect().right) + "px";
+}
+document.getElementById("gear").onclick = () => { setsOpen = !setsOpen; renderSettings(); if (setsOpen) loadAutostart(); };
+document.getElementById("settings").addEventListener("click", async e => {
+  if (e.target.matches(".sveil")) { setsOpen = false; return renderSettings(); }
+  const b = e.target.closest("[data-opt]");
+  if (!b) return;
+  const k = b.dataset.opt;
+  if (k === "autostart") {
+    if (autostart === null) return;
+    const want = !autostart;
+    autostart = want; renderSettings();
+    const r = await fetch("/api/autostart", { method: "POST", body: JSON.stringify({ on: want }) }).catch(() => null);
+    const v = r ? await r.json() : {};
+    if (r && r.ok) autostart = v.on; else { autostart = !want; toast(v.error || "Windows a refusé ce réglage"); }
+    return renderSettings();
+  }
+  cfg[k] = k === "hide_in_game" ? cfg[k] === false : !cfg[k];
+  renderSettings(); save();
+});
+addEventListener("resize", () => setsOpen && renderSettings());
+
+// ---------- Lancer League, ouvrir un salon, changer de mode ----------
+const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+let last = null, launchUntil = 0, modeMenu = null, modes = null, phaseHTMLPrev = "", queueHTMLPrev = "";
+// Le mode en haut et la ligne sous ton nom, redessinés seulement s'ils changent (le survol ne saute pas).
+function renderTop() {
+  const s = last;
+  if (!s) return;
+  const ph = Date.now() > pinUntil ? s.phase : phase;
+  const chef = s.leader == null;
+  const q = !s.connected ? ""
+    : ph === "Lobby" && chef && s.queue ? `<button class="qpick${modeMenu === "queue" ? " open" : ""}" data-modes="queue" title="Changer de mode">${esc(s.queue)}${CHEV}</button>`
+    : esc(s.queue);
+  let p, off = false;
+  if (!s.connected) {
+    // Client en train de démarrer, ou lancé à l'instant depuis ici : on attend sans bouton.
+    const starting = s.status && !["Jeu pas lancé", "Connexion au client…"].includes(s.status);
+    if (starting) p = esc(s.status);
+    else if (Date.now() < launchUntil) p = "League s'ouvre…";
+    else p = `<button class="go" data-launch>Lancer League of Legends</button>`;
+  } else if (s.queue_time) {
+    p = `En file depuis ${mmss(s.queue_time.elapsed)}` + (s.queue_time.estimate > 0 ? ` (environ ${mmss(s.queue_time.estimate)})` : "");
+  } else if (ph === "None" || ph === "EndOfGame") {
+    p = `<button class="go${modeMenu === "phase" ? " open" : ""}" data-modes="phase">Ouvrir un salon${CHEV}</button>`;
+  } else {
+    p = esc(ph === "Lobby" ? "Dans le salon" : s.status);
+  }
+  if (q !== queueHTMLPrev) document.getElementById("queue").innerHTML = queueHTMLPrev = q;
+  const el = document.getElementById("phase");
+  el.classList.toggle("off", off);
+  if (p !== phaseHTMLPrev) el.innerHTML = phaseHTMLPrev = p;
+  // Le bouton qui avait ouvert le menu a disparu (salon ouvert depuis le client…) : on ferme.
+  if (modeMenu && !document.querySelector(`[data-modes="${modeMenu}"]`)) closeModes();
+}
+
+function renderModes() {
+  const box = document.getElementById("modes");
+  if (!modeMenu) { box.innerHTML = ""; return; }
+  const cur = last && last.phase === "Lobby" ? last.queue_id : 0;
+  const items = modes === null ? `<div class="none">Chargement…</div>`
+    : !modes.length ? `<div class="none">Aucun mode disponible</div>`
+    : modes.map((m, i) => (i && m.group !== modes[i - 1].group ? `<div class="sep"></div>` : "")
+        + `<button data-queue="${m.id}" class="${m.id === cur ? "on" : ""}">${esc(m.name)}</button>`).join("");
+  box.innerHTML = `<div class="rveil" data-modeclose></div><div class="mmenu">${items}</div>`;
+  // Juste sous le bouton qui l'a ouvert.
+  const t = document.querySelector(`[data-modes="${modeMenu}"]`);
+  const c = document.querySelector(".center");
+  if (t) box.querySelector(".mmenu").style.top = (t.getBoundingClientRect().bottom - c.getBoundingClientRect().top - c.clientTop + 6) + "px";
+}
+function closeModes() { modeMenu = null; phaseHTMLPrev = queueHTMLPrev = ""; renderTop(); renderModes(); }
+
+document.querySelector(".center").addEventListener("click", async e => {
+  if (e.target.matches("[data-modeclose]")) return closeModes();
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.launch !== undefined) {
+    launchUntil = Date.now() + 90000; phaseHTMLPrev = ""; renderTop();
+    const r = await fetch("/api/launch", { method: "POST" });
+    if (!r.ok) { launchUntil = 0; phaseHTMLPrev = ""; renderTop(); toast((await r.json()).error || "Impossible de lancer League"); }
+    return;
+  }
+  if (b.dataset.modes) {
+    if (modeMenu === b.dataset.modes) return closeModes();
+    modeMenu = b.dataset.modes; phaseHTMLPrev = queueHTMLPrev = ""; renderTop(); renderModes();
+    const r = await fetch("/api/modes").catch(() => null);
+    modes = r && r.ok ? await r.json() : (modes || []);
+    if (modeMenu) renderModes();
+    return;
+  }
+  if (b.dataset.queue) {
+    const id = +b.dataset.queue;
+    closeModes();
+    if (last && last.phase === "Lobby" && last.queue_id === id) return;
+    phase = "Lobby"; pinUntil = Date.now() + 1500; renderPlay();
+    const r = await fetch("/api/lobby", { method: "POST", body: JSON.stringify({ queueId: id }) });
+    if (!r.ok) { pinUntil = 0; toast((await r.json()).error || "Le client n'a pas répondu"); }
+    poll();
+  }
+});
+
 // ---------- Rôles validés dans le client ----------
 const roleNames = r => r.map(k => ROLE_NAME[k]).join(" et ");
 function checkRoles(s) {
@@ -815,13 +979,9 @@ async function poll() {
         if (!editing) render();
       }
     }
-    document.getElementById("queue").textContent = s.connected ? s.queue : "";
     document.getElementById("me").textContent = s.connected ? (s.summoner || "Connecté") : "Jeu pas lancé";
-    const ph = document.getElementById("phase");
-    ph.classList.toggle("off", !s.connected);
-    ph.textContent = !s.connected ? "Lance League of Legends, ça se connecte tout seul"
-      : s.queue_time ? `En file depuis ${mmss(s.queue_time.elapsed)}` + (s.queue_time.estimate > 0 ? ` (environ ${mmss(s.queue_time.estimate)})` : "")
-      : s.status;
+    if (s.connected) launchUntil = 0;
+    last = s; renderTop();
     document.getElementById("log").innerHTML = s.log.length
       ? s.log.slice(0, 6).map(l => `<div class="row"><time>${l.t}</time><span>${esc(l.msg)}</span></div>`).join("")
       : `<div class="row"><span style="color:var(--muted)">Rien pour l'instant</span></div>`;
@@ -837,7 +997,7 @@ async function poll() {
     const ph = document.getElementById("phase");
     ph.classList.add("off");
     document.getElementById("me").textContent = "Programme arrêté";
-    ph.textContent = "Relance AFK Pick";
+    ph.textContent = "Relance AFK Pick"; phaseHTMLPrev = "";
   }
 }
 poll(); setInterval(poll, 1000);

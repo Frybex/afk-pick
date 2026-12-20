@@ -96,6 +96,77 @@ impl Api for Lcu {
     }
 }
 
+/// League est-il ouvert (client lancé) ?
+pub fn league_running() -> bool {
+    league_dir().is_some()
+}
+
+/// Ouvre League of Legends par le Riot Client (comme le raccourci du bureau).
+pub fn launch_league() -> Result<(), String> {
+    let exe = riot_client().ok_or("Riot Client introuvable sur ce PC")?;
+    std::process::Command::new(exe)
+        .args(["--launch-product=league_of_legends", "--launch-patchline=live"])
+        .spawn()
+        .map(drop)
+        .map_err(|_| "Impossible de lancer League".to_string())
+}
+
+/// Chemin du Riot Client, lu dans le fichier que Riot tient à jour, sinon l'emplacement par défaut.
+fn riot_client() -> Option<PathBuf> {
+    let data = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+    let installs: Value = std::fs::read(data.join(r"Riot Games\RiotClientInstalls.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let league = installs["associated_client"]
+        .as_object()
+        .and_then(|m| m.iter().find(|(k, _)| k.to_ascii_lowercase().contains("league of legends")))
+        .and_then(|(_, v)| v.as_str());
+    [league, installs["rc_default"].as_str(), installs["rc_live"].as_str()]
+        .into_iter()
+        .flatten()
+        .map(PathBuf::from)
+        .chain([PathBuf::from(r"C:\Riot Games\Riot Client\RiotClientServices.exe")])
+        .find(|p| p.is_file())
+}
+
+/// Modes de jeu qu'on peut ouvrir maintenant, dans l'ordre de l'écran « Jouer » du client :
+/// Faille de l'invocateur, ARAM, puis les autres ; dans chaque groupe, l'ordre du client.
+/// Sans les parties personnalisées, les modes contre l'IA, TFT et ce qui est caché (Clash…).
+pub fn modes(queues: &Value) -> Vec<Value> {
+    const GROUPS: [&str; 2] = ["kSummonersRift", "kARAM"];
+    let mut list: Vec<(usize, i64, i64, String)> = queues
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+        .iter()
+        .filter(|q| {
+            q["queueAvailability"] == "Available"
+                && q["isVisible"] != false
+                && q["isEnabled"] != false
+                && q["isCustom"] != true
+                && q["gameSelectCategory"] == "kPvP"
+                && q["gameMode"] != "TFT"
+        })
+        .filter_map(|q| {
+            let id = q["id"].as_i64()?;
+            // « Normal » / « Mode Draft » ne disent pas grand-chose : on précise.
+            let name = match id {
+                400 => "Normale (draft)".to_string(),
+                _ => [&q["description"], &q["name"], &q["shortName"]]
+                    .into_iter()
+                    .filter_map(Value::as_str)
+                    .find(|s| !s.is_empty())?
+                    .to_string(),
+            };
+            let group = q["gameSelectModeGroup"].as_str().and_then(|g| GROUPS.iter().position(|x| *x == g)).unwrap_or(GROUPS.len());
+            Some((group, -q["gameSelectPriority"].as_i64().unwrap_or(0), id, name))
+        })
+        .collect();
+    list.sort();
+    list.into_iter().map(|(group, _, id, name)| serde_json::json!({ "id": id, "name": name, "group": group })).collect()
+}
+
 /// Dossier d'installation de League, d'après le processus LeagueClientUx.exe en cours.
 /// Aucun processus : League n'est pas lancé (on ne lit pas un vieux lockfile).
 fn league_dir() -> Option<PathBuf> {
@@ -143,6 +214,35 @@ fn league_dir() -> Option<PathBuf> {
         }
         let exe = PathBuf::from(String::from_utf16_lossy(&buf[..size as usize]));
         exe.parent().map(PathBuf::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn modes_dans_l_ordre_du_client() {
+        let q = |id: i64, group: &str, prio: i64, name: &str| {
+            json!({ "id": id, "description": name, "queueAvailability": "Available", "isVisible": true, "isEnabled": true,
+                    "isCustom": false, "gameSelectCategory": "kPvP", "gameMode": "CLASSIC", "gameSelectModeGroup": group, "gameSelectPriority": prio })
+        };
+        let mut custom = q(3100, "kSummonersRift", 50, "Perso");
+        custom["isCustom"] = json!(true);
+        let mut clash = q(700, "kSummonersRift", 50, "Clash");
+        clash["isVisible"] = json!(false);
+        let mut tft = q(1090, "kTeamfightTactics", 50, "TFT");
+        tft["gameMode"] = json!("TFT");
+        let list = json!([
+            q(1750, "kAlternativeLeagueGameModes", 0, "Arena"),
+            q(450, "kARAM", 40, "ARAM"),
+            q(420, "kSummonersRift", 20, "Classé en solo/duo"),
+            q(400, "kSummonersRift", 30, "Mode Draft"),
+            custom, clash, tft,
+        ]);
+        let names: Vec<String> = modes(&list).iter().map(|m| m["name"].as_str().unwrap().to_string()).collect();
+        assert_eq!(names, ["Normale (draft)", "Classé en solo/duo", "ARAM", "Arena"]);
     }
 }
 

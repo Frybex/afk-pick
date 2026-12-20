@@ -4,6 +4,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod autostart;
 mod bot;
 mod http;
 mod install;
@@ -66,6 +67,17 @@ fn main() {
     }
     if has("--installed") {
         shared.log("Installé : tape « AFK Pick » dans Windows pour le rouvrir");
+    }
+    // Copie de test (--here) : on ne touche pas au démarrage de Windows de la vraie copie.
+    if !has("--here") {
+        autostart::refresh();
+    }
+    // « Ouvrir League quand AFK Pick se lance » (pas après une mise à jour ou l'installation).
+    if shared.config().0.launch_league && !has("--updated") && !has("--installed") && !lcu::league_running() {
+        match lcu::launch_league() {
+            Ok(()) => shared.log("Lancement de League"),
+            Err(e) => shared.log(e),
+        }
     }
     update::cleanup();
     update::spawn(shared.clone());

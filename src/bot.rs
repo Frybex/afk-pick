@@ -73,6 +73,8 @@ pub struct Bot {
     last_phase: Option<String>,
     /// Rôles déjà réglés dans ce salon, pour ces réglages.
     lobby_done: Option<(String, String)>,
+    /// Mode du salon au dernier passage (un autre mode = un nouveau salon).
+    lobby_queue: i64,
     /// Identifiant de la sélection en cours.
     cs_key: Option<String>,
     /// Champion que le robot a survolé lui-même.
@@ -213,7 +215,9 @@ impl Bot {
             let in_game = |p: &str| matches!(p, "GameStart" | "InProgress" | "Reconnect");
             let was = self.last_phase.as_deref().is_some_and(in_game);
             if in_game(&phase) && !was {
-                crate::app::game(true);
+                if sh.config().0.hide_in_game {
+                    crate::app::game(true);
+                }
             } else if was && !in_game(&phase) {
                 crate::app::game(false);
             }
@@ -250,18 +254,24 @@ impl Bot {
             phase,
             "Lobby" | "Matchmaking" | "ReadyCheck" | "ChampSelect" | "GameStart" | "InProgress" | "Reconnect"
         );
-        let queue = if active {
+        let (queue, queue_id) = if active {
             let session = api.get("/lol-gameflow/v1/session")?.unwrap_or_default();
             let q = &session["gameData"]["queue"];
-            [&q["description"], &q["shortName"], &session["map"]["name"]]
+            let name = [&q["description"], &q["shortName"], &session["map"]["name"]]
                 .into_iter()
                 .filter_map(Value::as_str)
                 .find(|s| !s.is_empty())
                 .unwrap_or("")
-                .to_string()
+                .to_string();
+            (name, q["id"].as_i64().unwrap_or(0))
         } else {
-            String::new()
+            (String::new(), 0)
         };
+        // Mode du salon changé (depuis AFK Pick ou le client) : nouveau salon, on y remet tes rôles.
+        if phase == "Lobby" && queue_id != self.lobby_queue {
+            self.lobby_done = None;
+        }
+        self.lobby_queue = queue_id;
         let time = if phase == "Matchmaking" {
             api.get("/lol-matchmaking/v1/search")?.and_then(|s| {
                 Some((s["timeInQueue"].as_f64()?, s["estimatedQueueTime"].as_f64().unwrap_or(0.0)))
@@ -271,6 +281,7 @@ impl Bot {
         };
         let mut s = sh.lock();
         s.queue = queue;
+        s.queue_id = queue_id;
         s.queue_time = time;
         Ok(())
     }

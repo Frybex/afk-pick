@@ -42,6 +42,10 @@ pub struct Config {
     pub spells: BTreeMap<String, [i64; 2]>,
     /// Touche de Saut éclair pour tous les champions : 0 = D, 1 = F. Absent : on n'y touche pas.
     pub flash: Option<usize>,
+    /// Ouvre League quand AFK Pick se lance.
+    pub launch_league: bool,
+    /// Réduit la fenêtre d'AFK Pick pendant la partie (et la rouvre à la fin).
+    pub hide_in_game: bool,
 }
 
 impl Default for Config {
@@ -52,7 +56,8 @@ impl Default for Config {
             .collect();
         // Ban par défaut tant que la personne n'a rien mis : Maître Yi (11).
         champs.insert("BAN".into(), vec![11]);
-        Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true, spells: BTreeMap::new(), flash: None }
+        Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true, spells: BTreeMap::new(), flash: None,
+            launch_league: false, hide_in_game: true }
     }
 }
 
@@ -131,12 +136,16 @@ impl Config {
             Some(_) if strict => return None,
             Some(_) => {}
         }
-        let runes_on = match v.get("runes_on") {
-            None | Some(Value::Null) => true,
-            Some(Value::Bool(b)) => *b,
-            Some(_) if strict => return None,
-            Some(_) => true,
+        // Interrupteur : absent = sa valeur par défaut.
+        let switch = |key: &str, default: bool| match v.get(key) {
+            None | Some(Value::Null) => Some(default),
+            Some(Value::Bool(b)) => Some(*b),
+            Some(_) if strict => None,
+            Some(_) => Some(default),
         };
+        let runes_on = switch("runes_on", true)?;
+        let launch_league = switch("launch_league", false)?;
+        let hide_in_game = switch("hide_in_game", true)?;
         // Sorts : { "JUNGLE:254": [11, 4] }. Absent = ceux du client.
         let mut spells = BTreeMap::new();
         match v.get("spells") {
@@ -166,12 +175,13 @@ impl Config {
             Some(_) if strict => return None,
             Some(_) => None,
         };
-        Some(Config { enabled, roles, champs, runes, runes_on, spells, flash })
+        Some(Config { enabled, roles, champs, runes, runes_on, spells, flash, launch_league, hide_in_game })
     }
 
     pub fn to_json(&self) -> Value {
         json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs, "runes": self.runes, "runes_on": self.runes_on, "spells": self.spells,
-            "flash": self.flash.map(|i| if i == 0 { "D" } else { "F" }) })
+            "flash": self.flash.map(|i| if i == 0 { "D" } else { "F" }),
+            "launch_league": self.launch_league, "hide_in_game": self.hide_in_game })
     }
 
     pub fn load(path: &PathBuf) -> Config {
@@ -211,6 +221,8 @@ pub struct Inner {
     pub leader: Option<String>,
     /// Mode de la partie dans le client (« Classé en solo/duo »…), vide hors salon.
     pub queue: String,
+    /// Identifiant de ce mode (0 hors salon), pour cocher le bon dans le menu des modes.
+    pub queue_id: i64,
     /// Secondes passées en file et temps estimé, pendant la recherche.
     pub queue_time: Option<(f64, f64)>,
     /// Où en est la mise à jour : "", "checking", "uptodate", "installing", "error".
@@ -242,6 +254,7 @@ impl Shared {
                 lobby_roles: None,
                 leader: None,
                 queue: String::new(),
+                queue_id: 0,
                 queue_time: None,
                 update: String::new(),
             }),
@@ -317,6 +330,7 @@ impl Shared {
             "leader": s.leader,
             "champions_live": s.champions_live,
             "queue": s.queue,
+            "queue_id": s.queue_id,
             "queue_time": s.queue_time.map(|(t, e)| json!({ "elapsed": t, "estimate": e })),
             "version": crate::update::VERSION,
             "update": s.update,
@@ -391,6 +405,18 @@ mod tests {
         assert_eq!(c.runes.get(&254), Some(&2079585905));
         assert_eq!(Config::parse(&c.to_json(), true).unwrap(), c);
         assert!(Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "runes": {"x": 1}}), true).is_none());
+    }
+
+    #[test]
+    fn config_interrupteurs() {
+        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}});
+        let c = Config::parse(&v, true).unwrap();
+        assert!(!c.launch_league && c.hide_in_game);
+        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": true, "hide_in_game": false});
+        let c = Config::parse(&v, true).unwrap();
+        assert!(c.launch_league && !c.hide_in_game);
+        assert_eq!(Config::parse(&c.to_json(), true).unwrap(), c);
+        assert!(Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": 1}), true).is_none());
     }
 
     #[test]
