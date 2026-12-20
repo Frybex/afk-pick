@@ -46,6 +46,8 @@ pub struct Config {
     pub launch_league: bool,
     /// Réduit la fenêtre d'AFK Pick pendant la partie (et la rouvre à la fin).
     pub hide_in_game: bool,
+    /// AFK Pick désactivé : il met quand même tes runes et tes sorts sur le champion que tu choisis.
+    pub runes_when_off: bool,
 }
 
 impl Default for Config {
@@ -57,7 +59,7 @@ impl Default for Config {
         // Ban par défaut tant que la personne n'a rien mis : Maître Yi (11).
         champs.insert("BAN".into(), vec![11]);
         Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true, spells: BTreeMap::new(), flash: None,
-            launch_league: false, hide_in_game: true }
+            launch_league: false, hide_in_game: true, runes_when_off: true }
     }
 }
 
@@ -146,6 +148,7 @@ impl Config {
         let runes_on = switch("runes_on", true)?;
         let launch_league = switch("launch_league", false)?;
         let hide_in_game = switch("hide_in_game", true)?;
+        let runes_when_off = switch("runes_when_off", true)?;
         // Sorts : { "JUNGLE:254": [11, 4] }. Absent = ceux du client.
         let mut spells = BTreeMap::new();
         match v.get("spells") {
@@ -175,13 +178,13 @@ impl Config {
             Some(_) if strict => return None,
             Some(_) => None,
         };
-        Some(Config { enabled, roles, champs, runes, runes_on, spells, flash, launch_league, hide_in_game })
+        Some(Config { enabled, roles, champs, runes, runes_on, spells, flash, launch_league, hide_in_game, runes_when_off })
     }
 
     pub fn to_json(&self) -> Value {
         json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs, "runes": self.runes, "runes_on": self.runes_on, "spells": self.spells,
             "flash": self.flash.map(|i| if i == 0 { "D" } else { "F" }),
-            "launch_league": self.launch_league, "hide_in_game": self.hide_in_game })
+            "launch_league": self.launch_league, "hide_in_game": self.hide_in_game, "runes_when_off": self.runes_when_off })
     }
 
     pub fn load(path: &PathBuf) -> Config {
@@ -237,6 +240,11 @@ pub struct Shared {
 const LOG_SIZE: usize = 30;
 
 impl Shared {
+    /// Un fichier rangé à côté des réglages (ex. la liste de tes pages de runes).
+    pub fn file(&self, name: &str) -> PathBuf {
+        self.config_path.with_file_name(name)
+    }
+
     pub fn new(config_path: PathBuf) -> Shared {
         let config = Config::load(&config_path);
         Shared {
@@ -411,10 +419,10 @@ mod tests {
     fn config_interrupteurs() {
         let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}});
         let c = Config::parse(&v, true).unwrap();
-        assert!(!c.launch_league && c.hide_in_game);
-        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": true, "hide_in_game": false});
+        assert!(!c.launch_league && c.hide_in_game && c.runes_when_off);
+        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": true, "hide_in_game": false, "runes_when_off": false});
         let c = Config::parse(&v, true).unwrap();
-        assert!(c.launch_league && !c.hide_in_game);
+        assert!(c.launch_league && !c.hide_in_game && !c.runes_when_off);
         assert_eq!(Config::parse(&c.to_json(), true).unwrap(), c);
         assert!(Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": 1}), true).is_none());
     }

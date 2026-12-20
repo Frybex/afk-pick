@@ -191,6 +191,8 @@ impl Bot {
             {
                 let mut s = sh.lock();
                 s.connected = true;
+                // Autre compte (ou client relancé) : on relit ses champions possédés.
+                s.champions_live = false;
                 s.summoner = name;
             }
             sh.log("Connecté au client League");
@@ -227,7 +229,7 @@ impl Bot {
         self.queue_info(api, sh, &phase)?;
         self.leader(api, sh, &phase)?;
         let (cfg, _) = sh.config();
-        if cfg.enabled && self.autorunes != Some(cfg.runes_on) {
+        if (cfg.enabled || cfg.runes_when_off) && self.autorunes != Some(cfg.runes_on) {
             let switched = self.autorunes.is_some();
             self.autorunes = Some(cfg.runes_on);
             self.auto_runes(api, sh, cfg.runes_on, switched)?;
@@ -466,10 +468,12 @@ impl Bot {
                     sh.log(format!("{} verrouillé", sh.name(my_champion)));
                 }
                 sh.set_status(format!("{} verrouillé, la partie va se lancer", sh.name(my_champion)));
-                if enabled {
+                // Désactivé : tes runes et sorts quand même, sur le champion que tu as pris toi-même.
+                let loadout = enabled || cfg.runes_when_off;
+                if loadout {
                     self.spells(api, sh, cfg, my_champion, &me.clone(), &role.to_lowercase())?;
                 }
-                if enabled && cfg.runes_on {
+                if loadout && cfg.runes_on {
                     self.runes(api, sh, cfg, my_champion)?;
                 }
             } else {
@@ -1305,6 +1309,29 @@ mod tests {
         }
         assert_eq!(calls(&f), vec![c("PATCH", "lock", Some(64)), c("PUT", "currentpage", Some(777))]);
         assert_eq!(sh.lock().log.iter().filter(|l| l.1 == "Runes : Page 777").count(), 1);
+    }
+
+    #[test]
+    fn desactive_on_met_quand_meme_tes_runes_sur_ton_choix() {
+        for keep in [true, false] {
+            let mut cfg = config(&[]);
+            cfg.enabled = false;
+            cfg.runes_when_off = keep;
+            cfg.runes.insert(64, 777);
+            let sh = shared(cfg.clone());
+            // Tu as verrouillé Lee Sin toi-même.
+            let mut sess = session("jungle", false, false, &[], 0);
+            sess["myTeam"][0]["championId"] = json!(64);
+            sess["actions"][1][0]["completed"] = json!(true);
+            sess["actions"][1][0]["championId"] = json!(64);
+            let f = fake(sess);
+            let mut bot = Bot::default();
+            for _ in 0..3 {
+                bot.champ_select(&f, &sh, &cfg).unwrap();
+            }
+            let want = if keep { vec![c("PUT", "currentpage", Some(777))] } else { vec![] };
+            assert_eq!(calls(&f), want);
+        }
     }
 
     #[test]

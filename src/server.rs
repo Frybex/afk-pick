@@ -117,17 +117,29 @@ fn handle(mut rq: Request, sh: &Shared, lcu: &Lcu, icons: &Icons) {
         (Method::Get, "/api/state") => send_json(rq, 200, &sh.state_json()),
         (Method::Get, "/api/champions") => send_json(rq, 200, &sh.champions_json()),
         // Tes pages de runes (nom et rune principale), pour le menu à côté de chaque champion.
-        (Method::Get, "/api/runes") => match lcu.get("/lol-perks/v1/pages") {
-            Ok(Some(Value::Array(pages))) => {
-                let list: Vec<Value> = pages
-                    .iter()
-                    .filter(|p| p["isDeletable"] == true && p["isTemporary"] != true)
-                    .map(|p| json!({ "id": p["id"], "name": p["name"], "icon": p["pageKeystone"]["iconPath"] }))
-                    .collect();
-                send_json(rq, 200, &Value::Array(list))
+        // Gardées sur le PC : League fermé, on montre celles de la dernière fois.
+        (Method::Get, "/api/runes") => {
+            let saved = sh.file("runes.json");
+            match lcu.get("/lol-perks/v1/pages") {
+                Ok(Some(Value::Array(pages))) => {
+                    let list = Value::Array(
+                        pages
+                            .iter()
+                            .filter(|p| p["isDeletable"] == true && p["isTemporary"] != true)
+                            .map(|p| json!({ "id": p["id"], "name": p["name"], "icon": p["pageKeystone"]["iconPath"] }))
+                            .collect(),
+                    );
+                    if let Ok(text) = serde_json::to_vec(&list) {
+                        let _ = std::fs::write(&saved, text);
+                    }
+                    send_json(rq, 200, &list)
+                }
+                _ => match std::fs::read(&saved).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
+                    Some(list @ Value::Array(_)) => send_json(rq, 200, &list),
+                    _ => send_json(rq, 503, &json!({ "error": "Lance League pour voir tes pages" })),
+                },
             }
-            _ => send_json(rq, 503, &json!({ "error": "Lance League pour voir tes pages" })),
-        },
+        }
         // Sorts d'invocateur de la Faille (client, sinon CommunityDragon).
         (Method::Get, "/api/spells") => {
             let list = lcu.get("/lol-game-data/assets/v1/summoner-spells.json").ok().flatten().or_else(|| {

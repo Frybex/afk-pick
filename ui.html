@@ -68,6 +68,8 @@
   .side::after, .bans::after { content: ""; position: absolute; inset: 0; z-index: 5; border-radius: inherit;
           pointer-events: none; opacity: 0; transition: opacity .2s; backdrop-filter: grayscale(1) brightness(.72); }
   body.paused .side::after, body.paused .bans::after { opacity: 1; }
+  /* Runes et sorts gardés en Désactivé : ils restent en couleur au-dessus du gris */
+  body.paused.keep .spells, body.paused.keep .rune { position: relative; z-index: 6; }
   .pilot.paused { color: #f0a8a0; background: rgb(200 70 60 / .12); border-color: rgb(200 70 60 / .5); }
   .bar .space { flex: 1; align-self: stretch; }
   .win { display: none; }
@@ -130,6 +132,9 @@
   li .n { width: 18px; text-align: center; font: 700 18px var(--title); color: var(--gold); flex: none; }
   li img { width: 44px; height: 44px; border: 1px solid var(--gold-dark); flex: none; pointer-events: none; background: var(--panel); }
   li .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  li .name b { font-weight: inherit; }
+  li .name small { display: block; font-size: 14px; font-weight: 600; color: #f0a8a0; }
+  li.nope > img, li.nope .name b { filter: grayscale(1); opacity: .5; }
   .del { width: 34px; height: 34px; border-radius: 4px; display: grid; place-items: center;
          color: var(--muted); flex: none; transition: background .12s, color .12s; }
   .del:hover { background: var(--panel); color: var(--cream); }
@@ -417,13 +422,13 @@
 const ROLES = [["TOP","Haut"],["JUNGLE","Jungle"],["MIDDLE","Milieu"],["BOTTOM","Bas"],["UTILITY","Support"]];
 const ROLE_NAME = Object.fromEntries(ROLES);
 const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-let runeMenu = null, runePages = null;
+let runeMenu = null, runePages = null, runesLive = false;
 // Sorts d'invocateur : menu ouvert (« clé:champion »), case en cours (0 = D, 1 = F), choix en cours.
 let spellMenu = null, spellSlot = 0, spellDraft = [0, 0], spellList = [];
 fetch("/api/spells").then(r => r.ok ? r.json() : []).then(l => { spellList = l; if (l.length && cfg && !editing) render(); });
 const spellIcon = id => (spellList.find(s => s.id === id) || {}).icon;
 const RUNES_ICON = "/lol-game-data/assets/v1/perk-images/Styles/RunesIcon.png";
-let cfg = null, champs = [], champsLive = false, byId = {}, editing = false, pendingRoles = null, lastUpdate = "", pickerSlot = null;
+let cfg = null, champs = [], champsFor = null, notOwned = new Set(), byId = {}, editing = false, pendingRoles = null, lastUpdate = "", pickerSlot = null;
 
 const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -462,14 +467,14 @@ async function save() {
 // ---------- Rendu ----------
 function listHTML(key, emptyText) {
   const ids = cfg.champs[key] || [];
-  const items = ids.map((id, j) => `
-    <li data-k="${key}" title="Glisse pour changer l'ordre">
+  const items = ids.map((id, j) => { const away = key !== "BAN" && notOwned.has(id); return `
+    <li data-k="${key}" class="${away ? "nope" : ""}" title="Glisse pour changer l'ordre">
       <span class="n">${j + 1}</span>
       <img src="/icon/${id}.png" alt="">
-      <span class="name">${esc(byId[id] || "Champion " + id)}</span>
+      <span class="name"${away ? ` title="Ce champion n'est pas sur le compte connecté : AFK Pick passe au suivant"` : ""}><b>${esc(byId[id] || "Champion " + id)}</b>${away ? "<small>Pas dispo</small>" : ""}</span>
       ${key === "BAN" ? "" : spellHTML(key, id) + runeHTML(key, id)}
       <button class="del" title="Retirer" data-del="${key}:${j}">${X}</button>
-    </li>`).join("");
+    </li>`; }).join("");
   return (ids.length ? `<ol data-axis="${key === "BAN" ? "x" : "y"}">${items}</ol>` : `<div class="empty">${emptyText}</div>`)
     + `<div class="add"><input data-list="${key}" placeholder="${key === "BAN" ? "Ajouter un ban" : "Ajouter un champion"}" autocomplete="off" spellcheck="false"><div class="sugg" hidden></div></div>`;
 }
@@ -485,7 +490,7 @@ function spellHTML(key, id) {
   const base = open ? spellDraft : pair;
   const shown = base ? [...base] : [0, 0];
   if (!base && fk >= 0) shown[fk] = 4;
-  if (!base && jg) shown[fk >= 0 ? 1 - fk : 0] = 11;
+  if (!base && jg) shown[fk >= 0 ? 1 - fk : 1] = 11;
   const mini = shown.map(s => s ? `<img src="${esc(spellIcon(s) || "")}" alt="">` : `<i></i>`).join("");
   let menu = "";
   if (open) {
@@ -558,6 +563,7 @@ function renderAuto() {
   const on = !cfg || cfg.enabled, p = document.getElementById("pilot");
   p.classList.toggle("paused", !on);
   document.body.classList.toggle("paused", !on);
+  document.body.classList.toggle("keep", !!cfg && cfg.runes_when_off !== false);
   document.getElementById("pilotText").textContent = on ? "Activé" : "Désactivé";
 }
 document.getElementById("pilot").onclick = () => { cfg.enabled = !cfg.enabled; renderAuto(); save(); };
@@ -843,7 +849,8 @@ function renderSettings() {
   box.innerHTML = `<div class="sveil"></div><div class="sets">
     ${opt("autostart", "Lancer AFK Pick au démarrage du PC", autostart)}
     ${opt("launch_league", "Ouvrir League quand AFK Pick se lance", !!cfg.launch_league)}
-    ${opt("hide_in_game", "Réduire AFK Pick pendant les parties", cfg.hide_in_game !== false)}</div>`;
+    ${opt("hide_in_game", "Réduire AFK Pick pendant les parties", cfg.hide_in_game !== false)}
+    ${opt("runes_when_off", "Mes runes et sorts même en Désactivé", cfg.runes_when_off !== false)}</div>`;
   // Aligné sur le bord droit de la roue.
   box.querySelector(".sets").style.right = (innerWidth - gear.getBoundingClientRect().right) + "px";
 }
@@ -862,8 +869,8 @@ document.getElementById("settings").addEventListener("click", async e => {
     if (r && r.ok) autostart = v.on; else { autostart = !want; toast(v.error || "Windows a refusé ce réglage"); }
     return renderSettings();
   }
-  cfg[k] = k === "hide_in_game" ? cfg[k] === false : !cfg[k];
-  renderSettings(); save();
+  cfg[k] = k === "hide_in_game" || k === "runes_when_off" ? cfg[k] === false : !cfg[k];
+  renderSettings(); renderAuto(); save();
 });
 addEventListener("resize", () => setsOpen && renderSettings());
 
@@ -966,15 +973,18 @@ async function poll() {
     const s = await (await fetch("/api/state")).json();
     if (!cfg) { cfg = s.config; render(); }
     // Tes pages de runes (pour afficher l'icône de celle choisie sur chaque champion).
-    if (s.connected && runePages === null && Object.keys(cfg.runes || {}).length) {
-      runePages = [];
-      fetch("/api/runes").then(r => r.ok ? r.json() : null).then(list => { runePages = list; if (list && !editing) render(); });
+    if ((runePages === null || (s.connected && !runesLive)) && Object.keys(cfg.runes || {}).length) {
+      if (s.connected) runesLive = true;
+      if (runePages === null) runePages = [];
+      fetch("/api/runes").then(r => r.ok ? r.json() : []).then(list => { runePages = list; if (!editing) render(); });
     }
     // Noms des champions : d'internet tant que League est fermé, puis ceux du client (avec tes champions possédés).
-    if (!champs.length || (s.champions_live && !champsLive)) {
+    // Autre compte : on relit ses champions.
+    if (!champs.length || (s.champions_live && s.summoner !== champsFor)) {
       const list = await (await fetch("/api/champions")).json();
       if (list.length) {
-        champs = list; champsLive = s.champions_live;
+        champs = list; champsFor = s.champions_live ? s.summoner : null;
+        notOwned = new Set(s.champions_live ? champs.filter(c => c.owned === false).map(c => c.id) : []);
         byId = Object.fromEntries(champs.map(c => [c.id, c.name]));
         if (!editing) render();
       }
