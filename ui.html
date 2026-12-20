@@ -62,12 +62,12 @@
   /* Largeur fixe pour que rien ne bouge quand le texte change ; un léger éclat au survol */
   .pilot { min-width: 118px; justify-content: center; transition: background .15s, border-color .15s, color .15s, filter .15s; }
   .pilot:hover { filter: brightness(1.3); }
-  /* Désactivé : un voile gris sur toute la fenêtre (on peut toujours cliquer à travers),
-     seule la pastille reste en couleur au-dessus */
-  .gray { position: fixed; inset: 0; z-index: 40; pointer-events: none; opacity: 0; transition: opacity .2s;
-          backdrop-filter: grayscale(1) brightness(.72); }
-  body.paused .gray { opacity: 1; }
-  body.paused .pilot { position: relative; z-index: 41; }
+  /* Désactivé : seules les colonnes de champions et de bans passent en gris
+     (on peut toujours cliquer à travers) ; le centre reste en couleur. */
+  .side, .bans { position: relative; }
+  .side::after, .bans::after { content: ""; position: absolute; inset: 0; z-index: 5; border-radius: inherit;
+          pointer-events: none; opacity: 0; transition: opacity .2s; backdrop-filter: grayscale(1) brightness(.72); }
+  body.paused .side::after, body.paused .bans::after { opacity: 1; }
   .pilot.paused { color: #f0a8a0; background: rgb(200 70 60 / .12); border-color: rgb(200 70 60 / .5); }
   .bar .space { flex: 1; align-self: stretch; }
   .win { display: none; }
@@ -1002,6 +1002,5 @@ async function poll() {
 }
 poll(); setInterval(poll, 1000);
 </script>
-<div class="gray" aria-hidden="true"></div>
 </body>
 </html>
