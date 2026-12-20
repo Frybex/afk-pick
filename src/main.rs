@@ -8,6 +8,7 @@ mod autostart;
 mod bot;
 mod history;
 mod http;
+mod images;
 mod install;
 mod lcu;
 mod riot;
@@ -15,6 +16,7 @@ mod server;
 mod state;
 mod tray;
 mod update;
+mod wire;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -38,9 +40,9 @@ fn main() {
     let patience = if has("--updated") || has("--installed") { Duration::from_secs(15) } else { Duration::ZERO };
     let t0 = Instant::now();
     let server = loop {
-        match tiny_http::Server::http(("127.0.0.1", PORT)) {
+        match std::net::TcpListener::bind(("127.0.0.1", PORT)) {
             Ok(s) => break Arc::new(s),
-            Err(_) if t0.elapsed() < patience => std::thread::sleep(Duration::from_millis(250)),
+            Err(_) if t0.elapsed() < patience => std::thread::sleep(Duration::from_millis(25)),
             Err(_) => {
                 // Déjà lancé : on lui demande d'ouvrir sa fenêtre (jamais après une mise à jour,
                 // qui peut arriver en pleine partie).
@@ -119,7 +121,7 @@ fn ask_running_to_show() -> bool {
     let Ok(mut s) = std::net::TcpStream::connect(("127.0.0.1", PORT)) else { return false };
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
     let sent = s.write_all(b"POST /api/show HTTP/1.0\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n").is_ok();
-    let mut reply = [0u8; 12];
-    sent && s.read(&mut reply).is_ok_and(|n| reply[..n].starts_with(b"HTTP/1.") && reply[..n].ends_with(b"200"))
+    let mut reply = [0u8; 16];
+    sent && s.read(&mut reply).is_ok_and(|n| reply[..n].starts_with(b"HTTP/1.") && reply[..n].windows(3).any(|w| w == b"200" || w == b"204"))
 }
 

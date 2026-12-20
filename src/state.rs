@@ -3,7 +3,8 @@
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::Duration;
 
 /// Les cinq rôles qu'on peut choisir.
 pub const ROLES: [&str; 5] = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"];
@@ -352,12 +353,26 @@ pub struct Inner {
     pub queue_id: i64,
     /// Secondes passées en file et temps estimé, pendant la recherche.
     pub queue_time: Option<(f64, f64)>,
+    /// Pendant la sélection : les équipes, les bans et les échanges (voir `bot::cs_view`).
+    pub cs: Option<Value>,
     /// Où en est la mise à jour : "", "checking", "uptodate", "waiting" (après la partie), "installing", "error".
     pub update: String,
+    /// Révision globale de l'état (incrémentée à chaque changement visible) + révision hors timer de file.
+    pub state_rev: u64,
+    pub core_rev: u64,
+    /// Dernière version d'historique vue dans `state_rev`.
+    pub last_hist_ver: u64,
+    /// Lancement avec Windows (mis en cache pour éviter un appel registre à chaque ouverture).
+    pub autostart: bool,
+    /// Cache binaire pré-encodé de la liste des champions (0 allocation par requête).
+    pub champions_bin: Option<(u64, Arc<[u8]>)>,
+    /// Cache de `/lol-game-queues/v1/queues` pour la session LCU courante (~100 Ko économisés par requête).
+    pub queues_cache: Option<Arc<Value>>,
 }
 
 pub struct Shared {
     inner: Mutex<Inner>,
+    notify: Condvar,
     config_path: PathBuf,
 }
 
@@ -371,6 +386,7 @@ impl Shared {
 
     pub fn new(config_path: PathBuf) -> Shared {
         let config = Config::load(&config_path);
+        let autostart = crate::autostart::is_on();
         Shared {
             inner: Mutex::new(Inner {
                 connected: false,
@@ -380,7 +396,7 @@ impl Shared {
                 account: String::new(),
                 log: VecDeque::with_capacity(LOG_SIZE + 1),
                 config,
-                config_version: 0,
+                config_version: 1,
                 names: HashMap::new(),
                 owned: HashSet::new(),
                 champions_live: false,
@@ -390,8 +406,16 @@ impl Shared {
                 queue: String::new(),
                 queue_id: 0,
                 queue_time: None,
+                cs: None,
                 update: String::new(),
+                state_rev: 1,
+                core_rev: 1,
+                last_hist_ver: 0,
+                autostart,
+                champions_bin: None,
+                queues_cache: None,
             }),
+            notify: Condvar::new(),
             config_path,
         }
     }
@@ -399,6 +423,36 @@ impl Shared {
     /// Un verrou empoisonné (panique dans un autre fil) ne bloque jamais le programme.
     pub fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Réveille immédiatement les clients en attente sur `/api/s` (latence < 1 ms).
+    pub fn wake(&self) {
+        self.notify.notify_all();
+    }
+
+    /// Met à jour `update` et réveille l'UI immédiatement.
+    pub fn set_update(&self, u: impl Into<String>) {
+        let u = u.into();
+        let mut s = self.lock();
+        if s.update != u {
+            s.update = u;
+            s.state_rev += 1;
+            s.core_rev = s.state_rev;
+            drop(s);
+            self.notify.notify_all();
+        }
+    }
+
+    /// Met à jour l'état autostart en cache et réveille l'UI.
+    pub fn set_autostart_cached(&self, on: bool) {
+        let mut s = self.lock();
+        if s.autostart != on {
+            s.autostart = on;
+            s.state_rev += 1;
+            s.core_rev = s.state_rev;
+            drop(s);
+            self.notify.notify_all();
+        }
     }
 
     /// Ajoute une ligne au journal, sauf si c'est la même que la dernière (rien de nouveau).
@@ -413,7 +467,15 @@ impl Shared {
     }
 
     pub fn set_status(&self, text: impl Into<String>) {
-        self.lock().status = text.into();
+        let text = text.into();
+        let mut s = self.lock();
+        if s.status != text {
+            s.status = text;
+            s.state_rev += 1;
+            s.core_rev = s.state_rev;
+            drop(s);
+            self.notify.notify_all();
+        }
     }
 
     pub fn connected(&self) -> bool {
@@ -440,14 +502,122 @@ impl Shared {
             let was = s.config.enabled;
             s.config = config;
             s.config_version += 1;
+            s.state_rev += 1;
+            s.core_rev = s.state_rev;
             (saved, (was != s.config.enabled).then_some(s.config.enabled))
         };
+        self.notify.notify_all();
         match changed {
             Some(true) => self.log("AFK Pick accepte et choisit pour toi"),
             Some(false) => self.log("AFK Pick en pause"),
             None => {}
         }
         saved
+    }
+
+    /// Applique un patch binaire (2 à 30 octets) directement sur la config, sauvegarde et notifie.
+    pub fn patch_config(&self, patch: &[u8]) -> Option<bool> {
+        let (saved, changed) = {
+            let mut s = self.lock();
+            let mut next = s.config.clone();
+            crate::wire::apply_config_patch(&mut next, patch)?;
+            let saved = next.save(&self.config_path).is_ok();
+            let was = s.config.enabled;
+            s.config = next;
+            s.config_version += 1;
+            s.state_rev += 1;
+            s.core_rev = s.state_rev;
+            (saved, (was != s.config.enabled).then_some(s.config.enabled))
+        };
+        self.notify.notify_all();
+        match changed {
+            Some(true) => self.log("AFK Pick accepte et choisit pour toi"),
+            Some(false) => self.log("AFK Pick en pause"),
+            None => {}
+        }
+        Some(saved)
+    }
+
+    /// État binaire delta/complet (avec attente Condvar optionnelle jusqu'à `wait_ms` ms).
+    /// Renvoie `None` si rien n'a changé (le serveur répond `304 Not Modified`, 0 octet de corps).
+    pub fn state_binary(&self, client_rev: u64, client_cfg_rev: u64, wait_ms: u64) -> Option<Vec<u8>> {
+        let mut s = self.lock();
+        let sync_hist = |s: &mut Inner| {
+            let hv = crate::history::version();
+            if hv != s.last_hist_ver {
+                s.last_hist_ver = hv;
+                s.state_rev += 1;
+                s.core_rev = s.state_rev;
+            }
+        };
+        sync_hist(&mut s);
+        // Révision inconnue d'ici (page restée ouverte pendant un redémarrage) : on renvoie tout.
+        let client_rev = if client_rev > s.state_rev { 0 } else { client_rev };
+        if client_rev != 0 && s.state_rev == client_rev && s.config_version == client_cfg_rev {
+            if wait_ms == 0 {
+                return None;
+            }
+            let deadline = std::time::Instant::now() + Duration::from_millis(wait_ms);
+            while s.state_rev == client_rev && s.config_version == client_cfg_rev {
+                sync_hist(&mut s);
+                if s.state_rev != client_rev {
+                    break;
+                }
+                let rem = deadline.checked_duration_since(std::time::Instant::now())?;
+                let (guard, res) = self.notify.wait_timeout(s, rem).unwrap_or_else(|e| e.into_inner());
+                s = guard;
+                if res.timed_out() {
+                    sync_hist(&mut s);
+                    if s.state_rev == client_rev && s.config_version == client_cfg_rev {
+                        return None;
+                    }
+                    break;
+                }
+            }
+        }
+        let only_qt = client_rev != 0 && client_rev >= s.core_rev;
+        let include_cfg = client_rev == 0 || client_cfg_rev != s.config_version;
+        let hv = crate::history::version();
+        Some(crate::wire::encode_state(
+            s.state_rev,
+            s.config_version,
+            only_qt,
+            include_cfg,
+            s.connected,
+            s.champions_live,
+            s.autostart,
+            &s.phase,
+            &s.update,
+            &s.status,
+            &s.summoner,
+            &s.queue,
+            s.queue_id,
+            s.lobby_roles.as_ref(),
+            s.leader.as_deref(),
+            s.queue_time,
+            s.cs.as_ref(),
+            s.champions_rev,
+            hv,
+            crate::update::VERSION,
+            &s.config,
+        ))
+    }
+
+    /// Liste binaire des champions, mise en cache par révision (0 allocation entre deux changements).
+    pub fn champions_binary(&self) -> (u64, Arc<[u8]>) {
+        let mut s = self.lock();
+        if let Some((rev, ref buf)) = s.champions_bin
+            && rev == s.champions_rev
+        {
+            return (rev, buf.clone());
+        }
+        let mut list: Vec<(&str, i64, bool)> =
+            s.names.iter().map(|(&id, n)| (n.as_str(), id, s.owned.contains(&id))).collect();
+        list.sort_unstable_by(|a, b| a.0.cmp(b.0).then(a.1.cmp(&b.1)));
+        let rev = s.champions_rev;
+        let bin: Arc<[u8]> = crate::wire::encode_champions(rev, s.champions_live, &list).into();
+        s.champions_bin = Some((rev, bin.clone()));
+        (rev, bin)
     }
 
     pub fn state_json(&self) -> Value {
@@ -467,6 +637,7 @@ impl Shared {
             "queue": s.queue,
             "queue_id": s.queue_id,
             "queue_time": s.queue_time.map(|(t, e)| json!({ "elapsed": t, "estimate": e })),
+            "cs": s.cs,
             "version": crate::update::VERSION,
             "history": crate::history::version(),
             "update": s.update,
@@ -597,5 +768,38 @@ mod tests {
     fn config_fichier_abime_donne_les_reglages_par_defaut() {
         let c = Config::parse(&json!({"roles": 3, "champs": "?"}), false).unwrap();
         assert_eq!(c, Config::default());
+    }
+
+    #[test]
+    fn etat_binaire_complet_puis_rien_puis_seulement_ce_qui_change() {
+        // Fichier à part : ce test enregistre un réglage.
+        let path = std::env::temp_dir().join(format!("afk-pick-test-etat-{}.json", std::process::id()));
+        let sh = Shared::new(path.clone());
+        // Première lecture : tout (bit 0 = état, bit 2 = réglages).
+        assert_eq!(sh.state_binary(0, 0, 0).unwrap()[0] & 0x05, 0x05);
+        let (rev, cfg_rev) = {
+            let s = sh.lock();
+            (s.state_rev, s.config_version)
+        };
+        // Rien de nouveau : pas de réponse.
+        assert!(sh.state_binary(rev, cfg_rev, 0).is_none());
+        // Seul le chrono de file a bougé : quelques octets, sans l'état ni les réglages.
+        {
+            let mut s = sh.lock();
+            s.queue_time = Some((3.0, 60.0));
+            s.state_rev += 1;
+        }
+        let delta = sh.state_binary(rev, cfg_rev, 0).unwrap();
+        assert_eq!(delta[0], 0x02);
+        assert!(delta.len() <= 8, "{} octets", delta.len());
+        // Le statut change : l'état revient, pas les réglages.
+        sh.set_status("En file");
+        assert_eq!(sh.state_binary(rev + 1, cfg_rev, 0).unwrap()[0] & 0x05, 0x01);
+        // Un réglage change : les réglages reviennent.
+        assert!(sh.patch_config(&[0x07, 0b10]).is_some());
+        assert_eq!(sh.state_binary(rev + 2, cfg_rev, 0).unwrap()[0] & 0x04, 0x04);
+        // Page restée ouverte pendant un redémarrage (révision inconnue d'ici) : tout.
+        assert_eq!(sh.state_binary(rev + 1000, cfg_rev + 1, 0).unwrap()[0] & 0x05, 0x05);
+        let _ = std::fs::remove_file(path);
     }
 }

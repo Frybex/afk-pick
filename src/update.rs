@@ -76,16 +76,16 @@ pub fn spawn(sh: Arc<Shared>) {
             };
             wait = CHECK_EVERY;
             cleanup();
-            sh.lock().update = "checking".into();
+            sh.set_update("checking");
             let (version, exe) = match check() {
                 Ok(Some(found)) => found,
                 Ok(None) => {
-                    sh.lock().update = if manual { "uptodate".into() } else { String::new() };
+                    sh.set_update(if manual { "uptodate" } else { "" });
                     continue;
                 }
                 Err(why) => {
                     // Visible dans « Ce qui s'est passé » : sinon on ne sait jamais pourquoi rien n'arrive.
-                    sh.lock().update = "error".into();
+                    sh.set_update("error");
                     sh.log(format!("Mise à jour : {why}, on réessaie plus tard"));
                     wait = Duration::from_secs(600);
                     continue;
@@ -99,18 +99,18 @@ pub fn spawn(sh: Arc<Shared>) {
                 )
             };
             if busy(&sh) {
-                sh.lock().update = "waiting".into();
+                sh.set_update("waiting");
             }
             while busy(&sh) {
                 std::thread::sleep(Duration::from_secs(5));
             }
-            sh.lock().update = "installing".into();
+            sh.set_update("installing");
             sh.log(format!("Mise à jour vers la version {version}"));
-            // Laisse à la page le temps d'afficher le message avant le redémarrage.
-            std::thread::sleep(Duration::from_millis(1500));
+            // La page est réveillée en <1 ms via Condvar : 400 ms suffisent largement pour afficher la bannière.
+            std::thread::sleep(Duration::from_millis(400));
             // Fenêtre ouverte : la nouvelle version la rouvre (sinon elle semble se fermer toute seule).
             if let Err(e) = install(&exe, manual || crate::app::is_open()) {
-                sh.lock().update = "error".into();
+                sh.set_update("error");
                 sh.log(format!("Mise à jour {version} impossible : {e}"));
             }
         }

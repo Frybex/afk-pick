@@ -86,6 +86,103 @@ fn mix(x: u64) -> u64 {
     z ^ (z >> 31)
 }
 
+/// Les trois sortes d'échange de la sélection : (clé dans la session, nom pour la page,
+/// morceau d'adresse dans le client).
+pub const SWAPS: [(&str, &str, &str); 3] = [
+    ("trades", "trade", "trades"),
+    ("pickOrderSwaps", "order", "pick-order-swaps"),
+    ("positionSwaps", "position", "position-swaps"),
+];
+
+/// Ce que la page montre pendant la sélection : les deux équipes, leurs bans, le temps
+/// restant et les échanges (demandés par un allié, envoyés par toi, ou possibles).
+pub fn cs_view(s: &Value) -> Value {
+    let cell = s["localPlayerCellId"].as_i64().unwrap_or(-1);
+    let picks: Vec<&Value> = actions(s).filter(|a| a["type"] == "pick").collect();
+    // Ordre de passage de chaque case.
+    let mut order: Vec<i64> = Vec::new();
+    for a in &picks {
+        let c = int(a, "actorCellId");
+        if !order.contains(&c) {
+            order.push(c);
+        }
+    }
+    let player = |p: &Value| {
+        let c = int(p, "cellId");
+        let mine: Vec<&&Value> = picks.iter().filter(|a| int(a, "actorCellId") == c).collect();
+        let champ = int(p, "championId");
+        let shown = if champ > 0 { champ } else { int(p, "championPickIntent") };
+        // Sans action de pick (ARAM…), le champion donné est déjà le sien.
+        let locked = champ > 0 && (mine.is_empty() || mine.iter().all(|a| flag(a, "completed")));
+        let acting = actions(s).any(|a| int(a, "actorCellId") == c && flag(a, "isInProgress") && !flag(a, "completed"));
+        let hidden = p["nameVisibilityType"].as_str() == Some("HIDDEN");
+        let name = if hidden { "" } else { p["gameName"].as_str().unwrap_or("") };
+        json!({
+            "cell": c,
+            "me": c == cell,
+            "champ": shown.max(0),
+            "locked": locked,
+            "acting": acting,
+            "pos": p["assignedPosition"].as_str().unwrap_or("").to_uppercase(),
+            "name": name,
+            "order": order.iter().position(|&x| x == c).map(|i| i + 1),
+        })
+    };
+    let team = |key: &str| Value::Array(arr(s, key).iter().map(&player).collect());
+
+    // Bans terminés, de chaque côté (sinon ceux rangés à part par le client).
+    let (mut ours, mut theirs) = (Vec::new(), Vec::new());
+    for a in actions(s).filter(|a| a["type"] == "ban" && flag(a, "completed")) {
+        let id = int(a, "championId");
+        if id > 0 {
+            if flag(a, "isAllyAction") { ours.push(id) } else { theirs.push(id) }
+        }
+    }
+    let bans = s.get("bans").unwrap_or(&Value::Null);
+    let listed = |key: &str| arr(bans, key).iter().filter_map(Value::as_i64).filter(|&id| id > 0).collect::<Vec<_>>();
+    if ours.is_empty() {
+        ours = listed("myTeamBans");
+    }
+    if theirs.is_empty() {
+        theirs = listed("theirTeamBans");
+    }
+
+    // Cases de ban de chaque côté (aucune : pas de bans dans ce mode).
+    let slots = |ally: bool| actions(s).filter(|a| a["type"] == "ban" && flag(a, "isAllyAction") == ally).count();
+    // Ce qui se joue maintenant : « ban » ou « pick ».
+    let step = actions(s)
+        .find(|a| flag(a, "isInProgress") && !flag(a, "completed"))
+        .and_then(|a| a["type"].as_str())
+        .unwrap_or("");
+
+    let swaps: Vec<Value> = SWAPS
+        .iter()
+        .flat_map(|&(key, kind, _)| {
+            arr(s, key).iter().filter_map(move |x| {
+                let state = x["state"].as_str()?;
+                matches!(state, "RECEIVED" | "SENT" | "AVAILABLE")
+                    .then(|| json!({ "kind": kind, "id": int(x, "id"), "cell": int(x, "cellId"), "state": state }))
+            })
+        })
+        .collect();
+
+    // Fin de la phase en cours, en millisecondes depuis 1970 (même horloge que ce PC).
+    let timer = &s["timer"];
+    let ends = match (timer["internalNowInEpochMs"].as_f64(), timer["adjustedTimeLeftInPhase"].as_f64()) {
+        (Some(now), Some(left)) if left > 0.0 => Some((now + left) as i64),
+        _ => None,
+    };
+    json!({
+        "phase": timer["phase"].as_str().unwrap_or(""),
+        "step": step,
+        "ends": ends,
+        "ally": team("myTeam"),
+        "enemy": team("theirTeam"),
+        "bans": { "ally": ours, "enemy": theirs, "slots": [slots(true), slots(false)] },
+        "swaps": swaps,
+    })
+}
+
 #[derive(Default)]
 pub struct Bot {
     last_phase: Option<String>,
@@ -123,6 +220,10 @@ pub struct Bot {
     human: bool,
     /// Moment où ton champion a été verrouillé (les runes se règlent juste après).
     locked_at: Option<Instant>,
+    /// Champion verrouillé : s'il change ensuite, c'est un échange avec un allié.
+    locked_champ: i64,
+    /// Ton rôle dans la sélection en cours (il change si tu échanges de rôle).
+    cs_role: String,
     /// Runes réglées pour cette sélection, et nombre d'essais.
     runes_done: bool,
     runes_tries: u32,
@@ -137,6 +238,11 @@ pub struct Bot {
     player_names: HashMap<String, String>,
     /// Dernière lecture de tes champions possédés (on la refait de temps en temps : achats, rotation).
     champs_at: Option<Instant>,
+    /// Caches valables toute la durée d'une sélection (évite 2 appels LCU par seconde).
+    cs_pickable: Option<HashSet<i64>>,
+    cs_bannable: Option<HashSet<i64>>,
+    /// Session déjà lue pour la partie en cours (évite de relire 30 Ko toutes les 2 s pendant 30 min).
+    in_game_session_done: bool,
 }
 
 impl Bot {
@@ -146,6 +252,7 @@ impl Bot {
 }
 
 /// Noms des champions et ceux que tu possèdes (ou en rotation gratuite), lus dans le client.
+/// `champion-summary.json` (~60-150 Ko) ne change jamais en cours de session : lu une seule fois par connexion.
 pub fn load_champions(api: &dyn Api, sh: &Shared) -> Result<(), ApiError> {
     let valid = |c: &Value| (1..10000).contains(&int(c, "id"));
     let name = |c: &Value| (int(c, "id"), c["name"].as_str().unwrap_or("").to_string());
@@ -158,30 +265,51 @@ pub fn load_champions(api: &dyn Api, sh: &Shared) -> Result<(), ApiError> {
         .filter(|c| valid(c) && (flag(&c["ownership"], "owned") || flag(c, "freeToPlay")))
         .map(name)
         .collect();
-    let summary = api.get("/lol-game-data/assets/v1/champion-summary.json")?.unwrap_or_default();
-    let every: Vec<(i64, String)> =
-        summary.as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter(|c| valid(c)).map(name).collect();
 
-    if every.is_empty() && mine.is_empty() {
+    let need_summary = {
+        let s = sh.lock();
+        !s.champions_live || s.names.is_empty()
+    };
+    let every: Vec<(i64, String)> = if need_summary {
+        let summary = api.get("/lol-game-data/assets/v1/champion-summary.json")?.unwrap_or_default();
+        summary.as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter(|c| valid(c)).map(name).collect()
+    } else {
+        Vec::new()
+    };
+
+    if need_summary && every.is_empty() && mine.is_empty() {
         return Ok(()); // client pas encore prêt : on réessaiera
     }
-    let names: HashMap<i64, String> =
-        if every.is_empty() { mine.iter().cloned().collect() } else { every.iter().cloned().collect() };
     let mut s = sh.lock();
-    // Liste des champions possédés pas encore prête : on garde celle d'avant, sinon on
-    // considère qu'ils le sont tous.
+    let names_changed = if need_summary {
+        let names: HashMap<i64, String> =
+            if every.is_empty() { mine.iter().cloned().collect() } else { every.iter().cloned().collect() };
+        let diff = s.names != names;
+        if diff {
+            s.names = names;
+        }
+        diff
+    } else {
+        false
+    };
     let owned: HashSet<i64> = match () {
         _ if !mine.is_empty() => mine.iter().map(|c| c.0).collect(),
         _ if s.champions_live => s.owned.clone(),
-        _ => every.iter().map(|c| c.0).collect(),
+        _ => s.names.keys().copied().collect(),
     };
-    // La page relit la liste seulement quand elle a changé.
-    if !s.champions_live || s.names != names || s.owned != owned {
+    let changed = !s.champions_live || names_changed || s.owned != owned;
+    if changed {
         s.champions_rev += 1;
+        s.champions_bin = None;
+        s.state_rev += 1;
+        s.core_rev = s.state_rev;
     }
     s.champions_live = true;
-    s.names = names;
     s.owned = owned;
+    drop(s);
+    if changed {
+        sh.wake();
+    }
     Ok(())
 }
 
@@ -201,11 +329,17 @@ pub fn preload_names(sh: &Shared) {
     if !s.champions_live && !names.is_empty() {
         s.owned = names.iter().map(|c| c.0).collect();
         s.names = names.into_iter().collect();
+        s.champions_rev += 1;
+        s.champions_bin = None;
+        s.state_rev += 1;
+        s.core_rev = s.state_rev;
+        drop(s);
+        sh.wake();
     }
 }
 
-/// Tous les combien on relit tes champions possédés.
-const CHAMPS_EVERY: Duration = Duration::from_secs(20);
+/// Tous les combien on relit tes champions possédés (hors partie ; la recherche relit aussi à la demande).
+const CHAMPS_EVERY: Duration = Duration::from_secs(60);
 
 /// Boucle principale, ne s'arrête jamais.
 pub fn run(lcu: &Lcu, sh: &Shared) -> ! {
@@ -221,12 +355,27 @@ pub fn run(lcu: &Lcu, sh: &Shared) -> ! {
             Err(ApiError::Disconnected) => {
                 let mut s = sh.lock();
                 let was = s.connected;
+                let changed = was || !s.phase.is_empty() || s.status != "Jeu pas lancé";
                 s.connected = false;
                 s.phase.clear();
                 s.summoner.clear();
                 s.account.clear();
+                s.cs = None;
+                s.queue.clear();
+                s.queue_id = 0;
+                s.queue_time = None;
+                s.leader = None;
+                s.lobby_roles = None;
+                s.queues_cache = None;
                 s.status = "Jeu pas lancé".into();
+                if changed {
+                    s.state_rev += 1;
+                    s.core_rev = s.state_rev;
+                }
                 drop(s);
+                if changed {
+                    sh.wake();
+                }
                 if was {
                     sh.log("Client League fermé");
                 }
@@ -261,28 +410,42 @@ impl Bot {
                 s.connected = true;
                 // Autre compte (ou client relancé) : on relit ses champions possédés.
                 s.champions_live = false;
+                s.queues_cache = None;
                 s.summoner = name;
                 s.account = me["puuid"].as_str().unwrap_or("").to_string();
+                s.state_rev += 1;
+                s.core_rev = s.state_rev;
             }
+            sh.wake();
             sh.log("Connecté au client League");
-        }
-        // Champion acheté pendant qu'AFK Pick tourne : on relit la liste régulièrement.
-        let stale = self.champs_at.is_none_or(|t| t.elapsed() >= CHAMPS_EVERY);
-        if !sh.lock().champions_live || stale {
-            self.champs_at = Some(Instant::now());
-            load_champions(api, sh)?;
         }
 
         let phase = api
             .get("/lol-gameflow/v1/gameflow-phase")?
             .and_then(|v| v.as_str().map(String::from))
             .unwrap_or_else(|| "None".into());
+        let in_game_now = matches!(phase.as_str(), "GameStart" | "InProgress" | "Reconnect");
+
+        // Champion acheté pendant qu'AFK Pick tourne : on relit la liste régulièrement (jamais en partie).
+        let stale = self.champs_at.is_none_or(|t| t.elapsed() >= CHAMPS_EVERY);
+        if !sh.lock().champions_live || (!in_game_now && stale) {
+            self.champs_at = Some(Instant::now());
+            load_champions(api, sh)?;
+        }
+
+        let mut core_changed = false;
         if self.last_phase.as_deref() != Some(phase.as_str()) {
             if phase != "ChampSelect" {
                 self.cs_key = None;
+                self.cs_pickable = None;
+                self.cs_bannable = None;
+                sh.lock().cs = None;
             }
             if phase == "Lobby" {
                 self.lobby_done = None;
+            }
+            if !in_game_now {
+                self.in_game_session_done = false;
             }
             sh.lock().lobby_roles = None;
             // Fenêtre réduite pendant la partie, rouverte à la fin.
@@ -293,14 +456,51 @@ impl Bot {
                     crate::app::game(true);
                 }
             } else if was && !in_game(&phase) {
+                crate::history::invalidate_refresh();
                 crate::app::game(false);
             }
             self.last_phase = Some(phase.clone());
+            core_changed = true;
         }
-        sh.lock().phase = phase.clone();
-        self.history.tick(api, sh, &phase);
-        self.queue_info(api, sh, &phase)?;
-        self.leader(api, sh, &phase)?;
+        {
+            let mut s = sh.lock();
+            if s.phase != phase {
+                s.phase = phase.clone();
+                core_changed = true;
+            }
+            if core_changed {
+                s.state_rev += 1;
+                s.core_rev = s.state_rev;
+            }
+        }
+        if core_changed {
+            sh.wake();
+        }
+
+        // Lecture unique de /lol-gameflow/v1/session (partagée entre queue_info et history::Tracker,
+        // et sautée pendant InProgress une fois lue → économise ~54 Mo par partie !).
+        let need_session = matches!(phase.as_str(), "Lobby" | "Matchmaking" | "ReadyCheck" | "ChampSelect")
+            || (in_game_now && !self.in_game_session_done);
+        let session = if need_session {
+            let s = api.get("/lol-gameflow/v1/session")?;
+            if in_game_now && s.is_some() {
+                self.in_game_session_done = true;
+            }
+            s
+        } else {
+            None
+        };
+
+        self.history.tick(api, sh, &phase, session.as_ref());
+        self.queue_info(api, sh, &phase, session.as_ref())?;
+
+        // Lecture unique de /lol-lobby/v2/lobby (partagée entre leader et sync_lobby_roles).
+        let lobby = match phase.as_str() {
+            "Lobby" | "Matchmaking" => api.get("/lol-lobby/v2/lobby")?,
+            _ => None,
+        };
+        self.leader(api, sh, lobby.as_ref())?;
+
         let (cfg, _) = sh.config();
         if (cfg.enabled || cfg.runes_when_off) && self.autorunes != Some(cfg.runes_on) {
             let switched = self.autorunes.is_some();
@@ -311,7 +511,7 @@ impl Bot {
         match phase.as_str() {
             "Lobby" => {
                 sh.set_status("Dans le salon");
-                self.sync_lobby_roles(api, sh, &cfg)?;
+                self.sync_lobby_roles(api, sh, &cfg, lobby.as_ref())?;
             }
             "Matchmaking" => sh.set_status("En file"),
             "ReadyCheck" => self.ready_check(api, sh, cfg.enabled)?,
@@ -324,13 +524,13 @@ impl Bot {
     }
 
     /// Mode de jeu affiché dans le client, et temps passé en file pendant la recherche.
-    fn queue_info(&mut self, api: &dyn Api, sh: &Shared, phase: &str) -> Result<(), ApiError> {
+    fn queue_info(&mut self, api: &dyn Api, sh: &Shared, phase: &str, session: Option<&Value>) -> Result<(), ApiError> {
         let active = matches!(
             phase,
             "Lobby" | "Matchmaking" | "ReadyCheck" | "ChampSelect" | "GameStart" | "InProgress" | "Reconnect"
         );
-        let (queue, queue_id) = if active {
-            let session = api.get("/lol-gameflow/v1/session")?.unwrap_or_default();
+        let in_game = matches!(phase, "GameStart" | "InProgress" | "Reconnect");
+        let (queue, queue_id) = if let Some(session) = session {
             let q = &session["gameData"]["queue"];
             let name = [&q["description"], &q["shortName"], &session["map"]["name"]]
                 .into_iter()
@@ -338,15 +538,22 @@ impl Bot {
                 .find(|s| !s.is_empty())
                 .unwrap_or("")
                 .to_string();
-            (name, q["id"].as_i64().unwrap_or(0))
+            (Some(name), Some(q["id"].as_i64().unwrap_or(0)))
+        } else if active && in_game {
+            // Déjà lu au début de la partie : on garde la valeur actuelle.
+            (None, None)
+        } else if !active {
+            (Some(String::new()), Some(0))
         } else {
-            (String::new(), 0)
+            (None, None)
         };
-        // Mode du salon changé (depuis AFK Pick ou le client) : nouveau salon, on y remet tes rôles.
-        if phase == "Lobby" && queue_id != self.lobby_queue {
-            self.lobby_done = None;
+        if let Some(qid) = queue_id {
+            // Mode du salon changé (depuis AFK Pick ou le client) : nouveau salon, on y remet tes rôles.
+            if phase == "Lobby" && qid != self.lobby_queue {
+                self.lobby_done = None;
+            }
+            self.lobby_queue = qid;
         }
-        self.lobby_queue = queue_id;
         let time = if phase == "Matchmaking" {
             api.get("/lol-matchmaking/v1/search")?.and_then(|s| {
                 Some((s["timeInQueue"].as_f64()?, s["estimatedQueueTime"].as_f64().unwrap_or(0.0)))
@@ -354,19 +561,52 @@ impl Bot {
         } else {
             None
         };
-        let mut s = sh.lock();
-        s.queue = queue;
-        s.queue_id = queue_id;
-        s.queue_time = time;
+        let mut notify = false;
+        {
+            let mut s = sh.lock();
+            let mut core = false;
+            if let Some(q) = queue
+                && s.queue != q
+            {
+                s.queue = q;
+                core = true;
+            }
+            if let Some(qid) = queue_id
+                && s.queue_id != qid
+            {
+                s.queue_id = qid;
+                core = true;
+            }
+            let same_qt = match (s.queue_time, time) {
+                (None, None) => true,
+                (Some((a1, b1)), Some((a2, b2))) => (a1 as u64) == (a2 as u64) && (b1 as u64) == (b2 as u64),
+                _ => false,
+            };
+            if !same_qt {
+                // Passage Some<->None touche le layout (core), sinon seulement le chrono (delta 7 octets !).
+                if s.queue_time.is_some() != time.is_some() {
+                    core = true;
+                }
+                s.queue_time = time;
+                s.state_rev += 1;
+                notify = true;
+            }
+            if core {
+                if !notify {
+                    s.state_rev += 1;
+                }
+                s.core_rev = s.state_rev;
+                notify = true;
+            }
+        }
+        if notify {
+            sh.wake();
+        }
         Ok(())
     }
 
     /// Chef du groupe, quand ce n'est pas toi : le bouton « Lancer la file » ne marche que pour lui.
-    fn leader(&mut self, api: &dyn Api, sh: &Shared, phase: &str) -> Result<(), ApiError> {
-        let lobby = match phase {
-            "Lobby" | "Matchmaking" => api.get("/lol-lobby/v2/lobby")?,
-            _ => None,
-        };
+    fn leader(&mut self, api: &dyn Api, sh: &Shared, lobby: Option<&Value>) -> Result<(), ApiError> {
         let leader = match lobby {
             Some(lobby) if !flag(&lobby["localMember"], "isLeader") => {
                 let puuid = lobby["members"]
@@ -379,7 +619,14 @@ impl Bot {
             }
             _ => None,
         };
-        sh.lock().leader = leader;
+        let mut s = sh.lock();
+        if s.leader != leader {
+            s.leader = leader;
+            s.state_rev += 1;
+            s.core_rev = s.state_rev;
+            drop(s);
+            sh.wake();
+        }
         Ok(())
     }
 
@@ -403,7 +650,7 @@ impl Bot {
 
     /// Règle les deux rôles du salon, une fois par salon et par choix de rôles,
     /// pour ne pas écraser ce que tu changes à la main dans le client.
-    fn sync_lobby_roles(&mut self, api: &dyn Api, sh: &Shared, cfg: &Config) -> Result<(), ApiError> {
+    fn sync_lobby_roles(&mut self, api: &dyn Api, sh: &Shared, cfg: &Config, lobby: Option<&Value>) -> Result<(), ApiError> {
         if !cfg.enabled {
             return Ok(());
         }
@@ -412,9 +659,16 @@ impl Bot {
         if self.lobby_done.as_ref() == Some(&key) {
             return Ok(());
         }
-        let Some(lobby) = api.get("/lol-lobby/v2/lobby")? else { return Ok(()) };
+        let Some(lobby) = lobby else { return Ok(()) };
         if !flag(&lobby["gameConfig"], "showPositionSelector") {
-            sh.lock().lobby_roles = None;
+            let mut s = sh.lock();
+            if s.lobby_roles.is_some() {
+                s.lobby_roles = None;
+                s.state_rev += 1;
+                s.core_rev = s.state_rev;
+                drop(s);
+                sh.wake();
+            }
             return Ok(());
         }
         let me = &lobby["localMember"];
@@ -430,7 +684,13 @@ impl Bot {
                 role_name(r2).unwrap_or(r2)
             ));
         }
-        sh.lock().lobby_roles = Some([r1.clone(), r2.clone()]);
+        {
+            let mut s = sh.lock();
+            s.lobby_roles = Some([r1.clone(), r2.clone()]);
+            s.state_rev += 1;
+            s.core_rev = s.state_rev;
+        }
+        sh.wake();
         self.lobby_done = Some(key);
         Ok(())
     }
@@ -463,6 +723,17 @@ impl Bot {
 
     pub(crate) fn champ_select(&mut self, api: &dyn Api, sh: &Shared, cfg: &Config) -> Result<(), ApiError> {
         let Some(s) = api.get(SESSION)? else { return Ok(()) };
+        let view = cs_view(&s);
+        {
+            let mut sh_l = sh.lock();
+            if sh_l.cs.as_ref() != Some(&view) {
+                sh_l.cs = Some(view);
+                sh_l.state_rev += 1;
+                sh_l.core_rev = sh_l.state_rev;
+                drop(sh_l);
+                sh.wake();
+            }
+        }
         let enabled = cfg.enabled;
         let cell = s["localPlayerCellId"].as_i64().unwrap_or(-1);
         let me = arr(&s, "myTeam").iter().find(|p| p["cellId"].as_i64() == Some(cell)).unwrap_or(&Value::Null);
@@ -471,6 +742,8 @@ impl Bot {
         let key = format!("{}|{}", s["gameId"], s["id"]);
         if self.cs_key.as_deref() != Some(key.as_str()) {
             self.cs_key = Some(key);
+            self.cs_pickable = None;
+            self.cs_bannable = None;
             self.my_hover = 0;
             self.user_override = false;
             self.locked = false;
@@ -487,6 +760,8 @@ impl Bot {
                 .map(|d| d.as_nanos() as u64)
                 .unwrap_or(0));
             self.locked_at = None;
+            self.locked_champ = 0;
+            self.cs_role = role.clone();
             self.runes_done = false;
             self.runes_tries = 0;
             self.spells_done = false;
@@ -495,6 +770,10 @@ impl Bot {
             // Ta page choisie la partie d'avant a coupé les runes du jeu dans le client : on les remet.
             self.autorunes = None;
             sh.log(format!("Sélection des champions, rôle : {}", role_name(&role).unwrap_or("libre")));
+        }
+        if role != self.cs_role {
+            self.cs_role = role.clone();
+            sh.log(format!("Nouveau rôle : {}", role_name(&role).unwrap_or("libre")));
         }
         let prefix = match role_name(&role) {
             Some(r) => format!("Sélection des champions ({r})"),
@@ -515,7 +794,18 @@ impl Bot {
                 if !self.locked {
                     self.locked = true;
                     self.locked_at = Some(Instant::now());
+                    self.locked_champ = my_champion;
                     sh.log(format!("{} verrouillé", sh.name(my_champion)));
+                } else if self.locked_champ != my_champion {
+                    // Échange de champion avec un allié : on refait ses runes et ses sorts.
+                    self.locked_champ = my_champion;
+                    self.locked_at = Some(Instant::now());
+                    self.runes_done = false;
+                    self.runes_tries = 0;
+                    self.spells_done = false;
+                    self.spells_tries = 0;
+                    self.spells_want = None;
+                    sh.log(format!("Échange : tu joues {}", sh.name(my_champion)));
                 }
                 sh.set_status(format!("{} verrouillé, la partie va se lancer", sh.name(my_champion)));
                 // Désactivé : tes runes et sorts quand même, sur le champion que tu as pris toi-même.
@@ -782,10 +1072,18 @@ impl Bot {
             self.user_override = true;
         }
 
-        let mut pickable = ids(api.get("/lol-champ-select/v1/pickable-champion-ids")?);
-        if pickable.is_empty() {
-            pickable = sh.lock().owned.clone();
-        }
+        let pickable = match &self.cs_pickable {
+            Some(p) => p.clone(),
+            None => {
+                let mut p = ids(api.get("/lol-champ-select/v1/pickable-champion-ids")?);
+                if p.is_empty() {
+                    p = sh.lock().owned.clone();
+                } else {
+                    self.cs_pickable = Some(p.clone());
+                }
+                p
+            }
+        };
         let banned = banned(s);
         let others = arr(s, "myTeam").iter().chain(arr(s, "theirTeam")).filter(|p| p["cellId"].as_i64() != Some(cell));
         let mut taken: HashSet<i64> = others.map(|p| int(p, "championId")).collect();
@@ -909,7 +1207,16 @@ impl Bot {
             return Ok(());
         }
 
-        let bannable = ids(api.get("/lol-champ-select/v1/bannable-champion-ids")?);
+        let bannable = match &self.cs_bannable {
+            Some(b) => b.clone(),
+            None => {
+                let b = ids(api.get("/lol-champ-select/v1/bannable-champion-ids")?);
+                if !b.is_empty() {
+                    self.cs_bannable = Some(b.clone());
+                }
+                b
+            }
+        };
         let banned = banned(s);
         // Jamais ton champion ni un champion qu'un allié veut jouer, ni celui qu'un allié est en train de bannir.
         let mut avoid: HashSet<i64> = HashSet::from([pick, self.my_hover]);
@@ -1580,5 +1887,71 @@ mod tests {
         // Autofill au milieu avec Châtiment : remplacé (Embrasement), Saut éclair reste sur D.
         let (_, spells) = spells_after(&cfg, with_spells("middle", 11, 4));
         assert_eq!(spells, json!([4, 14]));
+    }
+
+    #[test]
+    fn vue_de_la_selection_equipes_bans_et_echanges() {
+        let s = json!({
+            "localPlayerCellId": 1,
+            "myTeam": [
+                {"cellId": 0, "assignedPosition": "top", "championId": 86, "gameName": "Caché", "nameVisibilityType": "HIDDEN"},
+                {"cellId": 1, "assignedPosition": "jungle", "championId": 0, "championPickIntent": 64, "gameName": "Moi"}
+            ],
+            "theirTeam": [{"cellId": 5, "championId": 0}],
+            "bans": {"myTeamBans": [], "theirTeamBans": [99]},
+            "actions": [
+                [{"id": 1, "actorCellId": 0, "type": "ban", "completed": true, "isAllyAction": true, "championId": 11},
+                 {"id": 2, "actorCellId": 1, "type": "ban", "completed": true, "isAllyAction": true, "championId": 0}],
+                [{"id": 3, "actorCellId": 0, "type": "pick", "completed": true, "championId": 86}],
+                [{"id": 4, "actorCellId": 5, "type": "pick", "completed": false, "isInProgress": true, "championId": 0}],
+                [{"id": 5, "actorCellId": 1, "type": "pick", "completed": false, "championId": 0}]
+            ],
+            "trades": [{"id": 9, "cellId": 0, "state": "INVALID"}],
+            "positionSwaps": [{"id": 4, "cellId": 0, "state": "RECEIVED"}],
+            "pickOrderSwaps": [{"id": 6, "cellId": 0, "state": "AVAILABLE"}],
+            "timer": {"phase": "BAN_PICK", "internalNowInEpochMs": 1000, "adjustedTimeLeftInPhase": 30000}
+        });
+        let v = cs_view(&s);
+        let top = &v["ally"][0];
+        assert_eq!((top["champ"].as_i64(), top["locked"].as_bool(), top["name"].as_str()), (Some(86), Some(true), Some("")));
+        assert_eq!(top["pos"], "TOP");
+        let me = &v["ally"][1];
+        assert_eq!((me["me"].as_bool(), me["champ"].as_i64(), me["locked"].as_bool()), (Some(true), Some(64), Some(false)));
+        assert_eq!((me["name"].as_str(), me["order"].as_i64()), (Some("Moi"), Some(3)));
+        assert_eq!(v["enemy"][0]["acting"], true);
+        // Un ban passé (0) ne compte pas ; ceux de l'adversaire viennent de la liste à part.
+        assert_eq!(v["bans"], json!({"ally": [11], "enemy": [99], "slots": [2, 0]}));
+        assert_eq!(v["step"], "pick");
+        assert_eq!(
+            v["swaps"],
+            json!([
+                {"kind": "order", "id": 6, "cell": 0, "state": "AVAILABLE"},
+                {"kind": "position", "id": 4, "cell": 0, "state": "RECEIVED"}
+            ])
+        );
+        assert_eq!((v["phase"].as_str(), v["ends"].as_i64()), (Some("BAN_PICK"), Some(31000)));
+    }
+
+    #[test]
+    fn echange_de_champion_apres_verrouillage_refait_les_sorts() {
+        let mut cfg = config(&[]);
+        cfg.spells.insert("JUNGLE:64".into(), [11, 4]);
+        cfg.spells.insert("JUNGLE:121".into(), [4, 11]);
+        let sh = shared(cfg.clone());
+        let f = fake(session("jungle", true, false, &[], 0));
+        let mut bot = Bot::default();
+        for _ in 0..4 {
+            bot.champ_select(&f, &sh, &cfg).unwrap();
+        }
+        // Un allié échange son Kha'Zix contre ton Lee Sin.
+        f.sess.borrow_mut()["myTeam"][0]["championId"] = json!(121);
+        for _ in 0..3 {
+            bot.champ_select(&f, &sh, &cfg).unwrap();
+        }
+        assert_eq!(
+            calls(&f),
+            vec![c("PATCH", "lock", Some(64)), c("PATCH", "my-selection", Some(11)), c("PATCH", "my-selection", Some(4))]
+        );
+        assert_eq!(sh.lock().log.iter().filter(|l| l.1 == "Échange : tu joues Kha'Zix").count(), 1);
     }
 }

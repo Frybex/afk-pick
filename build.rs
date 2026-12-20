@@ -1,16 +1,27 @@
-//! Met l'icône d'AFK Pick dans le .exe (explorateur, barre des tâches, icône près de l'horloge).
+//! Met l'icône d'AFK Pick dans le .exe et compresse ui.html / setup.html à la compilation
+//! (zéro dépendance de décompression dans le binaire : WebView2 et les navigateurs décodent gzip nativement).
 
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/afk-pick.rc");
     println!("cargo:rerun-if-changed=assets/icon.ico");
+    println!("cargo:rerun-if-changed=ui.html");
+    println!("cargo:rerun-if-changed=setup.html");
+
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    compress_html("ui.html", &out_dir.join("ui.html.gz"));
+    compress_html("setup.html", &out_dir.join("setup.html.gz"));
+
     let Some(rc) = find_rc() else {
         println!("cargo:warning=rc.exe introuvable (Windows SDK) : le .exe n'aura pas d'icône");
         return;
     };
-    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("afk-pick.res");
+    let out = out_dir.join("afk-pick.res");
     let ok = Command::new(rc)
         .args(["/nologo", "/fo"])
         .arg(&out)
@@ -22,6 +33,89 @@ fn main() {
     } else {
         println!("cargo:warning=rc.exe a échoué : le .exe n'aura pas d'icône");
     }
+}
+
+/// Minification conservatrice (supprime les commentaires HTML/CSS/JS pleine ligne et l'indentation)
+/// puis compression gzip niveau 9 dans OUT_DIR.
+fn compress_html(src: &str, dst: &Path) {
+    let raw = std::fs::read_to_string(src).expect("lecture html");
+    let min = minify_html(&raw);
+    let mut enc = GzEncoder::new(Vec::new(), Compression::best());
+    enc.write_all(min.as_bytes()).expect("gzip write");
+    let gz = enc.finish().expect("gzip finish");
+    std::fs::write(dst, gz).expect("ecriture html.gz");
+}
+
+fn minify_html(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_style = false;
+    let mut in_script = false;
+    let mut in_block_comment = false;
+
+    for raw_line in s.lines() {
+        let mut line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with("<style") {
+            in_style = true;
+        } else if line.starts_with("</style>") {
+            in_style = false;
+        } else if line.starts_with("<script") {
+            in_script = true;
+        } else if line.starts_with("</script>") {
+            in_script = false;
+        }
+
+        if in_style {
+            let mut stripped = String::with_capacity(line.len());
+            let bytes = line.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() {
+                if in_block_comment {
+                    if i + 1 < bytes.len() && bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                        in_block_comment = false;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                    in_block_comment = true;
+                    i += 2;
+                } else {
+                    let ch = line[i..].chars().next().unwrap();
+                    stripped.push(ch);
+                    i += ch.len_utf8();
+                }
+            }
+            let t = stripped.trim();
+            if !t.is_empty() {
+                out.push_str(t);
+                out.push('\n');
+            }
+            continue;
+        }
+
+        if in_script {
+            // Supprime uniquement les lignes de commentaires JS pures (ne touche jamais aux littéraux).
+            if line.starts_with("//") {
+                continue;
+            }
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+
+        // HTML hors style/script : enlève les commentaires mono-ligne.
+        if line.starts_with("<!--") && line.ends_with("-->") {
+            continue;
+        }
+        // Collapse indentation uniquement.
+        line = line.trim();
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
 }
 
 /// rc.exe du Windows SDK le plus récent (ou celui donné par la variable RC).

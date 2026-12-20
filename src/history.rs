@@ -13,16 +13,25 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-/// Parties gardées par compte.
-const KEEP: usize = 200;
+/// Parties gardées par compte. Le client n'en donne que 20 à la fois : en les gardant ici,
+/// l'historique grandit au fil de la saison.
+const KEEP: usize = 3000;
 /// Le client compte parfois le résultat d'une partie classée une minute ou deux après la fin.
 const WAIT_LP: Duration = Duration::from_secs(10 * 60);
-const POLL_LP: Duration = Duration::from_secs(4);
+/// Intervalles adaptatifs après fin de partie : très rapide au début (1 s → attrape les LP dès
+/// l'écran de fin), puis espacé pour ne pas saturer le client si Riot met du temps.
+const LP_BACKOFF_SECS: [u64; 8] = [1, 1, 2, 2, 3, 5, 8, 12];
+/// Délai minimum entre deux lectures LCU de l'historique complet (évite de relire 300 Ko à chaque clic).
+const REFRESH_COOLDOWN: Duration = Duration::from_secs(4);
 
 /// Un seul fil à la fois lit ou écrit les fichiers (le robot note les LP, la page relit l'historique).
 static FILES: Mutex<()> = Mutex::new(());
 /// Augmente quand l'historique change (LP notés) : la page le relit alors.
 static VERSION: AtomicU64 = AtomicU64::new(0);
+/// Cache mémoire des en-têtes de comptes (puuid, nom, vu) : évite de relire tous les fichiers à chaque appel.
+static ACCOUNTS_CACHE: Mutex<Option<Vec<(i64, String, String)>>> = Mutex::new(None);
+/// Dernier rafraîchissement LCU réussi (puuid, instant).
+static LAST_REFRESH: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 
 pub fn version() -> u64 {
     VERSION.load(Ordering::Relaxed)
@@ -84,6 +93,7 @@ struct Pending {
     queue: &'static str,
     before: Rank,
     ended: Option<Instant>,
+    attempts: usize,
 }
 
 /// Suit les parties classées du compte connecté pour noter leurs LP. Vit dans le robot.
@@ -95,15 +105,15 @@ pub struct Tracker {
 }
 
 impl Tracker {
-    /// À chaque tour du robot. Une erreur ici n'arrête jamais le robot : on réessaie au tour suivant.
-    pub fn tick(&mut self, api: &dyn Api, sh: &Shared, phase: &str) {
-        let _ = self.step(api, sh, phase);
+    /// À chaque tour du robot. Réutilise `session` déjà lue par le robot (évite un double appel LCU de ~30 Ko).
+    pub fn tick(&mut self, api: &dyn Api, sh: &Shared, phase: &str, session: Option<&Value>) {
+        let _ = self.step(api, sh, phase, session);
     }
 
-    fn step(&mut self, api: &dyn Api, sh: &Shared, phase: &str) -> Result<(), ApiError> {
+    fn step(&mut self, api: &dyn Api, sh: &Shared, phase: &str, session: Option<&Value>) -> Result<(), ApiError> {
         if matches!(phase, "GameStart" | "InProgress" | "Reconnect") {
             if !self.in_game {
-                self.start(api)?;
+                self.start(api, sh, session)?;
                 self.in_game = true;
             }
             return Ok(());
@@ -115,10 +125,16 @@ impl Tracker {
             self.pending = None;
             return Ok(());
         }
-        if self.checked.is_some_and(|t| t.elapsed() < POLL_LP) {
+        // Pendant WaitingForStats (les premières secondes), le client n'a pas encore les stats classées.
+        if phase == "WaitingForStats" && ended.elapsed() < Duration::from_secs(15) {
+            return Ok(());
+        }
+        let interval = Duration::from_secs(LP_BACKOFF_SECS[p.attempts.min(LP_BACKOFF_SECS.len() - 1)]);
+        if self.checked.is_some_and(|t| t.elapsed() < interval) {
             return Ok(());
         }
         self.checked = Some(Instant::now());
+        p.attempts += 1;
         let stats = api.get("/lol-ranked/v1/current-ranked-stats")?.unwrap_or_default();
         let after = Rank::from(&stats["queueMap"][p.queue]);
         // Le client n'a pas encore compté cette partie.
@@ -131,6 +147,9 @@ impl Tracker {
             });
             if saved {
                 VERSION.fetch_add(1, Ordering::Relaxed);
+                // Force la prochaine lecture d'historique à inclure cette partie fraîchement terminée.
+                *LAST_REFRESH.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                sh.wake();
             }
             sh.log(format!("Partie classée : {}{delta} LP", if delta >= 0 { "+" } else { "" }));
         }
@@ -139,19 +158,34 @@ impl Tracker {
     }
 
     /// Début de partie : si elle est classée, on note ton rang avant le résultat.
-    fn start(&mut self, api: &dyn Api) -> Result<(), ApiError> {
-        let session = api.get("/lol-gameflow/v1/session")?.unwrap_or_default();
+    fn start(&mut self, api: &dyn Api, sh: &Shared, session: Option<&Value>) -> Result<(), ApiError> {
+        let fetched;
+        let session = match session {
+            Some(s) => s,
+            None => {
+                fetched = api.get("/lol-gameflow/v1/session")?.unwrap_or_default();
+                &fetched
+            }
+        };
         let game = session["gameData"]["gameId"].as_i64().unwrap_or(0);
         let queue = session["gameData"]["queue"]["id"].as_i64().and_then(ranked_queue);
         let (Some(queue), true) = (queue, game > 0) else { return Ok(()) };
         if self.pending.as_ref().is_some_and(|p| p.game == game && p.ended.is_none()) {
             return Ok(());
         }
-        let me = api.get("/lol-summoner/v1/current-summoner")?.unwrap_or_default();
-        let Some(puuid) = me["puuid"].as_str().filter(|p| valid_puuid(p)) else { return Ok(()) };
+        // Réutilise le puuid déjà connu à la connexion (évite un GET /current-summoner).
+        let cached_puuid = sh.lock().account.clone();
+        let puuid = if valid_puuid(&cached_puuid) {
+            cached_puuid
+        } else {
+            let me = api.get("/lol-summoner/v1/current-summoner")?.unwrap_or_default();
+            let Some(p) = me["puuid"].as_str().filter(|p| valid_puuid(p)) else { return Ok(()) };
+            p.to_string()
+        };
         let stats = api.get("/lol-ranked/v1/current-ranked-stats")?.unwrap_or_default();
         let before = Rank::from(&stats["queueMap"][queue]);
-        self.pending = Some(Pending { puuid: puuid.to_string(), game, queue, before, ended: None });
+        self.pending = Some(Pending { puuid, game, queue, before, ended: None, attempts: 0 });
+        self.checked = None;
         Ok(())
     }
 }
@@ -160,7 +194,14 @@ impl Tracker {
 /// client et gardé sur le PC), sinon du dernier compte vu.
 pub fn get(sh: &Shared, api: Option<&dyn Api>, wanted: Option<&str>) -> Value {
     let dir = dir(sh);
-    let live = api.and_then(|api| refresh(api, &dir).ok());
+    let current_acct = sh.lock().account.clone();
+    // Si l'utilisateur consulte un autre compte, inutile d'interroger le LCU pour le compte actif.
+    let viewing_other = wanted.is_some_and(|w| !w.is_empty() && w != current_acct);
+    let live = if viewing_other {
+        api.is_some().then_some(current_acct.clone()).filter(|p| valid_puuid(p))
+    } else {
+        api.and_then(|api| refresh_cached(sh, api, &dir).ok())
+    };
     let accounts = accounts(&dir);
     let known = |p: &&str| accounts.iter().any(|a| a["puuid"] == *p);
     let puuid = wanted
@@ -198,19 +239,82 @@ pub fn get(sh: &Shared, api: Option<&dyn Api>, wanted: Option<&str>) -> Value {
     })
 }
 
+/// Évite de refaire 3-4 appels LCU (~300 Ko) si on vient juste de rafraîchir le même compte.
+fn refresh_cached(sh: &Shared, api: &dyn Api, dir: &Path) -> Result<String, ApiError> {
+    let cur = sh.lock().account.clone();
+    if valid_puuid(&cur)
+        && let Some((ref p, t)) = *LAST_REFRESH.lock().unwrap_or_else(|e| e.into_inner())
+        && *p == cur
+        && t.elapsed() < REFRESH_COOLDOWN
+    {
+        return Ok(cur);
+    }
+    let puuid = refresh(sh, api, dir)?;
+    *LAST_REFRESH.lock().unwrap_or_else(|e| e.into_inner()) = Some((puuid.clone(), Instant::now()));
+    Ok(puuid)
+}
+
+/// Réinitialise le cache de rafraîchissement (appelé à la fin d'une partie).
+pub fn invalidate_refresh() {
+    *LAST_REFRESH.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Files de jeu LCU mises en cache pour toute la session (~100 Ko économisés à chaque appel).
+pub fn cached_queues(sh: &Shared, api: &dyn Api) -> std::sync::Arc<Value> {
+    if let Some(q) = sh.lock().queues_cache.clone() {
+        return q;
+    }
+    let q = std::sync::Arc::new(api.get("/lol-game-queues/v1/queues").ok().flatten().unwrap_or_default());
+    if q.is_array() {
+        sh.lock().queues_cache = Some(q.clone());
+    }
+    q
+}
+
 /// Relit dans le client les dernières parties et le rang du compte connecté, et les garde.
-fn refresh(api: &dyn Api, dir: &Path) -> Result<String, ApiError> {
-    let me = api.get("/lol-summoner/v1/current-summoner")?.unwrap_or_default();
-    let puuid = me["puuid"].as_str().filter(|p| valid_puuid(p)).ok_or(ApiError::Http(0))?.to_string();
-    let name = match (me["gameName"].as_str().filter(|s| !s.is_empty()), me["tagLine"].as_str().filter(|s| !s.is_empty())) {
-        (Some(n), Some(t)) => format!("{n}#{t}"),
-        (Some(n), None) => n.to_string(),
-        _ => me["displayName"].as_str().unwrap_or("").to_string(),
+/// Lecture incrémentale : si le compte a déjà des parties locales, on ne demande d'abord que
+/// les 5 dernières (~4× moins de données), et on ne demande les 20 que s'il y a un trou.
+fn refresh(sh: &Shared, api: &dyn Api, dir: &Path) -> Result<String, ApiError> {
+    let (cached_puuid, cached_name) = {
+        let s = sh.lock();
+        (s.account.clone(), s.summoner.clone())
     };
-    let list = api
-        .get("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19")?
-        .unwrap_or_default();
-    let queues = api.get("/lol-game-queues/v1/queues").ok().flatten().unwrap_or_default();
+    let (puuid, name) = if valid_puuid(&cached_puuid) && !cached_name.is_empty() {
+        (cached_puuid, cached_name)
+    } else {
+        let me = api.get("/lol-summoner/v1/current-summoner")?.unwrap_or_default();
+        let puuid = me["puuid"].as_str().filter(|p| valid_puuid(p)).ok_or(ApiError::Http(0))?.to_string();
+        let name = match (me["gameName"].as_str().filter(|s| !s.is_empty()), me["tagLine"].as_str().filter(|s| !s.is_empty())) {
+            (Some(n), Some(t)) => format!("{n}#{t}"),
+            (Some(n), None) => n.to_string(),
+            _ => me["displayName"].as_str().unwrap_or("").to_string(),
+        };
+        (puuid, name)
+    };
+
+    // Dernière partie déjà connue sur ce PC ?
+    let latest_known: Option<i64> = {
+        let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let p = file(dir, &puuid);
+        p.exists().then(|| read(&p)["games"].as_array().and_then(|a| a.first()).and_then(|g| g["id"].as_i64())).flatten()
+    };
+
+    let mut list = if latest_known.is_some() {
+        api.get("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=4")?.unwrap_or_default()
+    } else {
+        api.get("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19")?.unwrap_or_default()
+    };
+    // Si plus de 4 parties ont été jouées hors d'AFK Pick, on complète avec les 20 dernières.
+    if let Some(known_id) = latest_known {
+        let arr = list["games"]["games"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        if arr.len() >= 5 && !arr.iter().any(|g| g["gameId"].as_i64() == Some(known_id)) {
+            list = api
+                .get("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19")?
+                .unwrap_or_default();
+        }
+    }
+
+    let queues = cached_queues(sh, api);
     let stats = api.get("/lol-ranked/v1/current-ranked-stats").ok().flatten();
     let games: Vec<Value> =
         list["games"]["games"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|g| game(g, &queues)).collect();
@@ -218,9 +322,16 @@ fn refresh(api: &dyn Api, dir: &Path) -> Result<String, ApiError> {
         acc["name"] = json!(name);
         acc["seen"] = json!(now_ms());
         if let Some(stats) = &stats {
+            // Avec les victoires et défaites de la saison, comptées par le client.
             let rank = |q: &str| {
-                let r = Rank::from(&stats["queueMap"][q]);
-                (!r.tier.is_empty()).then(|| r.to_json())
+                let v = &stats["queueMap"][q];
+                let r = Rank::from(v);
+                (!r.tier.is_empty()).then(|| {
+                    let mut j = r.to_json();
+                    j["wins"] = json!(v["wins"].as_i64().unwrap_or(0));
+                    j["losses"] = json!(v["losses"].as_i64().unwrap_or(0));
+                    j
+                })
             };
             acc["ranks"] = json!({ "solo": rank("RANKED_SOLO_5x5"), "flex": rank("RANKED_FLEX_SR") });
         }
@@ -283,22 +394,26 @@ fn merge(old: Vec<Value>, new: Vec<Value>) -> Vec<Value> {
     all
 }
 
-/// Comptes déjà vus sur ce PC, le dernier connecté d'abord.
+/// Comptes déjà vus sur ce PC, le dernier connecté d'abord (mis en cache en mémoire).
 fn accounts(dir: &Path) -> Vec<Value> {
-    let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    let mut list: Vec<(i64, Value)> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let puuid = name.strip_suffix(".json").filter(|p| valid_puuid(p))?.to_string();
-            let acc = read(&e.path());
-            Some((acc["seen"].as_i64().unwrap_or(0), json!({ "puuid": puuid, "name": acc["name"] })))
-        })
-        .collect();
-    list.sort_by_key(|(seen, _)| std::cmp::Reverse(*seen));
-    list.into_iter().map(|(_, a)| a).collect()
+    let mut cache = ACCOUNTS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let list = cache.get_or_insert_with(|| {
+        let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut l: Vec<(i64, String, String)> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let puuid = name.strip_suffix(".json").filter(|p| valid_puuid(p))?.to_string();
+                let acc = read(&e.path());
+                Some((acc["seen"].as_i64().unwrap_or(0), puuid, acc["name"].as_str().unwrap_or("").to_string()))
+            })
+            .collect();
+        l.sort_by_key(|(seen, _, _)| std::cmp::Reverse(*seen));
+        l
+    });
+    list.iter().map(|(_, puuid, name)| json!({ "puuid": puuid, "name": name })).collect()
 }
 
 fn lp_map(acc: &mut Value) -> &mut Map<String, Value> {
@@ -310,16 +425,32 @@ fn lp_map(acc: &mut Value) -> &mut Map<String, Value> {
 
 /// Lit, change puis réécrit le fichier d'un compte. Renvoie false si l'écriture a échoué.
 fn with_account(dir: &Path, puuid: &str, change: impl FnOnce(&mut Value)) -> bool {
-    let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    let path = file(dir, puuid);
-    let mut acc = read(&path);
-    if !acc.is_object() {
-        acc = json!({});
+    let (ok, seen, name) = {
+        let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let path = file(dir, puuid);
+        let mut acc = read(&path);
+        if !acc.is_object() {
+            acc = json!({});
+        }
+        change(&mut acc);
+        let _ = std::fs::create_dir_all(dir);
+        let tmp = path.with_extension("json.tmp");
+        let ok = serde_json::to_vec(&acc)
+            .is_ok_and(|text| std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_ok());
+        (ok, acc["seen"].as_i64().unwrap_or(0), acc["name"].as_str().unwrap_or("").to_string())
+    };
+    if ok
+        && let Some(list) = ACCOUNTS_CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
+    {
+        if let Some(entry) = list.iter_mut().find(|(_, p, _)| p == puuid) {
+            entry.0 = seen;
+            entry.2 = name;
+        } else {
+            list.push((seen, puuid.to_string(), name));
+        }
+        list.sort_by_key(|(s, _, _)| std::cmp::Reverse(*s));
     }
-    change(&mut acc);
-    let _ = std::fs::create_dir_all(dir);
-    let tmp = path.with_extension("json.tmp");
-    serde_json::to_vec(&acc).is_ok_and(|text| std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_ok())
+    ok
 }
 
 fn read(path: &Path) -> Value {
