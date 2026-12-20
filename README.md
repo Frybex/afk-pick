@@ -51,7 +51,7 @@ qui ne vient pas de l'auteur.
 ## Comment ça marche
 
 AFK Pick parle au client League par son API locale (la même que Mimic, Porofessor ou Blitz).
-Il ne touche jamais au jeu lui-même. C'est un seul `.exe` d'environ 500 Ko, écrit en Rust, qui
+Il ne touche jamais au jeu lui-même. C'est un seul `.exe` d'environ 1,5 Mo, écrit en Rust, qui
 n'utilise presque rien : quelques Mo de mémoire et pas de processeur en attente.
 
 AFK Pick n'est ni créé ni approuvé par Riot Games. Riot tolère l'acceptation automatique,
@@ -62,7 +62,6 @@ mais le choix automatique de champion reste une zone grise : utilise-le à tes r
 ```
 cargo test --release
 cargo build --release          # target\release\afk-pick.exe (lance-le avec --here pour sauter l'installation)
-python tools/release.py "Ce qui change"   # publie une version (clé de signature requise)
 ```
 
-Les polices Inter et Cinzel (`assets/*.woff2`) sont sous licence SIL Open Font License 1.1, voir `assets/INTER-OFL.txt` et `assets/CINZEL-OFL.txt`. Les logos des rôles sont ceux du jeu, chargés depuis CommunityDragon.
+Les polices Inter et Cinzel (`assets/*.woff2`) sont sous licence SIL Open Font License 1.1, voir `assets/INTER-OFL.txt` et `assets/CINZEL-OFL.txt`. Les logos des rôles sont ceux du jeu (copie publique de CommunityDragon), rangés dans le programme.

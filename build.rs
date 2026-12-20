@@ -12,6 +12,12 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/icon.ico");
     println!("cargo:rerun-if-changed=ui.html");
     println!("cargo:rerun-if-changed=setup.html");
+    // Outils de mesure gardés hors du dépôt : ajoutés aux tests seulement s'ils sont sur ce PC.
+    println!("cargo:rerun-if-changed=bench/bench.rs");
+    println!("cargo:rustc-check-cfg=cfg(local_bench)");
+    if Path::new("bench/bench.rs").exists() {
+        println!("cargo:rustc-cfg=local_bench");
+    }
 
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     compress_html("ui.html", &out_dir.join("ui.html.gz"));

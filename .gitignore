@@ -6,3 +6,9 @@ config.json.tmp
 *.old.exe
 *.new.exe
 __pycache__/
+# Outils internes, gardés sur le PC seulement : mesures et vérifications, publication
+# d'une version, fabrication de l'icône (assets/icon.ico est le résultat, lui est suivi).
+/bench/
+/tools/
+/assets/icon-src/
+/assets/icon.png

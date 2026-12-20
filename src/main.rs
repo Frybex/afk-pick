@@ -17,6 +17,9 @@ mod state;
 mod tray;
 mod update;
 mod wire;
+#[cfg(all(test, local_bench))]
+#[path = "../bench/bench.rs"]
+mod bench;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
