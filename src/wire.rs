@@ -5,7 +5,6 @@
 
 use crate::state::{Config, ROLES, RunePage};
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
 
 pub const LIST_KEYS: [&str; 7] = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY", "FILL", "BAN"];
 
@@ -219,7 +218,8 @@ pub fn encode_config(buf: &mut Vec<u8>, c: &Config) {
         | ((c.runes_on as u8) << 1)
         | ((c.launch_league as u8) << 2)
         | ((c.hide_in_game as u8) << 3)
-        | ((c.runes_when_off as u8) << 4);
+        | ((c.runes_when_off as u8) << 4)
+        | ((c.auto_update as u8) << 7);
     let fl = match c.flash {
         Some(0) => 1u8,
         Some(1) => 2u8,
@@ -277,13 +277,16 @@ pub fn encode_config(buf: &mut Vec<u8>, c: &Config) {
     }
 }
 
+#[cfg(test)]
 pub fn decode_config(r: &mut Reader<'_>) -> Option<Config> {
+    use std::collections::{BTreeMap, BTreeSet};
     let flags = r.u8()?;
     let enabled = flags & 1 != 0;
     let runes_on = (flags >> 1) & 1 != 0;
     let launch_league = (flags >> 2) & 1 != 0;
     let hide_in_game = (flags >> 3) & 1 != 0;
     let runes_when_off = (flags >> 4) & 1 != 0;
+    let auto_update = flags >> 7 != 0;
     let flash = match (flags >> 5) & 3 {
         1 => Some(0),
         2 => Some(1),
@@ -378,6 +381,7 @@ pub fn decode_config(r: &mut Reader<'_>) -> Option<Config> {
         launch_league,
         hide_in_game,
         runes_when_off,
+        auto_update,
         random,
     })
 }
@@ -398,6 +402,7 @@ pub fn apply_config_patch(cfg: &mut Config, data: &[u8]) -> Option<()> {
                 2 => cfg.launch_league = val,
                 3 => cfg.hide_in_game = val,
                 4 => cfg.runes_when_off = val,
+                5 => cfg.auto_update = val,
                 _ => return None,
             }
         }
@@ -510,10 +515,6 @@ pub fn apply_config_patch(cfg: &mut Config, data: &[u8]) -> Option<()> {
                     cfg.random.insert(key.to_string());
                 }
             }
-        }
-        // 0x08 : config binaire complète
-        0x08 => {
-            *cfg = decode_config(&mut r)?;
         }
         _ => return None,
     }
@@ -922,6 +923,12 @@ mod tests {
         // Toggle enabled = false (3 octets)
         assert!(apply_config_patch(&mut c, &[0x01, 0, 0]).is_some());
         assert!(!c.enabled);
+        // Mises à jour automatiques éteintes (3 octets)
+        assert!(c.auto_update && apply_config_patch(&mut c, &[0x01, 5, 0]).is_some());
+        assert!(!c.auto_update);
+        let mut bin = Vec::new();
+        encode_config(&mut bin, &c);
+        assert!(!decode_config(&mut Reader::new(&bin)).unwrap().auto_update);
         // Changer rôles → TOP + UTILITY (2 octets)
         assert!(apply_config_patch(&mut c, &[0x02, 4]).is_some());
         assert_eq!(c.roles, ["TOP", "UTILITY"]);

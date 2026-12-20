@@ -671,7 +671,7 @@ function decConfig(r) {
   const fbits = (fl >> 5) & 3;
   return {
     enabled: !!(fl & 1), runes_on: !!(fl & 2), launch_league: !!(fl & 4),
-    hide_in_game: !!(fl & 8), runes_when_off: !!(fl & 16),
+    hide_in_game: !!(fl & 8), runes_when_off: !!(fl & 16), auto_update: !!(fl & 128),
     flash: fbits === 1 ? "D" : fbits === 2 ? "F" : null,
     roles: [LIST_KEYS[rb >> 4], LIST_KEYS[rb & 15]], champs, spells, runes, random,
   };
@@ -1334,7 +1334,7 @@ addEventListener("scroll", () => document.querySelector(".bar").classList.toggle
 
 // ---------- Réglages (roue crantée) ----------
 let setsOpen = false, autostart = null;
-const loadAutostart = () => fetch("/api/autostart").then(r => r.ok ? r.json() : null).then(v => { if (v) { autostart = v.on; renderSettings(); } }).catch(() => {});
+const loadAutostart = () => fetch("/api/a").then(r => r.ok ? r.arrayBuffer() : null).then(b => { if (b) { autostart = !!new Uint8Array(b)[0]; renderSettings(); } }).catch(() => {});
 // Panneau construit une fois à l'ouverture ; ensuite seuls les interrupteurs changent
 // (sinon il disparaît et réapparaît à chaque clic).
 const OPTS = [
@@ -1342,7 +1342,10 @@ const OPTS = [
   ["launch_league", "Ouvrir League quand AFK Pick se lance", () => !!cfg.launch_league],
   ["hide_in_game", "Réduire AFK Pick pendant les parties", () => cfg.hide_in_game !== false],
   ["runes_when_off", "Mes runes et sorts même en Désactivé", () => cfg.runes_when_off !== false],
+  ["auto_update", "Mises à jour automatiques", () => cfg.auto_update !== false],
 ];
+// Allumés tant qu'on n'y a pas touché.
+const ON_BY_DEFAULT = ["hide_in_game", "runes_when_off", "auto_update"];
 function renderSettings() {
   const box = document.getElementById("settings"), gear = document.getElementById("gear");
   gear.classList.toggle("open", setsOpen);
@@ -1382,8 +1385,8 @@ document.getElementById("settings").addEventListener("click", async e => {
     else { autostart = !want; toast(r ? (await r.json()).error || "Windows a refusé ce réglage" : "Windows a refusé ce réglage"); }
     return renderSettings();
   }
-  cfg[k] = k === "hide_in_game" || k === "runes_when_off" ? cfg[k] === false : !cfg[k];
-  const fIdx = { launch_league: 2, hide_in_game: 3, runes_when_off: 4 }[k];
+  cfg[k] = ON_BY_DEFAULT.includes(k) ? cfg[k] === false : !cfg[k];
+  const fIdx = { launch_league: 2, hide_in_game: 3, runes_when_off: 4, auto_update: 5 }[k];
   renderSettings(); renderAuto(); saveBool(fIdx, cfg[k]);
 });
 addEventListener("resize", () => setsOpen && renderSettings());

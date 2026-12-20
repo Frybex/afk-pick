@@ -87,6 +87,9 @@ pub struct Config {
     pub hide_in_game: bool,
     /// AFK Pick désactivé : il met quand même tes runes et tes sorts sur le champion que tu choisis.
     pub runes_when_off: bool,
+    /// AFK Pick cherche et installe ses mises à jour tout seul. Éteint : seulement au bouton
+    /// « Chercher une mise à jour ».
+    pub auto_update: bool,
     /// Listes de champions où AFK Pick tire au hasard au lieu de suivre l'ordre (« JUNGLE »…).
     pub random: BTreeSet<String>,
 }
@@ -100,7 +103,7 @@ impl Default for Config {
         // Ban par défaut tant que la personne n'a rien mis : Maître Yi (11).
         champs.insert("BAN".into(), vec![11]);
         Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true, spells: BTreeMap::new(), flash: None,
-            launch_league: false, hide_in_game: true, runes_when_off: true, random: BTreeSet::new() }
+            launch_league: false, hide_in_game: true, runes_when_off: true, auto_update: true, random: BTreeSet::new() }
     }
 }
 
@@ -109,151 +112,100 @@ impl Config {
         self.champs.get(key).map(Vec::as_slice).unwrap_or(&[])
     }
 
-    /// Lit des réglages. `strict` (envoi depuis la page) refuse tout ce qui est invalide ;
-    /// sinon (fichier sur le disque) on garde ce qui est bon et on complète par défaut.
-    pub fn parse(v: &Value, strict: bool) -> Option<Config> {
+    /// Lit les réglages du fichier : on garde ce qui est bon et on complète par défaut.
+    pub fn parse(v: &Value) -> Config {
         let default = Config::default();
-        let enabled = match v.get("enabled") {
-            None | Some(Value::Null) => true,
-            Some(Value::Bool(b)) => *b,
-            Some(_) if strict => return None,
-            Some(_) => true,
-        };
+        // Interrupteur : absent = sa valeur par défaut.
+        let switch = |key: &str, default: bool| v.get(key).and_then(Value::as_bool).unwrap_or(default);
 
         let roles = v
             .get("roles")
             .and_then(Value::as_array)
             .filter(|a| a.len() == 2)
             .and_then(|a| Some([a[0].as_str()?.to_string(), a[1].as_str()?.to_string()]))
-            .filter(|[a, b]| a != b && ROLES.contains(&a.as_str()) && ROLES.contains(&b.as_str()));
-        let roles = match roles {
-            Some(r) => r,
-            None if strict => return None,
-            None => default.roles.clone(),
-        };
+            .filter(|[a, b]| a != b && ROLES.contains(&a.as_str()) && ROLES.contains(&b.as_str()))
+            .unwrap_or(default.roles);
 
         let mut champs = BTreeMap::new();
         match v.get("champs").and_then(Value::as_object) {
             Some(map) => {
                 for (key, list) in map {
-                    if !is_list_key(key) {
-                        continue;
-                    }
-                    let Some(list) = list.as_array() else {
-                        if strict {
-                            return None;
-                        }
-                        continue;
-                    };
+                    let Some(list) = list.as_array().filter(|_| is_list_key(key)) else { continue };
                     let mut ids = Vec::new();
-                    for id in list {
-                        match id.as_i64() {
-                            Some(id) if !ids.contains(&id) => ids.push(id),
-                            Some(_) => {}
-                            None if strict => return None,
-                            None => {}
+                    for id in list.iter().filter_map(Value::as_i64) {
+                        if !ids.contains(&id) {
+                            ids.push(id);
                         }
                     }
                     ids.truncate(MAX_PER_LIST);
                     champs.insert(key.clone(), ids);
                 }
             }
-            None if strict => return None,
             None => champs = default.champs,
         }
         // Runes : { "<compte>": { "254": { "id": 2079585905, "name": "Lee Sin" } } }. Absent = runes du jeu.
         // Avant les comptes : { "254": 2079585905 }, rangé sous le compte "".
         let mut runes: BTreeMap<String, BTreeMap<i64, RunePage>> = BTreeMap::new();
-        match v.get("runes") {
-            None | Some(Value::Null) => {}
-            Some(Value::Object(map)) => {
-                for (key, val) in map {
-                    match val {
-                        Value::Number(_) => match (key.parse::<i64>(), val.as_i64().filter(|&p| p >= 0)) {
-                            (Ok(c), Some(id)) => {
-                                runes.entry(String::new()).or_default().insert(c, RunePage { id, name: String::new() });
-                            }
-                            _ if strict => return None,
-                            _ => {}
-                        },
-                        Value::Object(champs) => {
-                            for (champ, page) in champs {
-                                match (champ.parse::<i64>(), rune_page(page)) {
-                                    (Ok(c), Some(p)) => {
-                                        runes.entry(key.clone()).or_default().insert(c, p);
-                                    }
-                                    _ if strict => return None,
-                                    _ => {}
-                                }
-                            }
-                        }
-                        _ if strict => return None,
-                        _ => {}
+        for (key, val) in v.get("runes").and_then(Value::as_object).into_iter().flatten() {
+            match val {
+                Value::Number(_) => {
+                    if let (Ok(c), Some(id)) = (key.parse::<i64>(), val.as_i64().filter(|&p| p >= 0)) {
+                        runes.entry(String::new()).or_default().insert(c, RunePage { id, name: String::new() });
                     }
                 }
+                Value::Object(champs) => {
+                    for (champ, page) in champs {
+                        if let (Ok(c), Some(p)) = (champ.parse::<i64>(), rune_page(page)) {
+                            runes.entry(key.clone()).or_default().insert(c, p);
+                        }
+                    }
+                }
+                _ => {}
             }
-            Some(_) if strict => return None,
-            Some(_) => {}
         }
-        // Interrupteur : absent = sa valeur par défaut.
-        let switch = |key: &str, default: bool| match v.get(key) {
-            None | Some(Value::Null) => Some(default),
-            Some(Value::Bool(b)) => Some(*b),
-            Some(_) if strict => None,
-            Some(_) => Some(default),
-        };
-        let runes_on = switch("runes_on", true)?;
-        let launch_league = switch("launch_league", false)?;
-        let hide_in_game = switch("hide_in_game", true)?;
-        let runes_when_off = switch("runes_when_off", true)?;
         // Sorts : { "JUNGLE:254": [11, 4] }. Absent = ceux du client.
         let mut spells = BTreeMap::new();
-        match v.get("spells") {
-            None | Some(Value::Null) => {}
-            Some(Value::Object(map)) => {
-                for (champ, pair) in map {
-                    let ids = pair.as_array().filter(|a| a.len() == 2).and_then(|a| Some([a[0].as_i64()?, a[1].as_i64()?]));
-                    let valid_key = champ
-                        .split_once(':')
-                        .is_some_and(|(list, id)| is_list_key(list) && list != "BAN" && id.parse::<i64>().is_ok());
-                    match ids {
-                        Some([d, f]) if d != f && valid_key => {
-                            spells.insert(champ.clone(), [d, f]);
-                        }
-                        _ if strict => return None,
-                        _ => {}
-                    }
-                }
+        for (champ, pair) in v.get("spells").and_then(Value::as_object).into_iter().flatten() {
+            let ids = pair.as_array().filter(|a| a.len() == 2).and_then(|a| Some([a[0].as_i64()?, a[1].as_i64()?]));
+            let valid_key = champ
+                .split_once(':')
+                .is_some_and(|(list, id)| is_list_key(list) && list != "BAN" && id.parse::<i64>().is_ok());
+            if let Some([d, f]) = ids
+                && d != f
+                && valid_key
+            {
+                spells.insert(champ.clone(), [d, f]);
             }
-            Some(_) if strict => return None,
-            Some(_) => {}
         }
-        let flash = match v.get("flash") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(k)) if k == "D" => Some(0),
-            Some(Value::String(k)) if k == "F" => Some(1),
-            Some(_) if strict => return None,
-            Some(_) => None,
+        let flash = match v.get("flash").and_then(Value::as_str) {
+            Some("D") => Some(0),
+            Some("F") => Some(1),
+            _ => None,
         };
         // Au hasard : [ "JUNGLE", "MIDDLE" ]. Absent = l'ordre de la liste.
-        let mut random = BTreeSet::new();
-        match v.get("random") {
-            None | Some(Value::Null) => {}
-            Some(Value::Array(keys)) => {
-                for key in keys {
-                    match key.as_str() {
-                        Some(k) if is_list_key(k) && k != "BAN" => {
-                            random.insert(k.to_string());
-                        }
-                        _ if strict => return None,
-                        _ => {}
-                    }
-                }
-            }
-            Some(_) if strict => return None,
-            Some(_) => {}
+        let random = v
+            .get("random")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|k| is_list_key(k) && *k != "BAN")
+            .map(String::from)
+            .collect();
+        Config {
+            enabled: switch("enabled", true),
+            roles,
+            champs,
+            runes,
+            runes_on: switch("runes_on", true),
+            spells,
+            flash,
+            launch_league: switch("launch_league", false),
+            hide_in_game: switch("hide_in_game", true),
+            runes_when_off: switch("runes_when_off", true),
+            auto_update: switch("auto_update", true),
+            random,
         }
-        Some(Config { enabled, roles, champs, runes, runes_on, spells, flash, launch_league, hide_in_game, runes_when_off, random })
     }
 
     /// Runes à mettre pour ce champion sur ce compte, d'après ses pages (id, nom) :
@@ -305,6 +257,7 @@ impl Config {
         json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs, "runes": runes, "runes_on": self.runes_on, "spells": self.spells,
             "flash": self.flash.map(|i| if i == 0 { "D" } else { "F" }),
             "launch_league": self.launch_league, "hide_in_game": self.hide_in_game, "runes_when_off": self.runes_when_off,
+            "auto_update": self.auto_update,
             "random": self.random })
     }
 
@@ -313,7 +266,7 @@ impl Config {
             .ok()
             // Un fichier réenregistré avec le Bloc-notes peut commencer par une marque UTF-8 (BOM).
             .and_then(|b| serde_json::from_slice::<Value>(b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&b)).ok())
-            .and_then(|v| Config::parse(&v, false))
+            .map(|v| Config::parse(&v))
             .unwrap_or_default()
     }
 
@@ -491,30 +444,6 @@ impl Shared {
         (s.config.clone(), s.config_version)
     }
 
-    /// Nouveaux réglages venant de la page. Renvoie false si l'écriture sur le disque a échoué
-    /// (les réglages restent tout de même actifs jusqu'à la fermeture).
-    pub fn set_config(&self, config: Config) -> bool {
-        // Écriture et mise à jour sous le même verrou : deux enregistrements rapprochés
-        // ne se marchent pas dessus (quelques centaines d'octets, c'est instantané).
-        let (saved, changed) = {
-            let mut s = self.lock();
-            let saved = config.save(&self.config_path).is_ok();
-            let was = s.config.enabled;
-            s.config = config;
-            s.config_version += 1;
-            s.state_rev += 1;
-            s.core_rev = s.state_rev;
-            (saved, (was != s.config.enabled).then_some(s.config.enabled))
-        };
-        self.notify.notify_all();
-        match changed {
-            Some(true) => self.log("AFK Pick accepte et choisit pour toi"),
-            Some(false) => self.log("AFK Pick en pause"),
-            None => {}
-        }
-        saved
-    }
-
     /// Applique un patch binaire (2 à 30 octets) directement sur la config, sauvegarde et notifie.
     pub fn patch_config(&self, patch: &[u8]) -> Option<bool> {
         let (saved, changed) = {
@@ -619,41 +548,6 @@ impl Shared {
         s.champions_bin = Some((rev, bin.clone()));
         (rev, bin)
     }
-
-    pub fn state_json(&self) -> Value {
-        let s = self.lock();
-        let log: Vec<Value> = s.log.iter().map(|(t, m)| json!({ "t": t, "msg": m })).collect();
-        json!({
-            "connected": s.connected,
-            "phase": s.phase,
-            "status": s.status,
-            "summoner": s.summoner,
-            "log": log,
-            "config": s.config.to_json(),
-            "lobby_roles": s.lobby_roles,
-            "leader": s.leader,
-            "champions_live": s.champions_live,
-            "champions_rev": s.champions_rev,
-            "queue": s.queue,
-            "queue_id": s.queue_id,
-            "queue_time": s.queue_time.map(|(t, e)| json!({ "elapsed": t, "estimate": e })),
-            "cs": s.cs,
-            "version": crate::update::VERSION,
-            "history": crate::history::version(),
-            "update": s.update,
-        })
-    }
-
-    pub fn champions_json(&self) -> Value {
-        let s = self.lock();
-        let mut list: Vec<(&String, i64)> = s.names.iter().map(|(id, n)| (n, *id)).collect();
-        list.sort();
-        Value::Array(
-            list.into_iter()
-                .map(|(n, id)| json!({ "id": id, "name": n, "owned": s.owned.contains(&id) }))
-                .collect(),
-        )
-    }
 }
 
 /// Heure locale « HH:MM ».
@@ -671,38 +565,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn config_strict_refuse_les_mauvais_roles() {
-        let ok = json!({"enabled": true, "roles": ["JUNGLE", "MIDDLE"], "champs": {"JUNGLE": [64], "BAN": [11]}});
-        assert!(Config::parse(&ok, true).is_some());
-        for bad in [
-            json!({"roles": ["JUNGLE", "JUNGLE"], "champs": {}}),
-            json!({"roles": ["JUNGLE", "FILL"], "champs": {}}),
-            json!({"roles": ["JUNGLE"], "champs": {}}),
-            json!({"roles": ["JUNGLE", "MIDDLE"]}),
-            json!({"roles": ["JUNGLE", "MIDDLE"], "champs": {"JUNGLE": ["x"]}}),
-        ] {
-            assert!(Config::parse(&bad, true).is_none(), "{bad}");
+    fn config_garde_ce_qui_est_bon_et_remplace_le_reste() {
+        let ok = json!({"enabled": false, "roles": ["TOP", "UTILITY"], "champs": {"TOP": [64, "x", 64, 5], "BAN": [11]}});
+        let c = Config::parse(&ok);
+        assert!(!c.enabled);
+        assert_eq!(c.roles, ["TOP", "UTILITY"]);
+        assert_eq!(c.list("TOP"), [64, 5]);
+        // Rôles impossibles : ceux par défaut.
+        for bad in [json!(["JUNGLE", "JUNGLE"]), json!(["JUNGLE", "FILL"]), json!(["JUNGLE"]), json!(3)] {
+            assert_eq!(Config::parse(&json!({"roles": bad, "champs": {}})).roles, Config::default().roles, "{bad}");
         }
+        // Pas de listes du tout : celles par défaut.
+        assert_eq!(Config::parse(&json!({"roles": ["TOP", "UTILITY"]})).champs, Config::default().champs);
     }
 
     #[test]
     fn config_garde_les_bans_et_coupe_a_12() {
         let v = json!({"roles": ["TOP", "UTILITY"], "champs": {"BAN": (1..30).collect::<Vec<i64>>(), "XYZ": [1]}});
-        let c = Config::parse(&v, true).unwrap();
+        let c = Config::parse(&v);
         assert_eq!(c.list("BAN").len(), 12);
         assert!(!c.champs.contains_key("XYZ"));
     }
 
     #[test]
     fn config_sorts_par_champion() {
-        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "spells": {"JUNGLE:254": [11, 4]}, "flash": "F"});
-        let c = Config::parse(&v, true).unwrap();
-        assert_eq!(c.spells.get("JUNGLE:254"), Some(&[11, 4]));
+        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "spells": {"JUNGLE:254": [11, 4], "TOP:1": [4, 4], "254": [11, 4]}, "flash": "F", "random": ["TOP", "BAN", 3]});
+        let c = Config::parse(&v);
+        // Deux fois le même sort, ou pas de liste devant le champion : ignoré.
+        assert_eq!(c.spells, BTreeMap::from([("JUNGLE:254".to_string(), [11, 4])]));
         assert_eq!(c.flash, Some(1));
-        assert_eq!(Config::parse(&c.to_json(), true).unwrap(), c);
-        let bad = |s: Value| Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "spells": s}), true);
-        assert!(bad(json!({"JUNGLE:254": [4, 4]})).is_none());
-        assert!(bad(json!({"254": [11, 4]})).is_none());
+        assert_eq!(c.random, BTreeSet::from(["TOP".to_string()]));
+        assert_eq!(Config::parse(&c.to_json()), c);
     }
 
     fn page(id: i64, name: &str) -> RunePage {
@@ -711,17 +604,18 @@ mod tests {
 
     #[test]
     fn config_runes_par_compte_et_ancien_format() {
-        let with = |runes: Value| Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "runes": runes}), true);
+        let with = |runes: Value| Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "runes": runes}));
         // Ancien format (sans compte) : rangé sous le compte "".
-        let old = with(json!({"254": 2079585905_i64})).unwrap();
+        let old = with(json!({"254": 2079585905_i64}));
         assert_eq!(old.runes[""][&254], page(2079585905, ""));
-        let c = with(json!({"abc-puuid": {"254": {"id": 77, "name": "Lee Sin"}, "64": {"id": 0}}, "": {"121": {"id": 5}}})).unwrap();
+        let c = with(json!({"abc-puuid": {"254": {"id": 77, "name": "Lee Sin"}, "64": {"id": 0}}, "": {"121": {"id": 5}}}));
         assert_eq!(c.runes["abc-puuid"][&254], page(77, "Lee Sin"));
         assert_eq!(c.runes["abc-puuid"][&64], page(0, ""));
         assert_eq!(c.runes[""][&121], page(5, ""));
-        assert_eq!(Config::parse(&c.to_json(), true).unwrap(), c);
+        assert_eq!(Config::parse(&c.to_json()), c);
+        // Ce qui est abîmé est ignoré.
         for bad in [json!({"x": 1}), json!({"abc": {"254": {"id": -1}}}), json!({"abc": {"254": {"name": "x"}}}), json!({"abc": 3.5})] {
-            assert!(with(bad.clone()).is_none(), "{bad}");
+            assert!(with(bad.clone()).runes.is_empty(), "{bad}");
         }
     }
 
@@ -755,18 +649,19 @@ mod tests {
     #[test]
     fn config_interrupteurs() {
         let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}});
-        let c = Config::parse(&v, true).unwrap();
-        assert!(!c.launch_league && c.hide_in_game && c.runes_when_off);
-        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": true, "hide_in_game": false, "runes_when_off": false});
-        let c = Config::parse(&v, true).unwrap();
-        assert!(c.launch_league && !c.hide_in_game && !c.runes_when_off);
-        assert_eq!(Config::parse(&c.to_json(), true).unwrap(), c);
-        assert!(Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": 1}), true).is_none());
+        let c = Config::parse(&v);
+        assert!(!c.launch_league && c.hide_in_game && c.runes_when_off && c.auto_update);
+        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": true, "hide_in_game": false, "runes_when_off": false, "auto_update": false});
+        let c = Config::parse(&v);
+        assert!(c.launch_league && !c.hide_in_game && !c.runes_when_off && !c.auto_update);
+        assert_eq!(Config::parse(&c.to_json()), c);
+        // Autre chose qu'un oui/non : la valeur par défaut.
+        assert!(!Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": 1})).launch_league);
     }
 
     #[test]
     fn config_fichier_abime_donne_les_reglages_par_defaut() {
-        let c = Config::parse(&json!({"roles": 3, "champs": "?"}), false).unwrap();
+        let c = Config::parse(&json!({"roles": 3, "champs": "?"}));
         assert_eq!(c, Config::default());
     }
 

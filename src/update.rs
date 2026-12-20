@@ -41,12 +41,17 @@ const UPDATE_MODULUS_HEX: &str = concat!(
     "1A544CB0FC6B98DC0BB38F20187F28D7E252661BC1D22F4E8A238031EF57AD1F",
 );
 
-static NOW: OnceLock<Mutex<mpsc::Sender<()>>> = OnceLock::new();
+/// Demande de vérification : `true` si elle vient du bouton.
+static NOW: OnceLock<Mutex<mpsc::Sender<bool>>> = OnceLock::new();
 
 /// Bouton « Chercher une mise à jour » : vérifie tout de suite.
 pub fn check_now() {
+    ask(true);
+}
+
+fn ask(button: bool) {
     if let Some(tx) = NOW.get() {
-        let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(());
+        let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(button);
     }
 }
 
@@ -59,23 +64,27 @@ pub fn check_soon() {
         return;
     }
     *last = Some(std::time::Instant::now());
-    check_now();
+    ask(false);
 }
 
 pub fn spawn(sh: Arc<Shared>) {
-    let (tx, rx) = mpsc::channel::<()>();
+    let (tx, rx) = mpsc::channel::<bool>();
     let _ = NOW.set(Mutex::new(tx));
     std::thread::spawn(move || {
         let mut wait = FIRST_CHECK;
         loop {
             // Réveil à l'heure prévue, ou tout de suite si on clique sur le bouton.
-            let manual = match rx.recv_timeout(wait) {
-                Ok(()) => true,
-                Err(mpsc::RecvTimeoutError::Timeout) => false,
+            let (manual, button) = match rx.recv_timeout(wait) {
+                Ok(button) => (true, button),
+                Err(mpsc::RecvTimeoutError::Timeout) => (false, false),
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
             };
             wait = CHECK_EVERY;
             cleanup();
+            // « Mises à jour automatiques » éteint : on ne cherche que si on clique sur le bouton.
+            if !button && !sh.config().0.auto_update {
+                continue;
+            }
             sh.set_update("checking");
             let (version, exe) = match check() {
                 Ok(Some(found)) => found,

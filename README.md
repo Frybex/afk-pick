@@ -48,6 +48,9 @@ AFK Pick se met à jour tout seul (au lancement, quand tu rouvres sa fenêtre, e
 une file ou une sélection. Chaque mise à jour est signée : le programme refuse tout fichier
 qui ne vient pas de l'auteur.
 
+Tu préfères décider ? Éteins « Mises à jour automatiques » dans les réglages (la roue crantée) :
+AFK Pick ne cherche alors plus rien tout seul, et le bouton « Chercher une mise à jour » reste là.
+
 ## Comment ça marche
 
 AFK Pick parle au client League par son API locale (la même que Mimic, Porofessor ou Blitz).

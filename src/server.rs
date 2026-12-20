@@ -4,7 +4,7 @@
 //! et protocole binaire compact + long-poll Condvar (< 1 ms de latence).
 
 use crate::lcu::{Api, Lcu};
-use crate::state::{Config, Shared};
+use crate::state::Shared;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -352,7 +352,7 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
         },
         // Sorts d'invocateur en binaire (mis en cache en RAM → 0,05 ms).
         ("GET", "/api/sp") => match cached_spells(lcu) {
-            Some(sp) => send_bin(out, rq, &sp.bin, Some("\"sp1\"")),
+            Some(sp) => send_bin(out, rq, &sp, Some("\"sp1\"")),
             None => send_json(out, rq, 503, &json!({ "error": "Sorts indisponibles" })),
         },
         // Modes de jeu en binaire (utilise le cache de files LCU).
@@ -383,7 +383,7 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
         // Lancer / quitter la file en binaire (1 octet → 204).
         ("POST", "/api/q") => {
             let start = rq.body.first().copied().unwrap_or(1) != 0;
-            do_queue(out, rq, sh, lcu, start, true)
+            do_queue(out, rq, sh, lcu, start)
         }
         // Ouvrir un salon en binaire (u16 LE → 204).
         ("POST", "/api/l") => {
@@ -391,7 +391,13 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                 return send_json(out, rq, 400, &json!({ "error": "Mode inconnu" }));
             }
             let id = u16::from_le_bytes([rq.body[0], rq.body[1]]) as i64;
-            do_lobby(out, rq, sh, lcu, id, true)
+            do_lobby(out, rq, sh, lcu, id)
+        }
+        // Démarrage avec Windows : relu à l'ouverture des réglages (1 octet).
+        ("GET", "/api/a") => {
+            let on = crate::autostart::is_on();
+            sh.set_autostart_cached(on);
+            send_bin(out, rq, &[on as u8], None)
         }
         // Autostart en binaire (1 octet → 1 octet).
         ("POST", "/api/a") => {
@@ -475,78 +481,11 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
             }
         }
 
-        // ---- Endpoints JSON historiques (compatibilité totale) ----
-        ("GET", "/api/state") => send_json(out, rq, 200, &sh.state_json()),
-        ("GET", "/api/champions") => send_json(out, rq, 200, &sh.champions_json()),
-        ("POST", "/api/champions") => {
-            if !sh.connected() {
-                return send_json(out, rq, 409, &json!({ "error": "Lance League pour relire tes champions" }));
-            }
-            match crate::bot::load_champions(lcu, sh) {
-                Ok(()) => send_json(out, rq, 200, &sh.champions_json()),
-                Err(_) => send_json(out, rq, 503, &json!({ "error": "Le client n'a pas répondu" })),
-            }
-        }
-        ("GET", "/api/history") => {
-            let wanted = rq.query("account");
-            let api: Option<&dyn Api> = sh.connected().then_some(lcu as &dyn Api);
-            send_json(out, rq, 200, &crate::history::get(sh, api, wanted))
-        }
-        ("GET", "/api/runes") => match fetch_runes(sh, lcu) {
-            Some(runes) => send_json(out, rq, 200, &runes),
-            None => send_json(out, rq, 503, &json!({ "error": "Lance League pour voir tes pages" })),
-        },
-        ("GET", "/api/spells") => match cached_spells(lcu) {
-            Some(sp) => send_json(out, rq, 200, &sp.json),
-            None => send_json(out, rq, 503, &json!([])),
-        },
-        ("GET", "/api/modes") => {
-            if !sh.connected() {
-                return send_json(out, rq, 503, &json!({ "error": "Lance League pour voir les modes" }));
-            }
-            let queues = crate::history::cached_queues(sh, lcu);
-            send_json(out, rq, 200, &Value::Array(crate::lcu::modes(&queues)))
-        }
-        ("GET", "/api/autostart") => {
-            let on = crate::autostart::is_on();
-            sh.set_autostart_cached(on);
-            send_json(out, rq, 200, &json!({ "on": on }))
-        }
-        ("POST", "/api/autostart") => {
-            let on = serde_json::from_slice::<Value>(&rq.body).ok().and_then(|v| v["on"].as_bool());
-            let Some(on) = on else { return send_json(out, rq, 400, &json!({ "error": "réglage invalide" })) };
-            if crate::autostart::set(on) {
-                let now = crate::autostart::is_on();
-                sh.set_autostart_cached(now);
-                send_json(out, rq, 200, &json!({ "on": now }))
-            } else {
-                send_json(out, rq, 500, &json!({ "error": "Windows a refusé ce réglage" }))
-            }
-        }
-        ("POST", "/api/lobby") => {
-            let id = serde_json::from_slice::<Value>(&rq.body).ok().and_then(|v| v["queueId"].as_i64());
-            let Some(id) = id else { return send_json(out, rq, 400, &json!({ "error": "Mode inconnu" })) };
-            do_lobby(out, rq, sh, lcu, id, false)
-        }
-        ("POST", "/api/queue") => {
-            let start = !std::str::from_utf8(&rq.body).unwrap_or("").contains("stop");
-            do_queue(out, rq, sh, lcu, start, false)
-        }
-        ("POST", "/api/config") => {
-            let config = serde_json::from_slice::<Value>(&rq.body).ok().and_then(|v| Config::parse(&v, true));
-            match config {
-                Some(c) => {
-                    let saved = sh.set_config(c);
-                    send_json(out, rq, 200, &json!({ "ok": true, "saved": saved }))
-                }
-                None => send_json(out, rq, 400, &json!({ "error": "réglages invalides" })),
-            }
-        }
         _ => send_json(out, rq, 404, &json!({ "error": "not found" })),
     }
 }
 
-fn do_lobby(out: &mut TcpStream, rq: &Req, sh: &Shared, lcu: &Lcu, id: i64, no_content: bool) -> std::io::Result<bool> {
+fn do_lobby(out: &mut TcpStream, rq: &Req, sh: &Shared, lcu: &Lcu, id: i64) -> std::io::Result<bool> {
     let (phase, chef) = {
         let s = sh.lock();
         (s.phase.clone(), s.leader.is_none())
@@ -567,13 +506,13 @@ fn do_lobby(out: &mut TcpStream, rq: &Req, sh: &Shared, lcu: &Lcu, id: i64, no_c
                 s.core_rev = s.state_rev;
             }
             sh.wake();
-            if no_content { send_204(out, rq) } else { send_json(out, rq, 200, &json!({ "ok": true })) }
+            send_204(out, rq)
         }
         Err(_) => send_json(out, rq, 409, &json!({ "error": "Le client a refusé ce mode" })),
     }
 }
 
-fn do_queue(out: &mut TcpStream, rq: &Req, sh: &Shared, lcu: &Lcu, start: bool, no_content: bool) -> std::io::Result<bool> {
+fn do_queue(out: &mut TcpStream, rq: &Req, sh: &Shared, lcu: &Lcu, start: bool) -> std::io::Result<bool> {
     let (method, what) = if start { ("POST", "Recherche de partie lancée") } else { ("DELETE", "File quittée") };
     let (phase, chef) = {
         let s = sh.lock();
@@ -597,7 +536,7 @@ fn do_queue(out: &mut TcpStream, rq: &Req, sh: &Shared, lcu: &Lcu, start: bool, 
                 s.core_rev = s.state_rev;
             }
             sh.wake();
-            if no_content { send_204(out, rq) } else { send_json(out, rq, 200, &json!({ "ok": true })) }
+            send_204(out, rq)
         }
         _ => send_json(out, rq, 409, &json!({ "error": "Ouvre un salon dans League" })),
     }
@@ -637,14 +576,9 @@ fn fetch_runes(sh: &Shared, lcu: &Lcu) -> Option<Value> {
     }
 }
 
-struct SpellsCache {
-    json: Value,
-    bin: Vec<u8>,
-}
-
-/// Cache mémoire des sorts d'invocateur (ne changent pas pendant une session).
-fn cached_spells(lcu: &Lcu) -> Option<Arc<SpellsCache>> {
-    static CACHE: OnceLock<Mutex<Option<Arc<SpellsCache>>>> = OnceLock::new();
+/// Sorts d'invocateur déjà encodés pour la page (ne changent pas pendant une session).
+fn cached_spells(lcu: &Lcu) -> Option<Arc<[u8]>> {
+    static CACHE: OnceLock<Mutex<Option<Arc<[u8]>>>> = OnceLock::new();
     let lock = CACHE.get_or_init(|| Mutex::new(None));
     if let Some(hit) = lock.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         return Some(hit);
@@ -654,14 +588,12 @@ fn cached_spells(lcu: &Lcu) -> Option<Arc<SpellsCache>> {
         crate::http::get_url(url, "application/json", 512 * 1024).and_then(|b| serde_json::from_slice(&b).ok())
     })?;
     let arr = list.as_array()?;
-    let mut json_vec = Vec::new();
     let mut tuples: Vec<(i64, String, String)> = Vec::new();
     for s in arr {
         if s["gameModes"].as_array().is_some_and(|m| m.iter().any(|x| x == "CLASSIC")) {
             let id = s["id"].as_i64().unwrap_or(0);
             let name = s["name"].as_str().unwrap_or("").to_string();
             let icon = s["iconPath"].as_str().unwrap_or("").to_string();
-            json_vec.push(json!({ "id": id, "name": name, "icon": icon }));
             tuples.push((id, name, icon));
         }
     }
@@ -669,8 +601,7 @@ fn cached_spells(lcu: &Lcu) -> Option<Arc<SpellsCache>> {
         return None;
     }
     let refs: Vec<(i64, &str, &str)> = tuples.iter().map(|(i, n, ic)| (*i, n.as_str(), ic.as_str())).collect();
-    let bin = crate::wire::encode_spells(&refs);
-    let entry = Arc::new(SpellsCache { json: Value::Array(json_vec), bin });
+    let entry: Arc<[u8]> = crate::wire::encode_spells(&refs).into();
     *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(entry.clone());
     Some(entry)
 }
