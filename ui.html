@@ -855,17 +855,28 @@ addEventListener("scroll", () => document.querySelector(".bar").classList.toggle
 let setsOpen = false, autostart = null;
 const loadAutostart = () => fetch("/api/autostart").then(r => r.ok ? r.json() : null).then(v => { if (v) { autostart = v.on; renderSettings(); } }).catch(() => {});
 loadAutostart();
+// Panneau construit une fois à l'ouverture ; ensuite seuls les interrupteurs changent
+// (sinon il disparaît et réapparaît à chaque clic).
+const OPTS = [
+  ["autostart", "Lancer AFK Pick au démarrage du PC", () => autostart],
+  ["launch_league", "Ouvrir League quand AFK Pick se lance", () => !!cfg.launch_league],
+  ["hide_in_game", "Réduire AFK Pick pendant les parties", () => cfg.hide_in_game !== false],
+  ["runes_when_off", "Mes runes et sorts même en Désactivé", () => cfg.runes_when_off !== false],
+];
 function renderSettings() {
   const box = document.getElementById("settings"), gear = document.getElementById("gear");
   gear.classList.toggle("open", setsOpen);
   if (!setsOpen || !cfg) { box.innerHTML = ""; return; }
-  const opt = (k, label, on) => `<button class="opt" data-opt="${k}"><span>${label}</span><i class="sw${on ? " on" : ""}${on === null ? " wait" : ""}"></i></button>`;
-  box.innerHTML = `<div class="sveil"></div><div class="sets">
-    ${opt("autostart", "Lancer AFK Pick au démarrage du PC", autostart)}
-    ${opt("launch_league", "Ouvrir League quand AFK Pick se lance", !!cfg.launch_league)}
-    ${opt("hide_in_game", "Réduire AFK Pick pendant les parties", cfg.hide_in_game !== false)}
-    ${opt("runes_when_off", "Mes runes et sorts même en Désactivé", cfg.runes_when_off !== false)}
-    <button class="opt" data-opt="update"><span>Chercher une mise à jour</span><em id="updState"></em></button></div>`;
+  if (!box.querySelector(".sets")) {
+    box.innerHTML = `<div class="sveil"></div><div class="sets">
+      ${OPTS.map(([k, label]) => `<button class="opt" data-opt="${k}"><span>${label}</span><i class="sw"></i></button>`).join("")}
+      <button class="opt" data-opt="update"><span>Chercher une mise à jour</span><em id="updState"></em></button></div>`;
+  }
+  for (const [k, , get] of OPTS) {
+    const on = get(), sw = box.querySelector(`[data-opt="${k}"] .sw`);
+    sw.classList.toggle("on", !!on);
+    sw.classList.toggle("wait", on === null);
+  }
   renderUpdState();
   // Aligné sur le bord droit de la roue.
   box.querySelector(".sets").style.right = (innerWidth - gear.getBoundingClientRect().right) + "px";
