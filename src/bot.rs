@@ -1,6 +1,6 @@
 //! Le robot : accepte la partie, règle les rôles du salon, bannit et choisit le champion.
 
-use crate::lcu::{Api, ApiError, Lcu};
+use crate::lcu::{Api, ApiError, Lcu, Process};
 use crate::state::{Config, RuneChoice, Shared, role_name};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -202,6 +202,8 @@ pub struct Bot {
     user_override: bool,
     locked: bool,
     accepted_at: Option<Instant>,
+    /// Partie trouvée quand, et combien de temps avant de l'accepter.
+    found: Option<(Instant, Duration)>,
     /// Champion que le robot a mis en ban lui-même.
     my_ban: i64,
     ban_warned: bool,
@@ -306,29 +308,52 @@ pub fn load_champions(api: &dyn Api, sh: &Shared) -> Result<(), ApiError> {
     }
     s.champions_live = true;
     s.owned = owned;
+    let names = names_changed.then(|| s.names.clone());
     drop(s);
     if changed {
         sh.wake();
     }
+    if let Some(names) = names {
+        save_names(sh, &names);
+    }
+    crate::mem::soil();
     Ok(())
 }
 
-/// Noms des champions pris sur CommunityDragon (copie publique des fichiers du jeu), pour
-/// afficher tes listes même quand League n'est pas lancé. Le client les remplace dès qu'il répond.
+/// Noms des champions gardés sur le PC, pour ne pas les redemander à internet à chaque lancement.
+const NAMES: &str = "champions.json";
+
+fn save_names(sh: &Shared, names: &HashMap<i64, String>) {
+    let _ = std::fs::write(sh.file(NAMES), json!(names).to_string());
+}
+
+fn saved_names(sh: &Shared) -> HashMap<i64, String> {
+    let saved: Value = std::fs::read(sh.file(NAMES)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let names = saved.as_object().into_iter().flatten();
+    names.filter_map(|(id, n)| Some((id.parse().ok()?, n.as_str()?.to_string()))).collect()
+}
+
+/// Noms des champions pour afficher tes listes même quand League n'est pas lancé : ceux gardés sur le PC,
+/// sinon (tout premier lancement) CommunityDragon, la copie publique des fichiers du jeu. Le client les
+/// remplace dès qu'il répond.
 pub fn preload_names(sh: &Shared) {
     const URL: &str =
         "https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/fr_fr/v1/champion-summary.json";
-    let Some(body) = crate::http::get_url(URL, "application/json", 2 * 1024 * 1024) else { return };
-    let Ok(Value::Array(list)) = serde_json::from_slice::<Value>(&body) else { return };
-    let names: Vec<(i64, String)> = list
-        .iter()
-        .filter(|c| (1..10000).contains(&int(c, "id")))
-        .filter_map(|c| Some((int(c, "id"), c["name"].as_str()?.to_string())))
-        .collect();
+    let mut names = saved_names(sh);
+    if names.is_empty() {
+        let Some(body) = crate::http::get_url(URL, "application/json", 2 * 1024 * 1024) else { return };
+        let Some(Value::Array(list)) = crate::slim::only(&body, &["id", "name"]) else { return };
+        names = list
+            .iter()
+            .filter(|c| (1..10000).contains(&int(c, "id")))
+            .filter_map(|c| Some((int(c, "id"), c["name"].as_str()?.to_string())))
+            .collect();
+        save_names(sh, &names);
+    }
     let mut s = sh.lock();
     if !s.champions_live && !names.is_empty() {
-        s.owned = names.iter().map(|c| c.0).collect();
-        s.names = names.into_iter().collect();
+        s.owned = names.keys().copied().collect();
+        s.names = names;
         s.champions_rev += 1;
         s.champions_bin = None;
         s.state_rev += 1;
@@ -340,11 +365,19 @@ pub fn preload_names(sh: &Shared) {
 
 /// Tous les combien on relit tes champions possédés (hors partie ; la recherche relit aussi à la demande).
 const CHAMPS_EVERY: Duration = Duration::from_secs(60);
+/// Pareil quand le client signale lui-même les achats : juste une vérification.
+const CHAMPS_EVERY_LIVE: Duration = Duration::from_secs(15 * 60);
 
 /// Boucle principale, ne s'arrête jamais.
-pub fn run(lcu: &Lcu, sh: &Shared) -> ! {
+/// `guard` : ouvre la fenêtre quand League se lance (rien pour une copie de test).
+pub fn run(lcu: &Lcu, sh: &Shared, mut guard: Option<crate::watch::League>) -> ! {
     let mut bot = Bot::new();
+    let mut window: Option<Process> = None;
+    let mut following = false;
     loop {
+        if let Some(g) = &mut guard {
+            g.tick(sh);
+        }
         let result = if lcu.is_connected() || lcu.connect() {
             // Une erreur imprévue ne doit jamais arrêter le robot : on la rattrape.
             catch_unwind(AssertUnwindSafe(|| bot.tick(lcu, sh))).unwrap_or(Ok(()))
@@ -381,18 +414,50 @@ pub fn run(lcu: &Lcu, sh: &Shared) -> ! {
                 }
                 lcu.disconnect();
                 bot = Bot::new();
-                3000
+                following = false;
+                2000
             }
-            _ => match bot.last_phase.as_deref() {
-                Some("Lobby" | "Matchmaking" | "ReadyCheck" | "ChampSelect") => 1000,
-                _ => 2000,
-            },
+            _ => {
+                // Le client répond : à lui de nous prévenir maintenant.
+                if !following && sh.connected() {
+                    following = true;
+                    lcu.follow();
+                }
+                bot.pause(lcu.live())
+            }
         };
-        std::thread::sleep(Duration::from_millis(wait));
+        if window.is_none() && lcu.is_connected() {
+            window = Process::league_window();
+        }
+        crate::mem::tidy();
+        // On attend la suite en guettant la fermeture de la fenêtre de League : fermée hors partie
+        // (en partie, League peut la fermer lui-même), c'est qu'on a quitté League.
+        if crate::live::sleep(window.as_ref(), wait) {
+            window = None;
+            if matches!(bot.last_phase.as_deref(), None | Some("None" | "Lobby" | "EndOfGame")) {
+                lcu.disconnect();
+            }
+        }
     }
 }
 
 impl Bot {
+    /// Temps avant le prochain tour (ms), si rien ne réveille le robot d'ici là. `live` : le client
+    /// prévient des changements, on ne repasse que pour les délais du robot et par sécurité.
+    fn pause(&self, live: bool) -> u64 {
+        match self.last_phase.as_deref() {
+            Some("ReadyCheck") => 500,
+            Some("ChampSelect") => 1000,
+            Some("Lobby" | "Matchmaking") if !live => 1000,
+            // Une partie trouvée s'accepte en dix secondes : même une alerte perdue ne la fait pas rater.
+            Some("Matchmaking") => 4000,
+            // Fin de partie classée : on guette les LP.
+            _ if !live || self.history.waiting() => 2000,
+            Some("GameStart" | "InProgress" | "Reconnect") => 30_000,
+            _ => 15_000,
+        }
+    }
+
     pub fn tick(&mut self, api: &dyn Api, sh: &Shared) -> Result<(), ApiError> {
         if !sh.connected() {
             let Some(me) = api.get("/lol-summoner/v1/current-summoner")? else {
@@ -427,7 +492,8 @@ impl Bot {
         let in_game_now = matches!(phase.as_str(), "GameStart" | "InProgress" | "Reconnect");
 
         // Champion acheté pendant qu'AFK Pick tourne : on relit la liste régulièrement (jamais en partie).
-        let stale = self.champs_at.is_none_or(|t| t.elapsed() >= CHAMPS_EVERY);
+        let every = if api.live() { CHAMPS_EVERY_LIVE } else { CHAMPS_EVERY };
+        let stale = self.champs_at.is_none_or(|t| t.elapsed() >= every) || (!in_game_now && api.owned_changed());
         if !sh.lock().champions_live || (!in_game_now && stale) {
             self.champs_at = Some(Instant::now());
             load_champions(api, sh)?;
@@ -444,6 +510,7 @@ impl Bot {
             if phase == "Lobby" {
                 self.lobby_done = None;
             }
+            self.found = None;
             if !in_game_now {
                 self.in_game_session_done = false;
             }
@@ -456,7 +523,6 @@ impl Bot {
                     crate::app::game(true);
                 }
             } else if was && !in_game(&phase) {
-                crate::history::invalidate_refresh();
                 crate::app::game(false);
             }
             self.last_phase = Some(phase.clone());
@@ -710,6 +776,13 @@ impl Bot {
         }
         if !enabled {
             sh.set_status("Partie trouvée (AFK Pick en pause)");
+            return Ok(());
+        }
+        // Une à deux secondes avant d'accepter : le temps de voir la partie et de la refuser soi-même.
+        // Le client laisse une dizaine de secondes : arrivé en cours de route, on n'attend pas.
+        let (since, wait) = *self.found.get_or_insert((Instant::now(), self.jitter(1000, 2000)));
+        if since.elapsed() < wait && rc["timer"].as_f64().unwrap_or(0.0) < 5.0 {
+            sh.set_status("Partie trouvée");
             return Ok(());
         }
         if self.accepted_at.is_none_or(|t| t.elapsed() > Duration::from_secs(3)) {
@@ -1704,6 +1777,38 @@ mod tests {
         f.sess.borrow_mut()["timer"] = json!({"adjustedTimeLeftInPhase": 6000});
         bot.champ_select(&f, &sh, &cfg).unwrap();
         assert_eq!(calls(&f), vec![c("PATCH", "lock", Some(64))]);
+    }
+
+    #[test]
+    fn accepte_la_partie_apres_une_seconde_ou_deux() {
+        /// Partie trouvée depuis tant de secondes ; compte les acceptations.
+        struct Found(f64, RefCell<u32>);
+        impl Api for Found {
+            fn call(&self, method: &str, _: &str, _: Option<&Value>) -> Result<Option<Value>, ApiError> {
+                if method == "POST" {
+                    *self.1.borrow_mut() += 1;
+                }
+                Ok(Some(json!({ "playerResponse": "None", "state": "InProgress", "timer": self.0 })))
+            }
+        }
+        let sh = shared(config(&[]));
+        let mut bot = Bot { human: true, ..Bot::default() };
+        let f = Found(0.0, RefCell::new(0));
+        bot.ready_check(&f, &sh, true).unwrap();
+        assert_eq!((*f.1.borrow(), sh.lock().status.as_str()), (0, "Partie trouvée"));
+        let (since, wait) = bot.found.unwrap();
+        assert!(wait >= Duration::from_secs(1) && wait <= Duration::from_secs(2));
+        bot.found = Some((since.checked_sub(wait).unwrap(), wait));
+        bot.ready_check(&f, &sh, true).unwrap();
+        assert_eq!(*f.1.borrow(), 1);
+        // AFK Pick lancé alors que la partie attend déjà : tout de suite.
+        let late = Found(6.0, RefCell::new(0));
+        Bot { human: true, ..Bot::default() }.ready_check(&late, &sh, true).unwrap();
+        assert_eq!(*late.1.borrow(), 1);
+        // En pause : jamais.
+        let paused = Found(9.0, RefCell::new(0));
+        Bot::default().ready_check(&paused, &sh, false).unwrap();
+        assert_eq!(*paused.1.borrow(), 0);
     }
 
     #[test]

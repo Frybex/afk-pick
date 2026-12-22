@@ -1,15 +1,29 @@
 //! La fenêtre d'AFK Pick : sans barre Windows, la barre du haut est dessinée par la page.
-//! La fenêtre n'existe que quand elle est ouverte : fermée, elle ne coûte plus rien.
+//! La fenêtre n'existe que quand elle est ouverte : fermée, elle ne coûte plus rien. Réduite (pendant
+//! une partie par exemple), elle garde sa place dans la barre des tâches mais la page est fermée, et
+//! rouverte sur le même onglet quand elle revient.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tao::dpi::{LogicalSize, PhysicalSize};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
 use tao::window::{Icon, ResizeDirection, Window, WindowBuilder};
-use wry::{WebContext, WebView, WebViewBuilder};
+use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
+
+/// Réglages de WebView2 : la page est simple, elle se dessine sans la carte graphique (moitié moins de
+/// mémoire, et rien de pris au jeu), avec moins de processus et sans les services de Microsoft Edge
+/// qui vont sur internet. La première ligne vient de `wry`.
+const LIGHT: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,StorageServiceOutOfProcess \
+    --enable-features=NetworkServiceInProcess2 --disable-gpu --in-process-gpu --disable-background-networking \
+    --disable-component-update --disable-domain-reliability --disable-sync --no-pings --disable-extensions --disable-default-apps";
+/// Une version de WebView2 qui n'aimerait pas ces réglages : page pas prête à temps, on la rouvre sans.
+const READY_WITHIN: Duration = Duration::from_secs(20);
+/// Fenêtre réduite à la main : on garde la page un moment, au cas où elle revient tout de suite.
+const KEEP_MINIMIZED: Duration = Duration::from_secs(30);
 
 pub enum Msg {
     Show,
@@ -71,39 +85,44 @@ fn quit_if_setup() {
 pub fn run(open_now: bool) -> ! {
     let event_loop = EventLoopBuilder::<Msg>::with_user_event().build();
     let _ = PROXY.set(Mutex::new(event_loop.create_proxy()));
-    let mut context = WebContext::new(data_dir());
-    let mut open: Option<(WebView, Window)> = None;
+    let context = WebContext::new(data_dir());
+    let mut open: Option<Open> = None;
+    let mut view = View { context, light: true, tab: String::new() };
     // Fenêtre réduite par nous au début de la partie (à rouvrir à la fin).
     let mut hidden_for_game = false;
 
     event_loop.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;
         match event {
-            Event::NewEvents(StartCause::Init) if open_now => show_window(&mut open, target, &mut context),
-            Event::UserEvent(Msg::Show) => show_window(&mut open, target, &mut context),
+            Event::NewEvents(StartCause::Init) if open_now => show_window(&mut open, target, &mut view),
+            Event::UserEvent(Msg::Show) => show_window(&mut open, target, &mut view),
             Event::UserEvent(Msg::Game(true)) => {
-                if let Some((_, w)) = &open
-                    && !w.is_minimized()
+                if let Some(o) = &open
+                    && !o.window.is_minimized()
                 {
-                    w.set_minimized(true);
+                    o.window.set_minimized(true);
                     hidden_for_game = true;
                 }
             }
             Event::UserEvent(Msg::Game(false)) => {
                 if std::mem::take(&mut hidden_for_game)
-                    && let Some((_, w)) = &open
+                    && let Some(o) = &open
                 {
-                    w.set_minimized(false);
+                    o.window.set_minimized(false);
                 }
             }
             Event::UserEvent(Msg::PickFolder(start, reply)) => {
                 use tao::platform::windows::WindowExtWindows;
-                let owner = open.as_ref().map(|(_, w)| windows::Win32::Foundation::HWND(w.hwnd() as _));
+                let owner = open.as_ref().map(|o| windows::Win32::Foundation::HWND(o.window.hwnd() as _));
                 let _ = reply.send(crate::install::pick_folder(owner, &start));
             }
             Event::UserEvent(Msg::Page(m)) => {
-                if let Some((_, w)) = &open {
+                if let Some(o) = &mut open {
+                    let w = &o.window;
                     match m.as_str() {
+                        "ready" => o.ready_by = None,
+                        "tab-play" | "tab-cs" => view.tab.clear(),
+                        "tab-hist" => view.tab = "#hist".into(),
                         "drag" => {
                             let _ = w.drag_window();
                         }
@@ -126,25 +145,76 @@ pub fn run(open_now: bool) -> ! {
             }
             _ => {}
         }
+        if let Some(o) = &mut open
+            && let Some(next) = o.settle(&mut view, hidden_for_game)
+        {
+            *flow = ControlFlow::WaitUntil(next);
+        }
         OPEN.store(open.is_some(), Ordering::Relaxed);
     })
 }
 
-fn show_window(open: &mut Option<(WebView, Window)>, target: &EventLoopWindowTarget<Msg>, ctx: &mut WebContext) {
-    if let Some((_, w)) = open {
+/// Ce qu'il faut pour (r)ouvrir la page.
+struct View {
+    context: WebContext,
+    light: bool,
+    /// Onglet à remontrer (« #hist », ou rien pour le premier).
+    tab: String,
+}
+
+/// La fenêtre, et sa page quand elle n'est pas réduite.
+struct Open {
+    // Ordre voulu : la page se ferme avant la fenêtre.
+    web: Option<WebView>,
+    window: Window,
+    /// La page doit avoir répondu avant ce moment.
+    ready_by: Option<Instant>,
+    minimized: Option<Instant>,
+}
+
+impl Open {
+    /// Ferme la page d'une fenêtre réduite, la rouvre quand la fenêtre revient. Renvoie quand repasser.
+    fn settle(&mut self, view: &mut View, game: bool) -> Option<Instant> {
+        if self.window.is_minimized() {
+            let since = *self.minimized.get_or_insert_with(Instant::now);
+            self.web.as_ref()?;
+            let close_at = if game { since } else { since + KEEP_MINIMIZED };
+            if Instant::now() < close_at {
+                return Some(close_at);
+            }
+            (self.web, self.ready_by) = (None, None);
+            return None;
+        }
+        self.minimized = None;
+        if self.ready_by.is_some_and(|t| Instant::now() >= t) {
+            view.light = false;
+            self.web = None;
+            // Le temps que l'ancien WebView2 s'arrête : deux réglages différents ne peuvent pas cohabiter.
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        if self.web.is_none() {
+            (self.web, self.ready_by) = page(&self.window, view);
+        }
+        self.ready_by
+    }
+}
+
+fn show_window(open: &mut Option<Open>, target: &EventLoopWindowTarget<Msg>, view: &mut View) {
+    if let Some(o) = open {
+        let w = &o.window;
         w.set_minimized(false);
         w.set_visible(true);
         w.set_focus();
         return;
     }
-    match build(target, ctx) {
-        Some(pair) => *open = Some(pair),
+    match build(target, view) {
+        Some(o) => *open = Some(o),
         // Pas de WebView2 sur ce PC : on se rabat sur une fenêtre Edge ou le navigateur.
         None => crate::tray::open_browser(crate::URL),
     }
 }
 
-fn build(target: &EventLoopWindowTarget<Msg>, ctx: &mut WebContext) -> Option<(WebView, Window)> {
+fn build(target: &EventLoopWindowTarget<Msg>, view: &mut View) -> Option<Open> {
     let icon = |s: u32| Icon::from_resource(1, Some(PhysicalSize::new(s, s))).ok();
     let setup = SETUP.load(Ordering::Relaxed);
     let (size, min) = if setup { ((540.0, 500.0), (540.0, 500.0)) } else { ((1120.0, 900.0), (380.0, 480.0)) };
@@ -158,20 +228,41 @@ fn build(target: &EventLoopWindowTarget<Msg>, ctx: &mut WebContext) -> Option<(W
         .with_window_icon(icon(32))
         .with_taskbar_icon(icon(256))
         .with_visible(false)
+        .with_background_color(BACKGROUND)
         .build(target)
         .ok()?;
-    let proxy = PROXY.get()?.lock().ok()?.clone();
-    let webview = WebViewBuilder::new_with_web_context(ctx)
-        .with_url(format!("{}/?app=1", crate::URL))
-        .with_background_color((12, 19, 20, 255))
-        .with_ipc_handler(move |req| {
-            let _ = proxy.send_event(Msg::Page(req.body().clone()));
-        })
-        .build(&window)
-        .ok()?;
+    let (web, ready_by) = page(&window, view);
+    web.as_ref()?;
     window.set_visible(true);
     window.set_focus();
-    Some((webview, window))
+    Some(Open { web, window, ready_by, minimized: None })
+}
+
+const BACKGROUND: (u8, u8, u8, u8) = (12, 19, 20, 255);
+
+/// Ouvre la page dans la fenêtre, et dit quand elle doit être prête (avec les réglages légers).
+fn page(window: &Window, view: &mut View) -> (Option<WebView>, Option<Instant>) {
+    let url = format!("{}/?app=1{}", crate::URL, view.tab);
+    let mut open = |light: bool| {
+        let proxy = PROXY.get()?.lock().ok()?.clone();
+        let mut b = WebViewBuilder::new_with_web_context(&mut view.context)
+            .with_url(&url)
+            .with_background_color(BACKGROUND)
+            .with_ipc_handler(move |req| {
+                let _ = proxy.send_event(Msg::Page(req.body().clone()));
+            });
+        if light {
+            b = b.with_additional_browser_args(LIGHT);
+        }
+        b.build(window).ok()
+    };
+    if view.light {
+        if let Some(web) = open(true) {
+            return (Some(web), Some(Instant::now() + READY_WITHIN));
+        }
+        view.light = false;
+    }
+    (open(false), None)
 }
 
 /// Dossier des données de la fenêtre (cache…), hors du dossier où l'on a posé le .exe.

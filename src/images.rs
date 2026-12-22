@@ -1,13 +1,12 @@
-//! Cache d'images à deux niveaux (RAM + disque) + transcodage natif Windows (WIC, zéro crate image).
+//! Cache d'images sur le disque (la page garde aussi les siennes : rien en mémoire ici) + transcodage natif Windows (WIC, zéro crate image).
 //! - Icônes de rôles : SVG officiels embarqués (0 requête réseau, ~1,5 Ko total).
 //! - Icônes de champions (PNG ~27 Ko) → JPEG à la même taille, 120 px au plus (~4× plus léger).
 //! - Icônes de runes (256×256 RGBA PNG ~46 Ko) → PNG 64×64 (~7,5 Ko, ~6× plus léger).
 //! - Icônes de sorts (64×64 PNG ~4,5 Ko) → JPEG 48×48 (~1,5 Ko, ~3× plus léger).
 
 use crate::lcu::Lcu;
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::OnceLock;
 
 /// Durée de vie d'une image gardée sur le disque.
 const DISK_KEEP: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
@@ -19,7 +18,7 @@ pub struct CachedImg {
 }
 
 impl CachedImg {
-    fn new(bytes: Vec<u8>, ctype: &'static str) -> Arc<CachedImg> {
+    fn new(bytes: Vec<u8>, ctype: &'static str) -> CachedImg {
         // Empreinte FNV-1a 64 bits rapide pour ETag / 304 Not Modified.
         let mut h: u64 = 0xcbf29ce484222325;
         for &b in &bytes {
@@ -27,7 +26,7 @@ impl CachedImg {
             h = h.wrapping_mul(0x100000001b3);
         }
         let etag = format!("\"{h:016x}\"");
-        Arc::new(CachedImg { bytes, ctype, etag })
+        CachedImg { bytes, ctype, etag }
     }
 }
 
@@ -53,11 +52,6 @@ fn cache_dir() -> Option<PathBuf> {
     .clone()
 }
 
-fn ram_cache() -> &'static Mutex<HashMap<String, Arc<CachedImg>>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Arc<CachedImg>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
 fn ctype_from_magic(b: &[u8]) -> &'static str {
     if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
         "image/jpeg"
@@ -75,15 +69,8 @@ fn disk_key(key: &str) -> String {
     format!("{h:016x}.img")
 }
 
-fn get_or_fetch(key: &str, target_px: u32, as_jpeg: bool, fetch: impl FnOnce() -> Option<Vec<u8>>) -> Option<Arc<CachedImg>> {
-    if let Some(hit) = ram_cache().lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned() {
-        return Some(hit);
-    }
-    let keep = |bytes: Vec<u8>, ctype: &'static str| {
-        let img = CachedImg::new(bytes, ctype);
-        ram_cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key.to_string(), img.clone());
-        Some(img)
-    };
+fn get_or_fetch(key: &str, target_px: u32, as_jpeg: bool, fetch: impl FnOnce() -> Option<Vec<u8>>) -> Option<CachedImg> {
+    let keep = |bytes: Vec<u8>, ctype: &'static str| Some(CachedImg::new(bytes, ctype));
     let disk = cache_dir().map(|d| d.join(disk_key(key)));
     let saved = disk.as_ref().and_then(|path| std::fs::read(path).ok()).filter(|b| b.len() > 16);
     // Copie trop vieille : on la redemande (Riot refait parfois une icône).
@@ -115,7 +102,7 @@ fn get_or_fetch(key: &str, target_px: u32, as_jpeg: bool, fetch: impl FnOnce() -
 
 /// Icône d'un champion : sa taille d'origine (120 px, l'écran de sélection l'affiche en 60 px,
 /// donc 120 sur un écran haute densité), en JPEG plutôt qu'en PNG.
-pub fn champion_icon(id: i64, lcu: &Lcu) -> Option<Arc<CachedImg>> {
+pub fn champion_icon(id: i64, lcu: &Lcu) -> Option<CachedImg> {
     let key = format!("c120:{id}");
     get_or_fetch(&key, 120, true, || {
         lcu.raw(&format!("/lol-game-data/assets/v1/champion-icons/{id}.png")).or_else(|| {
@@ -128,7 +115,7 @@ pub fn champion_icon(id: i64, lcu: &Lcu) -> Option<Arc<CachedImg>> {
 }
 
 /// Image du jeu (`/lol-game-data/assets/...` : runes 256×256 → 64×64 PNG, sorts 64×64 → 48×48 JPEG).
-pub fn game_asset(path: &str, lcu: &Lcu) -> Option<Arc<CachedImg>> {
+pub fn game_asset(path: &str, lcu: &Lcu) -> Option<CachedImg> {
     let lower = path.to_ascii_lowercase();
     let (target_px, as_jpeg) = if lower.contains("spells/icons2d/") {
         (48, true)

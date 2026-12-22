@@ -8,7 +8,7 @@
 //!
 //! La vérification passe par la cryptographie de Windows (CNG) : rien à embarquer.
 
-use crate::http::get_url;
+use crate::http::{get_url, redirect_of};
 use crate::state::Shared;
 use crate::tray;
 use serde_json::Value;
@@ -24,7 +24,7 @@ const MANIFEST_ASSET: &str = "afk-pick-manifest.json";
 /// Ce qui est signé commence par ce préfixe : une signature faite pour autre chose ne passe pas.
 const CONTEXT: &[u8] = b"afk-pick-update-v1.";
 const FIRST_CHECK: Duration = Duration::from_secs(5);
-const CHECK_EVERY: Duration = Duration::from_secs(3600);
+const CHECK_EVERY: Duration = Duration::from_secs(4 * 3600);
 const MAX_EXE: usize = 50 * 1024 * 1024;
 /// Taille maximale de la fiche de version GitHub et du manifeste signé.
 const SMALL: usize = 512 * 1024;
@@ -144,7 +144,13 @@ fn exe_path() -> Option<PathBuf> {
 /// (limitée à 60 requêtes par heure et par connexion internet).
 fn check() -> Result<Option<(String, Vec<u8>)>, &'static str> {
     let base = format!("https://github.com/{REPO}/releases");
-    let raw = get_url(&format!("{base}/latest/download/{MANIFEST_ASSET}"), "application/octet-stream", SMALL)
+    let latest = format!("{base}/latest/download/{MANIFEST_ASSET}");
+    // Ce lien mène à la dernière version, dont le numéro est dans l'adresse : presque toujours la nôtre,
+    // et on s'arrête là sans rien télécharger.
+    if redirect_of(&latest).and_then(|to| version_in(&to)).is_some_and(|v| !newer(&v, VERSION)) {
+        return Ok(None);
+    }
+    let raw = get_url(&latest, "application/octet-stream", SMALL)
         .ok_or("GitHub ne répond pas")?;
     let manifest: Value = serde_json::from_slice(&raw).map_err(|_| "fiche de version illisible")?;
     let key = modulus(UPDATE_MODULUS_HEX).ok_or("clé invalide")?;
@@ -152,15 +158,81 @@ fn check() -> Result<Option<(String, Vec<u8>)>, &'static str> {
     if !newer(&m.version, VERSION) {
         return Ok(None);
     }
-    if m.size > MAX_EXE {
-        return Err("fichier trop gros");
-    }
-    let url = format!("{base}/download/v{}/{}", m.version, m.asset_name);
-    let exe = get_url(&url, "application/octet-stream", m.size).ok_or("téléchargement raté")?;
-    if exe.len() != m.size || sha256(&exe).map(|h| hex(&h)) != Some(m.sha256.clone()) {
-        return Err("fichier téléchargé abîmé");
-    }
+    let get = |f: &File| {
+        let url = format!("{base}/download/v{}/{}", m.version, f.name);
+        get_url(&url, "application/octet-stream", f.size).filter(|b| f.matches(b))
+    };
+    // Du plus léger au plus lourd : ce qui change depuis cette version-ci (~200 Ko), le programme
+    // compressé (~700 Ko), le programme entier. Le résultat est vérifié à chaque fois.
+    let from_patch = || patched(&std::fs::read(exe_path()?).ok()?, &get(m.patch.as_ref()?)?);
+    let from_packed = || unpacked(&get(m.packed.as_ref()?)?, m.exe.size);
+    let exe = from_patch()
+        .filter(|b| m.exe.matches(b))
+        .or_else(|| from_packed().filter(|b| m.exe.matches(b)))
+        .or_else(|| get(&m.exe))
+        .ok_or("téléchargement raté")?;
     Ok(Some((m.version, exe)))
+}
+
+/// Numéro de version dans l'adresse d'un fichier publié (« …/releases/download/v1.2.3/… »).
+fn version_in(url: &str) -> Option<String> {
+    let (version, _) = url.split_once("/releases/download/v")?.1.split_once('/')?;
+    Some(version.to_string())
+}
+
+/// Fonction d'une bibliothèque de Windows, chargée seulement ici : rien n'est gardé en mémoire le reste du temps.
+fn system_fn(dll: &str, name: &std::ffi::CStr) -> Option<unsafe extern "system" fn() -> isize> {
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+    let dll = crate::http::wide(dll);
+    // SAFETY: chaînes terminées par zéro ; seulement les bibliothèques du dossier de Windows.
+    unsafe {
+        let h = LoadLibraryExW(dll.as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if h.is_null() { None } else { GetProcAddress(h, name.as_ptr().cast()) }
+    }
+}
+
+/// Le nouveau programme, reconstruit à partir de l'actuel et de ce qui change (MSDelta, fourni par Windows).
+fn patched(old: &[u8], delta: &[u8]) -> Option<Vec<u8>> {
+    #[repr(C)]
+    struct Input(*const u8, usize, i32);
+    #[repr(C)]
+    struct Output(*mut u8, usize);
+    type Apply = unsafe extern "system" fn(i64, Input, Input, *mut Output) -> i32;
+    type Free = unsafe extern "system" fn(*mut u8) -> i32;
+    // SAFETY: signatures de msdelta.h ; tampons valides pendant l'appel, résultat copié puis rendu à Windows.
+    unsafe {
+        let apply: Apply = std::mem::transmute(system_fn("msdelta.dll", c"ApplyDeltaB")?);
+        let free: Free = std::mem::transmute(system_fn("msdelta.dll", c"DeltaFree")?);
+        let mut out = Output(null_mut(), 0);
+        if apply(0, Input(old.as_ptr(), old.len(), 0), Input(delta.as_ptr(), delta.len(), 0), &mut out) == 0 || out.0.is_null() {
+            return None;
+        }
+        let new = std::slice::from_raw_parts(out.0, out.1).to_vec();
+        free(out.0);
+        Some(new)
+    }
+}
+
+/// Décompresse un fichier LZMS (API de compression de Windows) dont on connaît la taille.
+fn unpacked(data: &[u8], size: usize) -> Option<Vec<u8>> {
+    const LZMS: u32 = 5;
+    type Create = unsafe extern "system" fn(u32, *const c_void, *mut *mut c_void) -> i32;
+    type Decompress = unsafe extern "system" fn(*mut c_void, *const u8, usize, *mut u8, usize, *mut usize) -> i32;
+    type Close = unsafe extern "system" fn(*mut c_void) -> i32;
+    // SAFETY: signatures de compressapi.h ; Windows n'écrit pas au-delà de la taille donnée.
+    unsafe {
+        let create: Create = std::mem::transmute(system_fn("cabinet.dll", c"CreateDecompressor")?);
+        let decompress: Decompress = std::mem::transmute(system_fn("cabinet.dll", c"Decompress")?);
+        let close: Close = std::mem::transmute(system_fn("cabinet.dll", c"CloseDecompressor")?);
+        let mut h = null_mut();
+        if create(LZMS, null(), &mut h) == 0 {
+            return None;
+        }
+        let (mut out, mut written) = (vec![0u8; size], 0);
+        let ok = decompress(h, data.as_ptr(), data.len(), out.as_mut_ptr(), size, &mut written);
+        close(h);
+        (ok != 0 && written == size).then_some(out)
+    }
 }
 
 /// Remplace le .exe en cours puis relance la nouvelle version.
@@ -207,11 +279,36 @@ fn newer(candidate: &str, current: &str) -> bool {
     }
 }
 
-struct Manifest {
-    version: String,
-    asset_name: String,
+/// Un fichier publié : nom, taille et empreinte, tous signés.
+struct File {
+    name: String,
     size: usize,
     sha256: String,
+}
+
+impl File {
+    fn from(name: &Value, size: &Value, sha256: &Value, end: &str) -> Option<File> {
+        let sha256 = sha256.as_str()?.to_ascii_lowercase();
+        let name = name.as_str()?.to_string();
+        let valid_name = name.ends_with(end) && name.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c));
+        if sha256.len() != 64 || !sha256.bytes().all(|c| c.is_ascii_hexdigit()) || !valid_name {
+            return None;
+        }
+        Some(File { name, size: usize::try_from(size.as_u64()?).ok().filter(|s| *s <= MAX_EXE)?, sha256 })
+    }
+
+    fn matches(&self, bytes: &[u8]) -> bool {
+        bytes.len() == self.size && sha256(bytes).is_some_and(|h| hex(&h) == self.sha256)
+    }
+}
+
+struct Manifest {
+    version: String,
+    exe: File,
+    /// Le même programme compressé (absent des anciennes versions).
+    packed: Option<File>,
+    /// Ce qui change depuis la version qui tourne ici.
+    patch: Option<File>,
 }
 
 /// Vérifie la signature et renvoie le contenu signé. `None` si quoi que ce soit cloche.
@@ -223,17 +320,12 @@ fn verify_manifest(manifest: &Value, modulus: &[u8]) -> Option<Manifest> {
         return None;
     }
     let p: Value = serde_json::from_slice(&b64url_decode(payload_b64)?).ok()?;
-    let sha256 = p["sha256"].as_str()?.to_ascii_lowercase();
-    let asset_name = p["asset_name"].as_str()?.to_string();
-    let valid_name = asset_name.ends_with(".exe") && !asset_name.contains(['/', '\\']);
-    if sha256.len() != 64 || !sha256.bytes().all(|c| c.is_ascii_hexdigit()) || !valid_name {
-        return None;
-    }
+    let light = |f: &Value, end| File::from(&f["name"], &f["size"], &f["sha256"], end);
     Some(Manifest {
         version: p["version"].as_str()?.to_string(),
-        asset_name,
-        size: usize::try_from(p["asset_size"].as_u64()?).ok()?,
-        sha256,
+        exe: File::from(&p["asset_name"], &p["asset_size"], &p["sha256"], ".exe")?,
+        packed: light(&p["packed"], ".lzms"),
+        patch: light(&p["patches"][VERSION], ".delta"),
     })
 }
 
@@ -345,9 +437,11 @@ mod tests {
     #[test]
     fn manifeste_signe_accepte() {
         let m = verify_manifest(&json!({"payload": PAYLOAD, "signature": SIG}), &modulus(TEST_MODULUS).unwrap()).unwrap();
-        assert_eq!((m.version.as_str(), m.asset_name.as_str(), m.size), ("1.0.1", "afk-pick.exe", 3));
+        assert_eq!((m.version.as_str(), m.exe.name.as_str(), m.exe.size), ("1.0.1", "afk-pick.exe", 3));
+        // Fiche d'avant les fichiers légers : on prend le programme entier.
+        assert!(m.packed.is_none() && m.patch.is_none());
         // SHA-256 de « abc », calculé par Windows.
-        assert_eq!(hex(&sha256(b"abc").unwrap()), m.sha256);
+        assert!(m.exe.matches(b"abc") && !m.exe.matches(b"abd"));
     }
 
     #[test]
@@ -360,6 +454,29 @@ mod tests {
         let real = modulus(UPDATE_MODULUS_HEX).unwrap();
         assert!(verify_manifest(&json!({"payload": PAYLOAD, "signature": SIG}), &real).is_none());
         assert!(verify_manifest(&json!({"payload": PAYLOAD}), &key).is_none());
+    }
+
+    /// Fichiers fabriqués par les mêmes fonctions de Windows que tools/release.py.
+    #[test]
+    fn mise_a_jour_legere_reconstruit_le_meme_fichier() {
+        let old = "AFK Pick accepte la file et choisit ton champion tout seul. ".repeat(8);
+        let new = old.replace("champion", "perso") + "fin";
+        let delta = modulus("5041333030510c0d2192dd01182370394200011fb1038109bda64c1b7f9100271faa31").unwrap();
+        let packed = modulus("0a51e5c01800d505cb01000000000000cb01000000000000460000004200b97ec473c0dd0000006e153d991080b8b0d595cd55de7556f6db9c5c191c88db1b5d953697f6863606425756d56c696620616c2065747065636361206b636950204b4641").unwrap();
+        assert_eq!(patched(old.as_bytes(), &delta).unwrap(), new.as_bytes());
+        assert_eq!(unpacked(&packed, new.len()).unwrap(), new.as_bytes());
+        // Abîmé, ou fait pour un autre programme : refusé, on passe au fichier suivant.
+        assert_ne!(patched(b"autre", &delta).as_deref(), Some(new.as_bytes()));
+        assert!(patched(old.as_bytes(), b"n'importe quoi").is_none());
+        assert!(unpacked(&packed, new.len() - 1).is_none());
+        assert!(unpacked(b"n'importe quoi", 10).is_none());
+    }
+
+    #[test]
+    fn numero_de_version_dans_la_redirection() {
+        let to = "https://github.com/Frybex/afk-pick/releases/download/v1.0.24/afk-pick-manifest.json";
+        assert_eq!(version_in(to).as_deref(), Some("1.0.24"));
+        assert_eq!(version_in("https://github.com/login"), None);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //! par l'API locale du Riot Client, celle qu'utilise sa propre fenêtre.
 
 use crate::http::Client;
-use crate::lcu::{league_running, parse_lockfile, process_running};
+use crate::lcu::{league_alive, league_running, parse_lockfile, process_running};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,6 +30,8 @@ static WATCHING: AtomicBool = AtomicBool::new(false);
 /// fil appuie sur « Jouer » dès que c'est possible. Dans les deux cas, la fenêtre du Riot Client est
 /// fermée (comme avec sa croix) une fois League ouvert.
 pub fn launch_league() -> Result<(), String> {
+    // League vient d'être fermé et finit de s'arrêter : il faudra appuyer sur « Jouer » juste après.
+    let closing = league_alive() && !league_running();
     let launched = RiotClient::open().is_some_and(|rc| rc.play());
     if !launched {
         let exe = riot_client_exe().ok_or("Riot Client introuvable sur ce PC")?;
@@ -48,13 +50,13 @@ pub fn launch_league() -> Result<(), String> {
                 }
             }
             let _done = Done;
-            watch(launched);
+            watch(launched, closing);
         });
     }
     Ok(())
 }
 
-fn watch(launched: bool) {
+fn watch(launched: bool, mut closing: bool) {
     let start = Instant::now();
     // Dernier appui sur « Jouer » : on recommence s'il n'a rien donné.
     let mut pressed = launched.then(Instant::now);
@@ -63,6 +65,10 @@ fn watch(launched: bool) {
             return;
         }
         std::thread::sleep(TICK);
+        if closing && !league_alive() {
+            closing = false;
+            pressed = None;
+        }
         if pressed.is_none_or(|t| t.elapsed() > RETRY) && RiotClient::open().is_some_and(|rc| rc.play()) {
             pressed = Some(Instant::now());
         }

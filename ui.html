@@ -85,7 +85,8 @@
   .gear svg { width: 19px; height: 19px; transition: transform .3s; }
   .gear.open svg { transform: rotate(60deg); }
   .sveil { position: fixed; inset: 0; z-index: 42; }
-  .sets { position: fixed; top: 48px; z-index: 43; width: 430px; padding: 6px; border-radius: 4px;
+  .sets { position: fixed; top: 48px; z-index: 43; width: min(500px, 100vw - 16px); max-height: calc(100vh - 56px);
+          overflow-y: auto; padding: 6px; border-radius: 4px;
           background: var(--bg); border: 1px solid var(--gold-dark); box-shadow: 0 14px 34px rgb(0 0 0 / .55); animation: fade .12s both; }
   .opt { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 52px; padding: 0 12px; border-radius: 4px;
          text-align: left; font-weight: 600; transition: background .12s; }
@@ -95,6 +96,13 @@
   .opt em { width: 150px; flex: none; text-align: right; font-style: normal; color: var(--muted); }
   .opt em.ok { color: #7fe3d6; }
   .opt em.bad { color: #f0a8a0; }
+  /* Modes proposés dans le menu du salon : deux colonnes, un interrupteur par mode */
+  .sets h2 { margin: 18px 12px 4px; font: 700 17px var(--title); color: var(--gold); }
+  .mopts { display: grid; grid-template-columns: 1fr 1fr; }
+  .mopts .opt { min-width: 0; min-height: 44px; gap: 10px; }
+  .mopts .opt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mopts .none { grid-column: 1 / -1; padding: 10px 12px; color: var(--muted); }
+  @media (max-width: 480px) { .mopts { grid-template-columns: 1fr; } }
   /* Interrupteur : turquoise quand c'est actif, comme la pastille « Activé » */
   .sw { position: relative; width: 42px; height: 24px; flex: none; border-radius: 12px; background: var(--field-hi);
         border: 1px solid var(--line); transition: background .15s, border-color .15s; }
@@ -340,11 +348,12 @@
             font: 700 16px var(--title); letter-spacing: .07em; text-transform: uppercase;
             color: #f0f6f6; white-space: nowrap; text-shadow: 0 1px 2px rgb(0 0 0 / .6); }
   .auto.off b { color: var(--muted); }
-  /* Point qui respire pendant la recherche */
+  /* Point qui respire pendant la recherche : un fondu bref à chaque seconde du chrono. Une animation
+     sans fin redessinait la fenêtre à chaque image de l'écran (15 % d'un cœur du processeur). */
   .auto .dot { width: 9px; height: 9px; border-radius: 50%; background: #5ff2e3; box-shadow: 0 0 8px #0ac8b9;
-               animation: breathe 1.8s ease-in-out infinite; }
+               transition: opacity .25s steps(5); }
+  .auto .dot.dim { opacity: .35; }
   .auto:not(.searching) .dot { display: none; }
-  @keyframes breathe { 50% { opacity: .35; } }
   .bans { grid-area: b; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
   .bans-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
   .bans h2 { margin: 0; font: 700 22px var(--title); color: var(--gold); flex: none; }
@@ -363,24 +372,41 @@
   .games { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
   .games-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; min-height: 34px; }
   .games h2 { margin: 0; font: 700 22px var(--title); color: var(--gold); }
-  .games .acc { font-weight: 600; color: var(--cream); }
   .accs { display: flex; gap: 6px; flex-wrap: wrap; }
   .accs button { height: 34px; padding: 0 12px; border-radius: 4px; font-weight: 600; color: var(--muted);
                  border: 1px solid var(--line); transition: background .12s, color .12s, border-color .12s; }
   .accs button:hover { background: var(--field-hi); color: var(--cream); }
   .accs button.on { color: var(--gold); border-color: var(--gold-dark); background: var(--field); }
+  /* Tes comptes : un clic montre l'historique de celui-là, connecté ou non */
+  .accounts { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; margin-bottom: 12px; }
+  .accounts button { height: 56px; min-width: 150px; max-width: 260px; padding: 0 16px; border-radius: 4px; text-align: left; line-height: 1.3;
+      border: 1px solid var(--line); transition: background .12s, border-color .12s; }
+  .accounts button:hover { background: var(--field-hi); }
+  .accounts button.on { border-color: var(--gold); background: var(--field); }
+  .accounts b, .accounts span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .accounts b { font-weight: 650; }
+  .accounts .on b { color: var(--gold); }
+  .accounts span { height: 20px; font-size: 15px; font-weight: 600; color: var(--muted); }
   /* En haut à droite, selon le filtre : rang (en classé) et winrate */
-  .stat { margin-left: auto; display: flex; align-items: baseline; gap: 18px; white-space: nowrap; font-weight: 700; }
+  .stat { margin-left: auto; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 18px; white-space: nowrap; font-weight: 700; }
   .stat em { font-style: normal; color: var(--gold); margin-left: -10px; font-variant-numeric: tabular-nums; }
   .stat span { color: var(--muted); font-size: 15px; font-weight: 600; }
-  .stat span b { margin-left: 4px; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .stat span b { font-size: 20px; font-variant-numeric: tabular-nums; }
   .stat .up { color: #5fd38d; }
   .stat .down { color: #ff6b81; }
-  .glist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  .match { display: grid; grid-template-columns: 44px minmax(0, 1fr) 92px 70px 104px; align-items: center; gap: 14px;
-          height: 64px; padding: 0 14px 0 10px; border-radius: 4px; background: var(--field); }
-  .match.won { background: rgb(30 167 228 / .11); }
-  .match.lost { background: rgb(232 64 87 / .11); }
+  /* dense : la partie voisine reste sur sa ligne quand le détail s'ouvre dessous sur toute la largeur */
+  .glist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; grid-auto-flow: dense;
+           isolation: isolate; }
+  .match { display: grid; grid-template-columns: 44px minmax(0, 1fr) 102px 66px 104px; align-items: center; gap: 12px;
+          height: 64px; padding: 0 14px 0 10px; border-radius: 4px; background: var(--tint); text-align: left; transition: background .12s; }
+  /* La partie ouverte et ses joueurs partagent la même teinte : une seule carte */
+  .match, .detail { --tint: rgb(30 35 40 / .8); }
+  .match:hover, .match:hover + .detail { --tint: var(--field-hi); }
+  .won { --tint: rgb(30 167 228 / .11); }
+  .lost { --tint: rgb(232 64 87 / .11); }
+  .won:hover, .won:hover + .detail.won { --tint: rgb(30 167 228 / .17); }
+  .lost:hover, .lost:hover + .detail.lost { --tint: rgb(232 64 87 / .17); }
+  .match.open { background: none; }
   .match img { width: 44px; height: 44px; border: 1px solid var(--gold-dark); background: var(--panel); }
   .match.remake img { filter: grayscale(1); opacity: .6; }
   .match > div { display: flex; flex-direction: column; justify-content: center; min-width: 0; line-height: 1.3; }
@@ -391,13 +417,60 @@
   .match.lost .res { color: #ff6b81; }
   .match.remake .res { color: var(--muted); }
   .match .end { text-align: right; }
+  .match .cs { gap: 0; }
   .match .up { color: #5fd38d; }
   .match .down { color: #ff6b81; }
+  /* Joueurs de la partie ouverte : ton équipe à gauche, les adversaires à droite. Le fond (::before) et
+     le contour (::after) couvrent la partie et ses joueurs d'un seul tracé, sans raccord : --w est la
+     largeur de la partie, --y la hauteur où la forme s'élargit, --g l'espace entre les deux.
+     Partie de droite : le même tracé, en miroir. */
+  @property --g { syntax: "<length>"; inherits: true; initial-value: 0px; }
+  .detail { --g: 0px; --w: calc(50% - 3px); --y: calc(64px + var(--g)); position: relative; grid-column: 1 / -1; display: grid;
+            grid-template-rows: 0fr; margin-top: calc(var(--g) - 6px); transition: grid-template-rows .2s ease, --g .2s ease; }
+  .detail.on { --g: 6px; grid-template-rows: 1fr; }
+  .detail::before, .detail::after { content: ""; position: absolute; inset: calc(-1 * var(--y)) 0 0; pointer-events: none; }
+  .detail.r::before, .detail.r::after { transform: scaleX(-1); }
+  .detail::before { z-index: -1; background: var(--tint); transition: background .12s;
+    clip-path: shape(from 0 4px, arc to 4px 0 of 4px cw, hline to calc(var(--w) - 4px), arc to var(--w) 4px of 4px cw,
+      vline to calc(var(--y) - 4px), arc to calc(var(--w) + 4px) var(--y) of 4px ccw, hline to calc(100% - 4px),
+      arc to 100% calc(var(--y) + 4px) of 4px cw, vline to calc(100% - 4px), arc to calc(100% - 4px) 100% of 4px cw,
+      hline to 4px, arc to 0 calc(100% - 4px) of 4px cw, close); }
+  .detail::after { background: var(--gold);
+    clip-path: shape(evenodd from 0 4px, arc to 4px 0 of 4px cw, hline to calc(var(--w) - 4px), arc to var(--w) 4px of 4px cw,
+      vline to calc(var(--y) - 4px), arc to calc(var(--w) + 4px) var(--y) of 4px ccw, hline to calc(100% - 4px),
+      arc to 100% calc(var(--y) + 4px) of 4px cw, vline to calc(100% - 4px), arc to calc(100% - 4px) 100% of 4px cw,
+      hline to 4px, arc to 0 calc(100% - 4px) of 4px cw, close,
+      move to 1px 4px, arc to 4px 1px of 3px cw, hline to calc(var(--w) - 4px), arc to calc(var(--w) - 1px) 4px of 3px cw,
+      vline to calc(var(--y) - 4px), arc to calc(var(--w) + 4px) calc(var(--y) + 1px) of 5px ccw, hline to calc(100% - 4px),
+      arc to calc(100% - 1px) calc(var(--y) + 4px) of 3px cw, vline to calc(100% - 4px), arc to calc(100% - 4px) calc(100% - 1px) of 3px cw,
+      hline to 4px, arc to 1px calc(100% - 4px) of 3px cw, close); }
+  .detail > div { min-height: 0; overflow: hidden; }
+  .sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 8px; min-height: 316px; }
+  .sides.msg { min-height: 0; padding: 14px 18px; color: var(--cream); display: block; }
+  .who { display: grid; grid-template-columns: 40px minmax(0, 1fr) 106px 36px 72px; align-items: center; gap: 12px;
+         height: 52px; padding: 0 10px; border-radius: 4px; }
+  .who.head { height: 40px; }
+  .who.you { background: rgb(200 170 110 / .14); }
+  .who img { width: 40px; height: 40px; border: 1px solid var(--gold-dark); background: var(--panel); }
+  .who > div { min-width: 0; line-height: 1.3; }
+  .who b, .who span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  .who b { font-weight: 650; }
+  .who.you .nm { color: var(--gold); }
+  .who span { height: 20px; font-size: 15px; font-weight: 600; color: var(--muted); }
+  .who .lp { font-style: normal; }
+  .who .up { color: #5fd38d; }
+  .who .down { color: #ff6b81; }
+  .who .n { text-align: right; }
+  .who h3 { grid-column: 1 / 4; margin: 0; font: 700 18px var(--title); color: var(--gold); }
+  .foe .who h3 { color: #e9a0a6; }
   .games .more { align-self: center; height: 40px; }
   .games .empty { padding: 4px 2px; }
   @media (max-width: 520px) {
     .match { grid-template-columns: 44px minmax(0, 1fr) 84px 80px; gap: 10px; }
     .match .cs { display: none; }
+    .who { grid-template-columns: 36px minmax(0, 1fr) 100px 36px; gap: 8px; padding: 0 6px; }
+    .who img { width: 36px; height: 36px; }
+    .who .dmg, .who .lp { display: none; }
   }
 
   /* Onglets au milieu de la barre du haut */
@@ -503,7 +576,10 @@
   @media (max-width: 1000px) {
     .stage { grid-template-columns: minmax(0, 1fr); grid-template-areas: "c" "l" "r" "b"; padding: 56px 12px 28px; gap: 12px; }
     .page { padding: 56px 12px 28px; }
-    .glist { grid-template-columns: minmax(0, 1fr); }
+    .glist, .sides { grid-template-columns: minmax(0, 1fr); }
+    .sides { gap: 8px; min-height: 624px; }
+    .detail::before, .detail::after { clip-path: none; border-radius: 4px; }
+    .detail::after { background: none; border: 1px solid var(--gold); }
     .side.r .side-head { flex-direction: row; text-align: left; }
     .side.r .tools { margin: 0 0 0 auto; flex-direction: row; }
     .bans .add { width: 100%; }
@@ -587,6 +663,7 @@
 </main>
 
 <main class="page" id="histPage" hidden>
+  <section class="panel accounts" id="accounts" hidden></section>
   <section class="panel games" id="games"></section>
 </main>
 
@@ -656,14 +733,17 @@ function decConfig(r) {
     }
     runes[acct] = m;
   }
+  const hidden_modes = [];
+  for (let i = r.uleb(); i > 0; i--) hidden_modes.push(r.uleb());
   const random = [];
   for (let i = 0; i < 6; i++) if (rm & (1 << i)) random.push(LIST_KEYS[i]);
   const fbits = (fl >> 5) & 3;
   return {
     enabled: !!(fl & 1), runes_on: !!(fl & 2), launch_league: !!(fl & 4),
     hide_in_game: !!(fl & 8), runes_when_off: !!(fl & 16), auto_update: !!(fl & 128),
+    with_league: !!(rm & 128),
     flash: fbits === 1 ? "D" : fbits === 2 ? "F" : null,
-    roles: [LIST_KEYS[rb >> 4], LIST_KEYS[rb & 15]], champs, spells, runes, random,
+    roles: [LIST_KEYS[rb >> 4], LIST_KEYS[rb & 15]], champs, spells, runes, random, hidden_modes,
   };
 }
 function decCS(r) {
@@ -712,14 +792,14 @@ function decModes(buf) {
   return out;
 }
 function decHistory(buf) {
-  const r = new BinR(buf), h0 = r.u8(), live = !!(h0 & 1);
-  if (!(h0 & 2)) return { live, account: null, accounts: [], ranks: {}, games: [] };
+  const r = new BinR(buf), h0 = r.u8(), live = !!(h0 & 1), loading = !!(h0 & 4);
+  if (!(h0 & 2)) return { live, loading, account: null, accounts: [], ranks: {}, games: [] };
   const account = { puuid: r.uuid(), name: r.str() }, na = r.uleb(), accounts = new Array(na);
-  for (let i = 0; i < na; i++) accounts[i] = { puuid: r.uuid(), name: r.str() };
   const decRk = () => {
     const b = r.u8(); if (!b) return null;
     return { tier: TIERS_ARR[b >> 3], division: DIVS_ARR[b & 7], lp: r.uleb(), wins: r.uleb(), losses: r.uleb() };
   };
+  for (let i = 0; i < na; i++) accounts[i] = { puuid: r.uuid(), name: r.str(), rank: decRk() };
   const ranks = { solo: decRk(), flex: decRk() };
   const nm = r.uleb(), modes = new Array(nm);
   for (let i = 0; i < nm; i++) modes[i] = r.str();
@@ -734,7 +814,18 @@ function decHistory(buf) {
     if (fl & 4) { const delta = r.sleb(), b = r.u8(); g.lp = { delta, after: { tier: TIERS_ARR[b >> 3], division: DIVS_ARR[b & 7], lp: r.uleb() } }; }
     games[i] = g;
   }
-  return { live, account, accounts, ranks, games };
+  return { live, loading, account, accounts, ranks, games };
+}
+function decGame(buf) {
+  const r = new BinR(buf), n = r.uleb(), out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const fl = r.u8();
+    const p = { ally: !!(fl & 1), me: !!(fl & 2), known: !!(fl & 4), name: r.str(), tag: r.str(), champ: r.uleb(),
+                k: r.uleb(), d: r.uleb(), a: r.uleb(), cs: r.uleb(), dmg: r.uleb(), rank: null };
+    if (fl & 8) { const b = r.u8(); p.rank = { tier: TIERS_ARR[b >> 3], division: DIVS_ARR[b & 7], lp: r.uleb() }; }
+    out[i] = p;
+  }
+  return out;
 }
 
 const SHUFFLE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg>';
@@ -1323,6 +1414,7 @@ const loadAutostart = () => fetch("/api/a").then(r => r.ok ? r.arrayBuffer() : n
 // (sinon il disparaît et réapparaît à chaque clic).
 const OPTS = [
   ["autostart", "Lancer AFK Pick au démarrage du PC", () => autostart],
+  ["with_league", "Ouvrir AFK Pick quand League se lance", () => !!cfg.with_league],
   ["launch_league", "Ouvrir League quand AFK Pick se lance", () => !!cfg.launch_league],
   ["hide_in_game", "Réduire AFK Pick pendant les parties", () => cfg.hide_in_game !== false],
   ["runes_when_off", "Mes runes et sorts même en Désactivé", () => cfg.runes_when_off !== false],
@@ -1337,20 +1429,40 @@ function renderSettings() {
   if (!box.querySelector(".sets")) {
     box.innerHTML = `<div class="sveil"></div><div class="sets">
       ${OPTS.map(([k, label]) => `<button class="opt" data-opt="${k}"><span>${label}</span><i class="sw"></i></button>`).join("")}
-      <button class="opt" data-opt="update"><span>Chercher une mise à jour</span><em id="updState"></em></button></div>`;
+      <button class="opt" data-opt="update"><span>Chercher une mise à jour</span><em id="updState"></em></button>
+      <h2>Modes à afficher</h2><div class="mopts"></div></div>`;
   }
+  renderModeOpts(box.querySelector(".mopts"));
   for (const [k, , get] of OPTS) {
     const on = get(), sw = box.querySelector(`[data-opt="${k}"] .sw`);
     sw.classList.toggle("on", !!on);
     sw.classList.toggle("wait", on === null);
   }
   renderUpdState();
-  // Aligné sur le bord droit de la roue.
-  box.querySelector(".sets").style.right = (innerWidth - gear.getBoundingClientRect().right) + "px";
+  // Aligné sur le bord droit de la roue, sans sortir de l'écran dans une petite fenêtre.
+  const sets = box.querySelector(".sets");
+  sets.style.right = Math.max(8, Math.min(innerWidth - gear.getBoundingClientRect().right, innerWidth - sets.offsetWidth - 8)) + "px";
 }
-document.getElementById("gear").onclick = () => { setsOpen = !setsOpen; renderSettings(); if (setsOpen) loadAutostart(); };
+// Un interrupteur par mode ; la liste n'est refaite que si League en propose d'autres.
+function renderModeOpts(el) {
+  const list = modes || [], key = list.map(m => m.id + m.name).join() || (connected ? "wait" : "off");
+  if (el.dataset.key !== key) {
+    el.dataset.key = key;
+    el.innerHTML = list.map(m => `<button class="opt" data-mode="${m.id}" title="${esc(m.name)}"><span>${esc(m.name)}</span><i class="sw"></i></button>`).join("")
+      || `<div class="none">${!connected ? "Ouvre League pour choisir tes modes" : modes ? "Aucun mode disponible" : "Chargement…"}</div>`;
+  }
+  for (const b of el.querySelectorAll("[data-mode]")) b.querySelector(".sw").classList.toggle("on", !cfg.hidden_modes.includes(+b.dataset.mode));
+}
+document.getElementById("gear").onclick = () => { setsOpen = !setsOpen; renderSettings(); if (setsOpen) { loadAutostart(); loadModes(); } };
 document.getElementById("settings").addEventListener("click", async e => {
   if (e.target.matches(".sveil")) { setsOpen = false; return renderSettings(); }
+  const mode = e.target.closest("[data-mode]");
+  if (mode) {
+    const id = +mode.dataset.mode, hide = !cfg.hidden_modes.includes(id), a = [8];
+    cfg.hidden_modes = hide ? [...cfg.hidden_modes, id] : cfg.hidden_modes.filter(x => x !== id);
+    renderSettings(); putUleb(a, id); a.push(hide ? 1 : 0); patchCfg(a);
+    return;
+  }
   const b = e.target.closest("[data-opt]");
   if (!b) return;
   const k = b.dataset.opt;
@@ -1370,7 +1482,7 @@ document.getElementById("settings").addEventListener("click", async e => {
     return renderSettings();
   }
   cfg[k] = ON_BY_DEFAULT.includes(k) ? cfg[k] === false : !cfg[k];
-  const fIdx = { launch_league: 2, hide_in_game: 3, runes_when_off: 4, auto_update: 5 }[k];
+  const fIdx = { launch_league: 2, hide_in_game: 3, runes_when_off: 4, auto_update: 5, with_league: 6 }[k];
   renderSettings(); renderAuto(); saveBool(fIdx, cfg[k]);
 });
 addEventListener("resize", () => setsOpen && renderSettings());
@@ -1378,6 +1490,18 @@ addEventListener("resize", () => setsOpen && renderSettings());
 // ---------- Lancer League, ouvrir un salon, changer de mode ----------
 const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
 let last = null, launchUntil = 0, modeMenu = null, modes = null, phaseHTMLPrev = "", queueHTMLPrev = "";
+// Derniers modes donnés par League, gardés pour pouvoir les choisir dans les réglages quand il est fermé.
+try { modes = JSON.parse(localStorage.getItem("modes")); } catch {}
+async function loadModes() {
+  if (connected) {
+    const r = await fetch("/api/m").catch(() => null);
+    const list = r && r.ok ? decModes(await r.arrayBuffer()) : [];
+    if (list.length) { modes = list; try { localStorage.setItem("modes", JSON.stringify(list)); } catch {} }
+    else modes = modes || [];
+  }
+  if (modeMenu) renderModes();
+  if (setsOpen) renderSettings();
+}
 // Le mode en haut et la ligne sous ton nom, redessinés seulement s'ils changent (le survol ne saute pas).
 function renderTop() {
   const s = last;
@@ -1395,7 +1519,7 @@ function renderTop() {
     else if (Date.now() < launchUntil) p = "League s'ouvre…";
     else p = `<button class="go" data-launch>Lancer League of Legends</button>`;
   } else if (s.queue_time) {
-    p = `En file depuis ${mmss(s.queue_time.elapsed)}` + (s.queue_time.estimate > 0 ? ` (environ ${mmss(s.queue_time.estimate)})` : "");
+    p = `En file depuis ${mmss((Date.now() - s.queue_time.since) / 1000)}` + (s.queue_time.estimate > 0 ? ` (environ ${mmss(s.queue_time.estimate)})` : "");
   } else if (ph === "None" || ph === "EndOfGame") {
     p = `<button class="go${modeMenu === "phase" ? " open" : ""}" data-modes="phase">Ouvrir un salon${CHEV}</button>`;
   } else {
@@ -1413,9 +1537,11 @@ function renderModes() {
   const box = document.getElementById("modes");
   if (!modeMenu) { box.innerHTML = ""; return; }
   const cur = last && last.phase === "Lobby" ? last.queue_id : 0;
+  const shown = (modes || []).filter(m => !cfg.hidden_modes.includes(m.id));
   const items = modes === null ? `<div class="none">Chargement…</div>`
     : !modes.length ? `<div class="none">Aucun mode disponible</div>`
-    : modes.map((m, i) => (i && m.group !== modes[i - 1].group ? `<div class="sep"></div>` : "")
+    : !shown.length ? `<div class="none">Tous les modes sont masqués dans les réglages</div>`
+    : shown.map((m, i) => (i && m.group !== shown[i - 1].group ? `<div class="sep"></div>` : "")
         + `<button data-queue="${m.id}" class="${m.id === cur ? "on" : ""}">${esc(m.name)}</button>`).join("");
   box.innerHTML = `<div class="rveil" data-modeclose></div><div class="mmenu">${items}</div>`;
   // Juste sous le bouton qui l'a ouvert.
@@ -1438,10 +1564,7 @@ document.querySelector(".center").addEventListener("click", async e => {
   if (b.dataset.modes) {
     if (modeMenu === b.dataset.modes) return closeModes();
     modeMenu = b.dataset.modes; phaseHTMLPrev = queueHTMLPrev = ""; renderTop(); renderModes();
-    const r = await fetch("/api/m").catch(() => null);
-    modes = r && r.ok ? decModes(await r.arrayBuffer()) : (modes || []);
-    if (modeMenu) renderModes();
-    return;
+    return loadModes();
   }
   if (b.dataset.queue) {
     const id = +b.dataset.queue;
@@ -1471,6 +1594,7 @@ let tab = "play";
 function showTab(name) {
   if (name === tab) return;
   tab = name;
+  win("tab-" + name);
   document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x.dataset.tab === name));
   document.getElementById("stage").hidden = name !== "play";
   document.getElementById("csPage").hidden = name !== "cs";
@@ -1588,9 +1712,9 @@ function placeMenus() {
 }
 
 // ---------- Tes parties ----------
-// Celles du compte connecté (League fermé : du dernier compte vu). Relues quand le compte change,
-// à la fin d'une partie, et quand AFK Pick a noté les LP d'une partie classée.
-let hist = null, histKey = "", histFor = null, histAccount = null, histShown = 20, histLater = 0, histMode = "all", histDirty = true;
+// Celles du compte choisi, sinon du compte connecté (League fermé : du dernier compte vu). Relues
+// quand le compte change et quand AFK Pick a lu de nouvelles parties ou noté des LP.
+let hist = null, histKey = "", histFor = null, histAccount = null, histShown = 20, histMode = "all", histDirty = true;
 // Nom du mode d'une partie (sert aussi au filtre), et pourcentage de victoires.
 const modeOf = g => ({ 420: "Classé solo/duo", 440: "Classé flex" }[g.queue] || g.mode);
 const winRate = (w, l) => w + l ? Math.round(100 * w / (w + l)) : null;
@@ -1605,34 +1729,116 @@ function ago(ms) {
   if (days === 0) return "aujourd'hui";
   if (days === 1) return "hier";
   if (days < 7) return `il y a ${days} jours`;
-  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  const year = d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" };
+  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", ...year });
 }
 async function loadHistory() {
   const q = histAccount ? "?account=" + encodeURIComponent(histAccount) : "";
   const r = await fetch("/api/h" + q).catch(() => null);
   if (!r || !r.ok) return;
-  hist = decHistory(await r.arrayBuffer()); renderGames();
+  hist = decHistory(await r.arrayBuffer()); renderAccounts(); renderGames();
 }
-function gameHTML(g) {
-  const [res, cls] = g.remake ? ["Remake", "remake"] : g.win ? ["Victoire", "won"] : ["Défaite", "lost"];
-  // KDA : (kills + assistances) / morts. Au-dessus de 1 en vert, en dessous en rouge.
+// KDA : (kills + assistances) / morts. Au-dessus de 1 en vert, en dessous en rouge.
+function kdaHTML(g) {
   const ratio = (g.k + g.a) / Math.max(1, g.d);
   const kda = g.d === 0 ? (g.k + g.a ? "KDA parfait" : "") : ratio.toFixed(2).replace(".", ",") + " KDA";
-  const kcls = g.d === 0 ? (g.k + g.a ? "up" : "") : ratio > 1 ? "up" : ratio < 1 ? "down" : "";
+  const cls = g.d === 0 ? (g.k + g.a ? "up" : "") : ratio > 1 ? "up" : ratio < 1 ? "down" : "";
+  return `<b>${g.k} / ${g.d} / ${g.a}</b><span class="${cls}">${kda}</span>`;
+}
+// Partie ouverte, et joueurs déjà lus : une liste, un message d'erreur, ou rien tant que ça charge.
+let openGame = 0;
+const players = {};
+async function loadPlayers(id) {
+  const old = players[id];
+  if (Array.isArray(old) && old.every(p => p.known)) return;
+  if (!Array.isArray(old)) delete players[id];
+  const acc = encodeURIComponent(hist.account.puuid);
+  // Les joueurs tout de suite, puis leurs rangs : le client met jusqu'à une seconde à les donner.
+  for (const ranks of [0, 1]) {
+    const r = await fetch(`/api/g?id=${id}&account=${acc}&r=${ranks}`).catch(() => null);
+    if (r && r.ok) players[id] = decGame(await r.arrayBuffer());
+    else if (!Array.isArray(players[id])) players[id] = ((r && await r.json().catch(() => null)) || {}).error || "AFK Pick ne répond pas";
+    const box = document.querySelector(`.detail[data-of="${id}"] > div`);
+    if (box) box.innerHTML = playersHTML(id);
+    if (!Array.isArray(players[id]) || players[id].every(p => p.known)) return;
+  }
+}
+function playersHTML(id) {
+  const list = players[id];
+  if (typeof list === "string") return `<div class="sides msg">${esc(list)}</div>`;
+  if (!list) return `<div class="sides"></div>`;
+  const row = p => {
+    const name = p.name || byId[p.champ] || "Joueur";
+    const rank = p.rank ? `${rankName(p.rank)}<i class="lp"> ${p.rank.lp} LP</i>` : p.known ? "Non classé" : "";
+    return `<div class="who${p.me ? " you" : ""}">
+      <img src="/icon/${p.champ}.png" alt="" title="${esc(byId[p.champ] || "")}">
+      <div><b class="nm" title="${esc(p.tag ? `${name}#${p.tag}` : name)}">${esc(name)}</b><span title="Rang actuel">${rank}</span></div>
+      <div>${kdaHTML(p)}</div>
+      <b class="n">${p.cs}</b>
+      <b class="n dmg">${p.dmg.toLocaleString("fr-FR")}</b>
+    </div>`;
+  };
+  const side = (title, cls, l) => l.length ? `<div class="${cls}">
+    <div class="who head"><h3>${title}</h3><span class="n">CS</span><span class="n dmg">Dégâts</span></div>${l.map(row).join("")}</div>` : "";
+  return `<div class="sides">${side("Ton équipe", "", list.filter(p => p.ally))}${side("Adversaires", "foe", list.filter(p => !p.ally))}</div>`;
+}
+// Victoire ou défaite (teinte), et colonne de la partie : le contour s'ouvre de son côté.
+const resOf = g => g.remake ? "remake" : g.win ? "won" : "lost";
+const detailHTML = (id, cls) => `<div class="detail ${cls}" data-of="${id}"><div>${playersHTML(id)}</div></div>`;
+function toggleGame(b) {
+  const id = +b.dataset.game, was = openGame;
+  if (was) {
+    const old = document.querySelector(`.match[data-game="${was}"]`), d = document.querySelector(`.detail.on[data-of="${was}"]`);
+    if (old) old.setAttribute("aria-expanded", "false");
+    // Le contour se replie avec les joueurs, puis disparaît.
+    if (d) { d.classList.remove("on"); setTimeout(() => { if (d.isConnected) { d.remove(); old.classList.remove("open"); } }, 200); }
+  }
+  openGame = was === id ? 0 : id;
+  if (!openGame) return;
+  // Rouverte pendant qu'elle se refermait.
+  if (b.nextElementSibling && b.nextElementSibling.matches(".detail")) b.nextElementSibling.remove();
+  loadPlayers(id);
+  b.classList.add("open"); b.setAttribute("aria-expanded", "true");
+  const right = [...document.querySelectorAll(".match")].indexOf(b) % 2;
+  b.insertAdjacentHTML("afterend", detailHTML(id, resOf(hist.games.find(g => g.id === id)) + (right ? " r" : "")));
+  const d = b.nextElementSibling;
+  d.offsetHeight; d.classList.add("on");
+  setTimeout(() => { if (openGame === id) d.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, 210);
+}
+function gameHTML(g, i) {
+  const cls = resOf(g), res = { remake: "Remake", won: "Victoire", lost: "Défaite" }[cls];
   const min = Math.round(g.duration / 60);
   let lp = "";
   if (g.lp) {
     const d = g.lp.delta, a = g.lp.after || {};
     lp = `<b class="${d >= 0 ? "up" : "down"}" title="${esc(`${rankName(a)}, ${a.lp} LP après la partie`)}">${d >= 0 ? "+" : "−"}${Math.abs(d)} LP</b>`;
   }
-  return `<div class="match ${cls}">
+  const open = g.id === openGame;
+  return `<button class="match ${cls}${open ? " open" : ""}" data-game="${g.id}" aria-expanded="${open}">
     <img src="/icon/${g.champ}.png" alt="" title="${esc(byId[g.champ] || "")}">
     <div><b class="res">${res}</b><span>${esc(modeOf(g))}</span></div>
-    <div><b>${g.k} / ${g.d} / ${g.a}</b><span class="${kcls}">${kda}</span></div>
+    <div>${kdaHTML(g)}</div>
     <div class="cs"><b>${g.cs} CS</b><span>${min} min</span></div>
     <div class="end">${lp}<span>${ago(g.at + g.duration * 1000)}</span></div>
-  </div>`;
+  </button>${open ? detailHTML(g.id, `on ${cls}${i % 2 ? " r" : ""}`) : ""}`;
 }
+// Un bouton par compte connecté un jour sur ce PC. Un seul compte : rien à choisir, rien à montrer.
+function renderAccounts() {
+  const box = document.getElementById("accounts"), l = hist.accounts;
+  box.hidden = l.length < 2;
+  box.innerHTML = l.map(a => `<button data-acc="${esc(a.puuid)}" class="${a.puuid === hist.account.puuid ? "on" : ""}">
+    <b>${esc(a.name || "Compte")}</b><span>${a.rank ? `${rankName(a.rank)} ${a.rank.lp} LP` : hist.loading && a.puuid === hist.account.puuid ? "" : "Non classé"}</span></button>`).join("");
+}
+function showAccount(puuid) {
+  histAccount = puuid; histShown = 20; histMode = "all"; openGame = 0;
+  // « Ton équipe » dépend du compte regardé.
+  for (const id in players) delete players[id];
+  return loadHistory();
+}
+document.getElementById("accounts").addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (b) showAccount(b.dataset.acc);
+});
 function renderGames() {
   const box = document.getElementById("games"), h = hist;
   if (!h) return;
@@ -1640,9 +1846,6 @@ function renderGames() {
     box.innerHTML = `<div class="games-head"><h2>Tes parties</h2></div><div class="empty">Lance League pour voir tes parties.</div>`;
     return;
   }
-  const accs = h.accounts.length > 1
-    ? `<div class="accs">${h.accounts.map(a => `<button data-acc="${esc(a.puuid)}" class="${a.puuid === h.account.puuid ? "on" : ""}">${esc(a.name || "Compte")}</button>`).join("")}</div>`
-    : `<span class="acc">${esc(h.account.name || "")}</span>`;
   // Filtre par mode : les modes joués, du plus joué au moins joué.
   const count = {};
   h.games.forEach(g => count[modeOf(g)] = (count[modeOf(g)] || 0) + 1);
@@ -1651,28 +1854,27 @@ function renderGames() {
   const list = histMode === "all" ? h.games : h.games.filter(g => modeOf(g) === histMode);
   const filters = modes.length > 1
     ? `<div class="accs">${["all", ...modes].map(m => `<button data-mode="${esc(m)}" class="${m === histMode ? "on" : ""}">${m === "all" ? "Toutes" : esc(m)}</button>`).join("")}</div>` : "";
-  // Un seul chiffre, selon le filtre : en classé, ton rang et le winrate de la saison (compté
-  // par le client) ; sinon le winrate des parties affichées (sans les remakes).
+  // Selon le filtre : en classé, ton rang et les victoires et défaites de la saison, comptées par le
+  // client (il cache les défaites d'un compte non connecté) ; sinon celles des parties affichées,
+  // sans les remakes.
   const rk = h.ranks && h.ranks[{ "Classé solo/duo": "solo", "Classé flex": "flex" }[histMode]];
-  let p, tip = "";
-  if (rk && (rk.wins || rk.losses)) {
-    p = winRate(rk.wins, rk.losses); tip = `${rk.wins} victoires, ${rk.losses} défaites cette saison`;
-  } else {
-    const played = list.filter(g => !g.remake), won = played.filter(g => g.win).length;
-    p = winRate(won, played.length - won); tip = `${won} victoires sur ${played.length} parties`;
-  }
+  const season = rk && rk.losses > 0, played = list.filter(g => !g.remake);
+  const won = season ? rk.wins : played.filter(g => g.win).length, lost = season ? rk.losses : played.length - won;
+  const p = winRate(won, lost), many = (n, w) => `${w}${n > 1 ? "s" : ""}`;
   const stat = `<div class="stat">${rk ? `<b>${rankName(rk)}</b><em>${rk.lp} LP</em>` : ""}${p === null ? ""
-    : `<span title="${tip}">Winrate <b class="${p >= 50 ? "up" : "down"}">${p} %</b></span>`}</div>`;
+    : `${season ? "<span>Cette saison</span>" : ""}<span><b class="up">${won}</b> ${many(won, "victoire")}</span><span><b class="down">${lost}</b> ${many(lost, "défaite")}</span>
+       <span>Winrate <b class="${p >= 50 ? "up" : "down"}">${p} %</b></span>`}</div>`;
   const games = list.slice(0, histShown);
-  box.innerHTML = `<div class="games-head"><h2>Tes parties</h2>${accs}${stat}</div>
+  box.innerHTML = `<div class="games-head"><h2>Tes parties</h2>${stat}</div>
     ${filters}
-    ${games.length ? `<div class="glist">${games.map(gameHTML).join("")}</div>` : `<div class="empty">Aucune partie pour l'instant.</div>`}
-    ${list.length > histShown ? `<button class="go more" data-more>Parties plus anciennes</button>` : ""}`;
+    ${games.length ? `<div class="glist">${games.map(gameHTML).join("")}</div>` : `<div class="empty">${h.loading ? "Lecture des parties dans League…" : "Aucune partie pour l'instant."}</div>`}
+    ${list.length > histShown ? `<button class="go more" data-more>Parties plus anciennes</button>`
+      : h.loading && games.length ? `<div class="empty">Tes autres parties arrivent dans quelques minutes.</div>` : ""}`;
 }
 document.getElementById("games").addEventListener("click", e => {
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.dataset.acc) { histAccount = b.dataset.acc; histShown = 20; loadHistory(); }
+  if (b.dataset.game) toggleGame(b);
   if (b.dataset.more !== undefined) { histShown += 20; renderGames(); }
   if (b.dataset.mode) { histMode = b.dataset.mode; histShown = 20; renderGames(); }
 });
@@ -1680,28 +1882,33 @@ function checkHistory(s) {
   const group = ["GameStart", "InProgress", "Reconnect"].includes(s.phase) ? "in"
     : ["", "None", "Lobby", "EndOfGame"].includes(s.phase) ? "out" : "queue";
   const key = [s.connected, s.summoner, s.history, group].join("|");
-  if (key === histKey) {
-    if (histLater && Date.now() > histLater) { histLater = 0; if (tab === "hist") loadHistory(); else histDirty = true; }
-    return;
-  }
-  if (histKey && group === "out" && !histKey.endsWith("|out")) {
-    histLater = Date.now() + 20000;
-    setTimeout(() => { if (histLater && Date.now() >= histLater) { histLater = 0; if (tab === "hist") loadHistory(); else histDirty = true; } }, 20200);
-  }
+  if (key === histKey) return;
   // Autre compte connecté : on revient sur lui.
-  if (s.connected && s.summoner !== histFor) { histFor = s.summoner; histAccount = null; histShown = 20; }
+  if (s.connected && s.summoner !== histFor) { histFor = s.summoner; histAccount = null; histShown = 20; openGame = 0; for (const id in players) delete players[id]; }
   histKey = key;
-  // Chargement paresseux : ne lit l'historique LCU (~300 Ko) que quand l'onglet Historique est affiché.
   if (tab === "hist") { histDirty = false; loadHistory(); } else histDirty = true;
 }
-// Les « il y a 3 min » avancent tout seuls (uniquement si l'onglet est visible) ; chrono sélection toutes les secondes.
+// Les « il y a 3 min » avancent tout seuls (uniquement si l'onglet est visible).
 setInterval(() => { if (hist && tab === "hist") renderGames(); }, 60000);
-setInterval(() => {
-  if (!csOn || !last || !last.cs || !last.cs.ends) return;
+// Chronos de la file et de la sélection : ils avancent ici, sans rien demander au programme, et la
+// minuterie n'existe que pendant qu'il y en a un à l'écran.
+let ticking = 0;
+function checkTick() {
+  const need = !!(last && (last.queue_time || (csOn && last.cs && last.cs.ends)));
+  if (need && !ticking) ticking = setInterval(tick, 1000);
+  if (!need && ticking) { clearInterval(ticking); ticking = 0; }
+}
+function tick() {
+  if (last.queue_time) {
+    renderTop();
+    const dot = document.querySelector(".auto .dot");
+    if (dot) dot.classList.toggle("dim");
+  }
+  if (!csOn || !last.cs || !last.cs.ends) return;
   const left = (last.cs.ends - Date.now()) / 1000, el = document.getElementById("csTime");
   el.textContent = left > 0 && left < 600 ? mmss(Math.ceil(left)) : "";
   el.classList.toggle("low", left > 0 && left <= 10);
-}, 1000);
+}
 
 // ---------- État binaire temps réel (long-poll Condvar : 0 octet au repos, < 1 ms au changement) ----------
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
@@ -1729,7 +1936,7 @@ function applyState(buf) {
     if (!(fl & 64)) s.cs = null;
   }
   if (mask & 2) {
-    s.queue_time = r.u8() ? { elapsed: r.uleb(), estimate: r.uleb() } : null;
+    s.queue_time = r.u8() ? { since: Date.now() - r.uleb() * 1000, estimate: r.uleb() } : null;
   }
   if (mask & 4) {
     s.config = decConfig(r);
@@ -1754,7 +1961,7 @@ function applyState(buf) {
   if (meTxt !== mePrev) document.getElementById("me").textContent = mePrev = meTxt;
   if (s.connected) launchUntil = 0;
   last = s; renderTop();
-  if (connected !== s.connected) { connected = s.connected; renderAuto(); }
+  if (connected !== s.connected) { connected = s.connected; renderAuto(); if (setsOpen) loadModes(); }
   if (Date.now() > pinUntil) phase = s.phase;
   leader = s.leader ?? null;
   renderPlay();
@@ -1762,8 +1969,12 @@ function applyState(buf) {
   checkUpdate(s);
   checkHistory(s);
   checkCS(s);
+  checkTick();
   if (setsOpen) renderSettings();
+  if (backToHist) { backToHist = false; if (tab === "play") showTab("hist"); }
 }
+// Fenêtre réduite puis rouverte : on revient sur l'onglet où l'on était, dès le premier état reçu.
+let backToHist = location.hash === "#hist";
 async function pollLoop() {
   while (true) {
     try {
@@ -1792,6 +2003,7 @@ async function pollLoop() {
   }
 }
 pollLoop();
+win("ready");
 </script>
 </body>
 </html>

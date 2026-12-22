@@ -3,10 +3,10 @@
 //! Optimisations : pool de connexions keep-alive par hôte, HTTP/2, décompression gzip/deflate
 //! matérielle WinHTTP, et pré-allocation par Content-Length.
 
-use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use windows_sys::Win32::Networking::WinHttp::*;
 
 pub fn wide(s: &str) -> Vec<u16> {
@@ -33,7 +33,8 @@ unsafe impl Sync for Handle {}
 pub struct Client {
     // Ordre voulu : Rust ferme les champs dans l'ordre, la connexion avant la session.
     connect: Handle,
-    _session: Handle,
+    session: Handle,
+    port: u16,
     headers: Vec<u16>,
     /// Certificat maison du client League : accepté (connexion locale uniquement).
     ignore_cert: bool,
@@ -87,13 +88,69 @@ impl Client {
         if connect.0.is_null() {
             return None;
         }
-        Some(Client { connect, _session: session, headers: wide(headers), ignore_cert })
+        Some(Client { connect, session, port, headers: wide(headers), ignore_cert })
     }
 
     /// Envoie une requête. Ok((code HTTP, corps)) ; Err si le client ne répond pas
     /// ou si la réponse dépasse `max_bytes`.
     pub fn request(&self, method: &str, path: &str, body: Option<&[u8]>, max_bytes: usize) -> Result<(u32, Vec<u8>), ()> {
-        self.request_hdr(method, path, &self.headers, body, max_bytes)
+        self.request_hdr(method, path, &self.headers, body, max_bytes, None)
+    }
+
+    /// GET dont la réponse peut se faire attendre (délai de réception en ms, au lieu de 10 s).
+    pub fn get_patient(&self, path: &str, max_bytes: usize, wait_ms: u32) -> Result<(u32, Vec<u8>), ()> {
+        self.request_hdr("GET", path, &self.headers, None, max_bytes, Some(wait_ms))
+    }
+
+    /// Ouvre un WebSocket (sous-protocole WAMP du client League). Bloquant : à utiliser sur son propre fil.
+    ///
+    /// Le client League répond 404 sur une connexion qui a déjà servi, et Windows réutilise celles
+    /// ouvertes vers la même adresse, même d'une autre session : on passe par « localhost », que rien
+    /// d'autre n'utilise ici, et une connexion refusée est jetée.
+    pub fn websocket(self: &Arc<Self>, path: &str) -> Option<WebSocket> {
+        let (host, verb, object) = (wide("localhost"), wide("GET"), wide(path));
+        let headers = wide(&format!("Sec-WebSocket-Protocol: wamp\r\nHost: 127.0.0.1:{}\r\n", self.port));
+        // SAFETY: chaînes terminées par zéro ; chaque poignée est fermée par Handle.
+        unsafe {
+            let connect = Handle(WinHttpConnect(self.session.0, host.as_ptr(), self.port, 0));
+            if connect.0.is_null() {
+                return None;
+            }
+            let req = Handle(WinHttpOpenRequest(connect.0, verb.as_ptr(), object.as_ptr(), null(), null(), null(), WINHTTP_FLAG_SECURE));
+            if req.0.is_null() {
+                return None;
+            }
+            self.trust_local(&req);
+            // Le client peut rester des heures sans rien dire.
+            let never = u32::MAX;
+            WinHttpSetOption(req.0, WINHTTP_OPTION_RECEIVE_TIMEOUT, &never as *const u32 as *const c_void, 4);
+            if WinHttpSetOption(req.0, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, null(), 0) == 0
+                || WinHttpAddRequestHeaders(req.0, headers.as_ptr(), u32::MAX, WINHTTP_ADDREQ_FLAG_ADD) == 0
+                || WinHttpSendRequest(req.0, self.headers.as_ptr(), u32::MAX, null(), 0, 0, 0) == 0
+                || WinHttpReceiveResponse(req.0, null_mut()) == 0
+            {
+                return None;
+            }
+            let ws = Handle(WinHttpWebSocketCompleteUpgrade(req.0, 0));
+            if ws.0.is_null() {
+                let yes = 1i32;
+                WinHttpSetOption(req.0, WINHTTP_OPTION_EXPIRE_CONNECTION, &yes as *const i32 as *const c_void, 4);
+                return None;
+            }
+            Some(WebSocket { ws, _connect: connect, _client: self.clone() })
+        }
+    }
+
+    /// Le client League a un certificat maison : accepté, en local uniquement.
+    unsafe fn trust_local(&self, req: &Handle) {
+        if self.ignore_cert {
+            let flags: u32 = SECURITY_FLAG_IGNORE_UNKNOWN_CA
+                | SECURITY_FLAG_IGNORE_CERT_CN_INVALID
+                | SECURITY_FLAG_IGNORE_CERT_DATE_INVALID
+                | SECURITY_FLAG_IGNORE_CERT_WRONG_USAGE;
+            // SAFETY: poignée de requête ouverte, option de 4 octets.
+            unsafe { WinHttpSetOption(req.0, WINHTTP_OPTION_SECURITY_FLAGS, &flags as *const u32 as *const c_void, 4) };
+        }
     }
 
     fn request_hdr(
@@ -103,6 +160,7 @@ impl Client {
         headers_w: &[u16],
         body: Option<&[u8]>,
         max_bytes: usize,
+        wait_ms: Option<u32>,
     ) -> Result<(u32, Vec<u8>), ()> {
         let verb = wide(method);
         let object = wide(path);
@@ -121,12 +179,11 @@ impl Client {
             if req.0.is_null() {
                 return Err(());
             }
-            if self.ignore_cert {
-                let flags: u32 = SECURITY_FLAG_IGNORE_UNKNOWN_CA
-                    | SECURITY_FLAG_IGNORE_CERT_CN_INVALID
-                    | SECURITY_FLAG_IGNORE_CERT_DATE_INVALID
-                    | SECURITY_FLAG_IGNORE_CERT_WRONG_USAGE;
-                WinHttpSetOption(req.0, WINHTTP_OPTION_SECURITY_FLAGS, &flags as *const u32 as *const c_void, 4);
+            self.trust_local(&req);
+            if let Some(ms) = wait_ms {
+                for option in [WINHTTP_OPTION_RECEIVE_TIMEOUT, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT] {
+                    WinHttpSetOption(req.0, option, &ms as *const u32 as *const c_void, 4);
+                }
             }
             let (ptr, len) = match body {
                 Some(b) => (b.as_ptr() as *const c_void, b.len() as u32),
@@ -200,26 +257,105 @@ impl Client {
     }
 }
 
-/// Pool de clients HTTPS réutilisables par hôte (évite un handshake TLS à chaque image/JSON).
+/// Connexion ouverte sur laquelle le client League envoie ses événements.
+pub struct WebSocket {
+    ws: Handle,
+    /// La connexion et sa session doivent vivre aussi longtemps que le WebSocket (fermé avant elles).
+    _connect: Handle,
+    _client: Arc<Client>,
+}
+
+impl WebSocket {
+    pub fn send(&self, text: &str) -> bool {
+        // SAFETY: tampon valide pendant l'appel (bloquant).
+        unsafe {
+            WinHttpWebSocketSend(self.ws.0, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, text.as_ptr().cast(), text.len() as u32) == 0
+        }
+    }
+
+    /// Attend le prochain message entier et l'ajoute à `out`. Faux : connexion finie, ou message trop gros.
+    pub fn receive(&self, out: &mut Vec<u8>) -> bool {
+        const MAX: usize = 16 * 1024 * 1024;
+        loop {
+            let start = out.len();
+            out.resize(start + 4096.max(start.min(256 * 1024)), 0);
+            let (mut read, mut kind) = (0u32, 0);
+            // SAFETY: on écrit dans la partie qu'on vient d'ajouter au tampon, sa taille est passée à Windows.
+            let r = unsafe {
+                WinHttpWebSocketReceive(self.ws.0, out[start..].as_mut_ptr().cast(), (out.len() - start) as u32, &mut read, &mut kind)
+            };
+            out.truncate(start + read as usize);
+            if r != 0 || kind == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE || out.len() > MAX {
+                return false;
+            }
+            if matches!(kind, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE | WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE) {
+                return true;
+            }
+        }
+    }
+}
+
+/// Clients HTTPS réutilisables par hôte (évite un handshake TLS à chaque image/JSON), et leur dernier usage.
+static POOL: Mutex<Vec<(String, Arc<Client>, Instant)>> = Mutex::new(Vec::new());
+
 fn pooled_client(host: &str) -> Option<Arc<Client>> {
-    static POOL: OnceLock<Mutex<HashMap<String, Arc<Client>>>> = OnceLock::new();
-    let pool = POOL.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Some(c) = pool.lock().unwrap_or_else(|e| e.into_inner()).get(host).cloned() {
-        return Some(c);
+    let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, c, used)) = pool.iter_mut().find(|e| e.0 == host) {
+        *used = Instant::now();
+        return Some(c.clone());
     }
     let c = Arc::new(Client::new(host, 443, "", false)?);
-    pool.lock().unwrap_or_else(|e| e.into_inner()).insert(host.to_string(), c.clone());
+    pool.push((host.to_string(), c.clone(), Instant::now()));
     Some(c)
+}
+
+/// Ferme les connexions internet qui ne servent plus : elles gardaient 1 Mo pour rien.
+pub fn close_idle() {
+    let mut pool = POOL.lock().unwrap_or_else(|e| e.into_inner());
+    let before = pool.len();
+    pool.retain(|(_, c, used)| Arc::strong_count(c) > 1 || used.elapsed().as_secs() < 20);
+    if pool.len() < before {
+        pool.shrink_to_fit();
+        crate::mem::soil();
+    }
+}
+
+/// Découpe une adresse https:// en hôte et chemin.
+fn split_url(url: &str) -> Option<(&str, String)> {
+    let rest = url.strip_prefix("https://")?;
+    Some(rest.split_once('/').map(|(h, p)| (h, format!("/{p}"))).unwrap_or((rest, "/".into())))
+}
+
+/// Où mène cette adresse https:// ? Demande juste la redirection, sans la suivre ni rien télécharger.
+pub fn redirect_of(url: &str) -> Option<String> {
+    let (host, path) = split_url(url)?;
+    let client = pooled_client(host)?;
+    let (verb, object) = (wide("HEAD"), wide(&path));
+    // SAFETY: chaînes terminées par zéro, tampon de taille connue ; poignée fermée par Handle.
+    unsafe {
+        let req = Handle(WinHttpOpenRequest(client.connect.0, verb.as_ptr(), object.as_ptr(), null(), null(), null(), WINHTTP_FLAG_SECURE));
+        if req.0.is_null() {
+            return None;
+        }
+        let off: u32 = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES;
+        WinHttpSetOption(req.0, WINHTTP_OPTION_DISABLE_FEATURE, &off as *const u32 as *const c_void, 4);
+        if WinHttpSendRequest(req.0, null(), 0, null(), 0, 0, 0) == 0 || WinHttpReceiveResponse(req.0, null_mut()) == 0 {
+            return None;
+        }
+        let mut buf = [0u16; 2048];
+        let mut size = size_of_val(&buf) as u32;
+        let ok = WinHttpQueryHeaders(req.0, WINHTTP_QUERY_LOCATION, null(), buf.as_mut_ptr().cast(), &mut size, null_mut());
+        (ok != 0).then(|| String::from_utf16_lossy(&buf[..size as usize / 2]))
+    }
 }
 
 /// GET sur une adresse https:// publique (certificat vérifié, redirections suivies, keep-alive + HTTP/2 + gzip).
 /// Abandonne dès que la réponse dépasse `max_bytes`.
 pub fn get_url(url: &str, accept: &str, max_bytes: usize) -> Option<Vec<u8>> {
-    let rest = url.strip_prefix("https://")?;
-    let (host, path) = rest.split_once('/').map(|(h, p)| (h, format!("/{p}"))).unwrap_or((rest, "/".into()));
+    let (host, path) = split_url(url)?;
     let client = pooled_client(host)?;
     let hdr = wide(&format!("Accept: {accept}\r\n"));
-    match client.request_hdr("GET", &path, &hdr, None, max_bytes) {
+    match client.request_hdr("GET", &path, &hdr, None, max_bytes, None) {
         Ok((200, body)) => Some(body),
         _ => None,
     }

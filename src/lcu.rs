@@ -1,6 +1,7 @@
 //! Connexion au client League (LCU) : trouve le port et le mot de passe, puis envoie les requêtes.
 
 use crate::http::{Client, wide};
+use crate::live::Live;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
@@ -24,19 +25,41 @@ pub trait Api {
     fn get(&self, path: &str) -> Result<Option<Value>, ApiError> {
         self.call("GET", path, None)
     }
+
+    /// Lecture qui peut prendre une demi-minute (des centaines de parties d'un coup). Un échec ne
+    /// veut pas dire que League est fermé.
+    fn get_patient(&self, path: &str) -> Result<Option<Value>, ApiError> {
+        self.get(path)
+    }
+
+    /// Le client prévient-il quand quelque chose change ? (Sinon il faut l'interroger souvent.)
+    fn live(&self) -> bool {
+        false
+    }
+
+    /// Le client a-t-il signalé un changement des champions possédés depuis le dernier appel ?
+    fn owned_changed(&self) -> bool {
+        false
+    }
+}
+
+#[derive(Clone)]
+struct Conn {
+    client: Arc<Client>,
+    live: Arc<Live>,
 }
 
 pub struct Lcu {
-    client: RwLock<Option<Arc<Client>>>,
+    conn: RwLock<Option<Conn>>,
 }
 
 impl Lcu {
     pub fn new() -> Lcu {
-        Lcu { client: RwLock::new(None) }
+        Lcu { conn: RwLock::new(None) }
     }
 
-    fn current(&self) -> Option<Arc<Client>> {
-        self.client.read().unwrap_or_else(|e| e.into_inner()).clone()
+    fn current(&self) -> Option<Conn> {
+        self.conn.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn is_connected(&self) -> bool {
@@ -44,7 +67,7 @@ impl Lcu {
     }
 
     pub fn disconnect(&self) {
-        *self.client.write().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.conn.write().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// Cherche le client League lancé et lit son fichier « lockfile ».
@@ -59,7 +82,8 @@ impl Lcu {
             let Ok(text) = std::fs::read_to_string(&path) else { continue };
             let Some((port, password)) = parse_lockfile(&text) else { continue };
             if let Some(c) = Client::lcu(port, password) {
-                *self.client.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(c));
+                let conn = Conn { client: Arc::new(c), live: Arc::default() };
+                *self.conn.write().unwrap_or_else(|e| e.into_inner()) = Some(conn);
                 return true;
             }
         }
@@ -67,10 +91,16 @@ impl Lcu {
         false
     }
 
+    /// Demande au client de nous prévenir des changements (une fois qu'il répond).
+    pub fn follow(&self) {
+        if let Some(c) = self.current() {
+            c.live.follow(&c.client);
+        }
+    }
+
     /// Données brutes (icônes des champions).
     pub fn raw(&self, path: &str) -> Option<Vec<u8>> {
-        let client = self.current()?;
-        match client.request("GET", path, None, LCU_MAX) {
+        match self.current()?.client.request("GET", path, None, LCU_MAX) {
             Ok((200, body)) if !body.is_empty() => Some(body),
             _ => None,
         }
@@ -79,18 +109,83 @@ impl Lcu {
 
 impl Api for Lcu {
     fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Option<Value>, ApiError> {
-        let client = self.current().ok_or(ApiError::Disconnected)?;
-        let bytes = body.map(|b| b.to_string().into_bytes());
-        match client.request(method, path, bytes.as_deref(), LCU_MAX) {
-            Err(()) => {
-                self.disconnect();
-                Err(ApiError::Disconnected)
+        let conn = self.current().ok_or(ApiError::Disconnected)?;
+        let ask = || {
+            let bytes = body.map(|b| b.to_string().into_bytes());
+            match conn.client.request(method, path, bytes.as_deref(), LCU_MAX) {
+                Err(()) => {
+                    self.disconnect();
+                    Err(ApiError::Disconnected)
+                }
+                Ok((404, _)) => Ok(None),
+                Ok((code, _)) if code >= 400 => Err(ApiError::Http(code)),
+                Ok((_, body)) if body.is_empty() => Ok(None),
+                Ok((code, body)) => crate::slim::parse(path, &body).map(Some).ok_or(ApiError::Http(code)),
             }
-            Ok((404, _)) => Ok(None),
-            Ok((code, _)) if code >= 400 => Err(ApiError::Http(code)),
-            Ok((_, body)) if body.is_empty() => Ok(None),
-            Ok((code, body)) => serde_json::from_slice(&body).map(Some).map_err(|_| ApiError::Http(code)),
+        };
+        if method == "GET" {
+            return conn.live.get(path, ask);
         }
+        let done = ask();
+        conn.live.forget();
+        done
+    }
+
+    fn live(&self) -> bool {
+        self.current().is_some_and(|c| c.live.on())
+    }
+
+    fn owned_changed(&self) -> bool {
+        self.current().is_some_and(|c| c.live.owned_changed())
+    }
+
+    fn get_patient(&self, path: &str) -> Result<Option<Value>, ApiError> {
+        let conn = self.current().ok_or(ApiError::Disconnected)?;
+        match conn.client.get_patient(path, LCU_MAX, 60_000) {
+            Ok((200, body)) => crate::slim::parse(path, &body).map(Some).ok_or(ApiError::Http(200)),
+            Ok((code, _)) => Err(ApiError::Http(code)),
+            Err(()) => Err(ApiError::Http(0)),
+        }
+    }
+}
+
+/// Un processus dont on attend la fin, sans rien relire : Windows nous réveille.
+pub struct Process(pub windows_sys::Win32::Foundation::HANDLE);
+
+// SAFETY: une poignée de processus sert depuis n'importe quel fil.
+unsafe impl Send for Process {}
+
+impl Process {
+    /// La fenêtre de League (LeagueClientUx.exe). Quand on ferme League, elle disparaît tout de suite,
+    /// alors que le client met encore une quinzaine de secondes à s'arrêter derrière.
+    pub fn league_window() -> Option<Process> {
+        Process::of(league_ux()?)
+    }
+
+    /// Le client derrière la fenêtre (LeagueClient.exe), ouvert un peu avant elle et fermé après.
+    pub fn league_client() -> Option<Process> {
+        Process::of(find_process("LeagueClient.exe")?)
+    }
+
+    fn of(pid: u32) -> Option<Process> {
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
+        // SAFETY: poignée vérifiée, fermée par Drop.
+        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+        (!handle.is_null()).then_some(Process(handle))
+    }
+
+    /// Attend `ms` au plus ; vrai dès que le processus est arrêté.
+    pub fn closed_within(&self, ms: u64) -> bool {
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        // SAFETY: poignée valide jusqu'à Drop.
+        unsafe { windows_sys::Win32::System::Threading::WaitForSingleObject(self.0, ms as u32) == WAIT_OBJECT_0 }
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        // SAFETY: poignée ouverte par `of`, fermée une seule fois.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
     }
 }
 
@@ -111,6 +206,66 @@ pub fn is_user_page(p: &Value) -> bool {
 /// League est-il ouvert (client lancé) ?
 pub fn league_running() -> bool {
     league_dir().is_some()
+}
+
+/// League est-il ouvert, en train de s'ouvrir ou de se fermer ?
+pub fn league_alive() -> bool {
+    league_ux().is_some() || process_running("LeagueClient.exe")
+}
+
+/// Processus de la fenêtre de League. Lister tous les processus du PC coûte 3 000 fois plus cher que de
+/// demander à Windows une fenêtre par sa classe : c'est ce qu'on fait toutes les deux secondes. La liste
+/// complète reste un filet de sécurité, deux fois par minute, si Riot change le nom de sa fenêtre.
+fn league_ux() -> Option<u32> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
+    const UX: &str = "LeagueClientUx.exe";
+    static SCANNED: std::sync::Mutex<Option<(std::time::Instant, Option<u32>)>> = std::sync::Mutex::new(None);
+    let is_ux = |pid: u32| process_path(pid).as_ref().and_then(|p| p.file_name()).is_some_and(|n| n.eq_ignore_ascii_case(UX));
+
+    let class = wide("RCLIENT");
+    let (mut window, mut last) = (std::ptr::null_mut(), 0);
+    loop {
+        // SAFETY: classe terminée par un zéro ; on repart de la fenêtre trouvée juste avant (si elle a
+        // disparu entre-temps, Windows renvoie zéro et on s'arrête).
+        window = unsafe { FindWindowExW(std::ptr::null_mut(), window, class.as_ptr(), std::ptr::null()) };
+        if window.is_null() {
+            break;
+        }
+        let mut pid = 0;
+        // SAFETY: `pid` reçoit l'identifiant du processus.
+        unsafe { GetWindowThreadProcessId(window, &mut pid) };
+        // Le Riot Client a déjà utilisé la même classe de fenêtre : on vérifie le programme.
+        if pid != 0 && std::mem::replace(&mut last, pid) != pid && is_ux(pid) {
+            return Some(pid);
+        }
+    }
+    let mut scanned = SCANNED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, pid)) = *scanned
+        && at.elapsed() < std::time::Duration::from_secs(30)
+    {
+        return pid.filter(|p| is_ux(*p));
+    }
+    let pid = find_process(UX);
+    *scanned = Some((std::time::Instant::now(), pid));
+    pid
+}
+
+/// Chemin du programme d'un processus.
+fn process_path(pid: u32) -> Option<PathBuf> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::*;
+    // SAFETY: poignée du processus ouverte puis fermée ; tampon de taille fixe.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut size = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut size);
+        CloseHandle(process);
+        (ok != 0).then(|| PathBuf::from(String::from_utf16_lossy(&buf[..size as usize])))
+    }
 }
 
 /// Un processus de ce nom (« LeagueClientUx.exe »…) tourne-t-il ?
@@ -191,33 +346,27 @@ pub fn modes(queues: &Value) -> Vec<Value> {
 /// Dossier d'installation de League, d'après le processus LeagueClientUx.exe en cours.
 /// Aucun processus : League n'est pas lancé (on ne lit pas un vieux lockfile).
 fn league_dir() -> Option<PathBuf> {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::*;
-
-    let pid = find_process("LeagueClientUx.exe")?;
-    // SAFETY: poignée du processus ouverte puis fermée ; tampon de taille fixe.
-    unsafe {
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if process.is_null() {
-            // Processus trouvé mais illisible : on tente le dossier par défaut.
-            return Some(PathBuf::from(r"C:\Riot Games\League of Legends"));
-        }
-        let mut buf = [0u16; 1024];
-        let mut size = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut size);
-        CloseHandle(process);
-        if ok == 0 {
-            return Some(PathBuf::from(r"C:\Riot Games\League of Legends"));
-        }
-        let exe = PathBuf::from(String::from_utf16_lossy(&buf[..size as usize]));
-        exe.parent().map(PathBuf::from)
-    }
+    let pid = league_ux()?;
+    // Processus trouvé mais illisible : on tente le dossier par défaut.
+    let exe = process_path(pid).unwrap_or_else(|| PathBuf::from(r"C:\Riot Games\League of Legends\LeagueClientUx.exe"));
+    exe.parent().map(PathBuf::from)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn fermeture_vue_tout_de_suite() {
+        let mut child = std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let window = Process::of(child.id()).unwrap();
+        assert!(!window.closed_within(50));
+        child.kill().unwrap();
+        let t = std::time::Instant::now();
+        assert!(window.closed_within(5000));
+        assert!(t.elapsed().as_millis() < 1000);
+    }
 
     #[test]
     fn modes_dans_l_ordre_du_client() {

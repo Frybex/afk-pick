@@ -11,11 +11,15 @@ mod http;
 mod images;
 mod install;
 mod lcu;
+mod live;
+mod mem;
 mod riot;
 mod server;
+mod slim;
 mod state;
 mod tray;
 mod update;
+mod watch;
 mod wire;
 #[cfg(all(test, local_bench))]
 #[path = "../bench/bench.rs"]
@@ -30,6 +34,10 @@ pub const URL: &str = "http://127.0.0.1:8777";
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let has = |flag: &str| args.iter().any(|a| a == flag);
+
+    if has(watch::ARG) {
+        return watch::wait(&args);
+    }
 
     // Déjà installé ailleurs (on a relancé le fichier téléchargé) : on ouvre la copie installée.
     let start = install::start(&args);
@@ -76,9 +84,10 @@ fn main() {
         shared.log("Installé : tape « AFK Pick » dans Windows pour le rouvrir");
     }
     // Copie de test (--here) : on ne touche pas au démarrage de Windows de la vraie copie.
-    if !has("--here") {
-        autostart::refresh();
-    }
+    let guard = (!has("--here")).then(|| {
+        autostart::refresh(shared.config().0.with_league);
+        watch::start()
+    });
     // « Ouvrir League quand AFK Pick se lance » (pas après une mise à jour ou l'installation).
     if shared.config().0.launch_league && !has("--updated") && !has("--installed") && !lcu::league_running() {
         match riot::launch_league() {
@@ -95,8 +104,9 @@ fn main() {
     }
     {
         let (shared, lcu) = (shared.clone(), lcu.clone());
-        std::thread::spawn(move || bot::run(&lcu, &shared));
+        std::thread::spawn(move || bot::run(&lcu, &shared, guard));
     }
+    history::spawn(shared.clone(), lcu.clone());
     std::thread::spawn(tray::run);
     app::run(has("--show") || (!has("--no-browser") && !has("--updated")));
 }

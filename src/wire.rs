@@ -237,7 +237,8 @@ pub fn encode_config(buf: &mut Vec<u8>, c: &Config) {
             rmask |= 1 << i;
         }
     }
-    buf.push(rmask);
+    // Bit 7 : ouvrir AFK Pick avec League (les autres interrupteurs remplissent déjà leur octet).
+    buf.push(rmask | ((c.with_league as u8) << 7));
 
     let non_empty: Vec<(u8, &[i64])> = c
         .champs
@@ -280,6 +281,11 @@ pub fn encode_config(buf: &mut Vec<u8>, c: &Config) {
             put_str(buf, &p.name);
         }
     }
+
+    put_uleb(buf, c.hidden_modes.len() as u64);
+    for &id in &c.hidden_modes {
+        put_uleb(buf, id.max(0) as u64);
+    }
 }
 
 #[cfg(test)]
@@ -307,6 +313,7 @@ pub fn decode_config(r: &mut Reader<'_>) -> Option<Config> {
     let roles = [ROLES[r0].to_string(), ROLES[r1].to_string()];
 
     let rmask = r.u8()?;
+    let with_league = rmask >> 7 != 0;
     let mut random = BTreeSet::new();
     for (i, key) in LIST_KEYS.iter().enumerate().take(6) {
         if rmask & (1 << i) != 0 {
@@ -375,6 +382,11 @@ pub fn decode_config(r: &mut Reader<'_>) -> Option<Config> {
         }
     }
 
+    let mut hidden_modes = BTreeSet::new();
+    for _ in 0..r.uleb()? {
+        hidden_modes.insert(r.uleb()? as i64);
+    }
+
     Some(Config {
         enabled,
         roles,
@@ -384,10 +396,12 @@ pub fn decode_config(r: &mut Reader<'_>) -> Option<Config> {
         spells,
         flash,
         launch_league,
+        with_league,
         hide_in_game,
         runes_when_off,
         auto_update,
         random,
+        hidden_modes,
     })
 }
 
@@ -408,6 +422,7 @@ pub fn apply_config_patch(cfg: &mut Config, data: &[u8]) -> Option<()> {
                 3 => cfg.hide_in_game = val,
                 4 => cfg.runes_when_off = val,
                 5 => cfg.auto_update = val,
+                6 => cfg.with_league = val,
                 _ => return None,
             }
         }
@@ -519,6 +534,15 @@ pub fn apply_config_patch(cfg: &mut Config, data: &[u8]) -> Option<()> {
                 if mask & (1 << i) != 0 {
                     cfg.random.insert(key.to_string());
                 }
+            }
+        }
+        // 0x08 : mode de jeu masqué ou affiché dans le menu (3-4 octets)
+        0x08 => {
+            let id = i64::try_from(r.uleb()?).ok().filter(|id| *id > 0)?;
+            if r.u8()? != 0 {
+                cfg.hidden_modes.insert(id);
+            } else {
+                cfg.hidden_modes.remove(&id);
             }
         }
         _ => return None,
@@ -804,7 +828,7 @@ pub fn encode_history(v: &Value) -> Vec<u8> {
     let mut buf = Vec::with_capacity(512);
     let live = v["live"].as_bool().unwrap_or(false);
     let acc = v["account"].as_object();
-    buf.push((live as u8) | ((acc.is_some() as u8) << 1));
+    buf.push((live as u8) | ((acc.is_some() as u8) << 1) | (((v["loading"] == true) as u8) << 2));
     let Some(acc) = acc else { return buf };
 
     put_uuid_or_str(&mut buf, acc.get("puuid").and_then(Value::as_str).unwrap_or(""));
@@ -815,6 +839,7 @@ pub fn encode_history(v: &Value) -> Vec<u8> {
     for a in accounts {
         put_uuid_or_str(&mut buf, a["puuid"].as_str().unwrap_or(""));
         put_str(&mut buf, a["name"].as_str().unwrap_or(""));
+        encode_rank_opt(&mut buf, Some(&a["rank"]));
     }
 
     encode_rank_opt(&mut buf, v["ranks"].get("solo"));
@@ -878,6 +903,33 @@ pub fn encode_history(v: &Value) -> Vec<u8> {
     buf
 }
 
+/// Joueurs d'une partie pour `GET /api/g`. Drapeaux : 1 allié, 2 toi, 4 rang connu, 8 classé.
+pub fn encode_game(v: &Value) -> Vec<u8> {
+    let players = v["players"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let mut buf = Vec::with_capacity(players.len() * 40 + 1);
+    put_uleb(&mut buf, players.len() as u64);
+    for p in players {
+        let rank = &p["rank"];
+        let tier = rank["tier"].as_str().unwrap_or("");
+        buf.push(
+            (p["ally"] == true) as u8
+                | (((p["me"] == true) as u8) << 1)
+                | ((rank.is_object() as u8) << 2)
+                | (((!tier.is_empty()) as u8) << 3),
+        );
+        put_str(&mut buf, p["name"].as_str().unwrap_or(""));
+        put_str(&mut buf, p["tag"].as_str().unwrap_or(""));
+        for key in ["champ", "k", "d", "a", "cs", "dmg"] {
+            put_uleb(&mut buf, p[key].as_i64().unwrap_or(0).max(0) as u64);
+        }
+        if !tier.is_empty() {
+            buf.push(pack_tier_div(tier, rank["division"].as_str().unwrap_or("")));
+            put_uleb(&mut buf, rank["lp"].as_i64().unwrap_or(0).max(0) as u64);
+        }
+    }
+    buf
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -905,6 +957,7 @@ mod tests {
         c.champs.insert("BAN".into(), vec![11, 420]);
         c.flash = Some(0);
         c.random.insert("JUNGLE".into());
+        c.hidden_modes.extend([480, 1750, 2400]);
         c.spells.insert("JUNGLE:254".into(), [4, 11]);
         c.runes
             .entry("0a1b2c3d-4e5f-5a6b-8c7d-9e0f1a2b3c4d".into())
@@ -947,6 +1000,12 @@ mod tests {
         let mut bin = Vec::new();
         encode_config(&mut bin, &c);
         assert!(!decode_config(&mut Reader::new(&bin)).unwrap().auto_update);
+        // Ouvrir AFK Pick avec League (3 octets)
+        assert!(!c.with_league && apply_config_patch(&mut c, &[0x01, 6, 1]).is_some());
+        let mut bin = Vec::new();
+        encode_config(&mut bin, &c);
+        let back = decode_config(&mut Reader::new(&bin)).unwrap();
+        assert!(back.with_league && back.random == c.random);
         // Changer rôles → TOP + UTILITY (2 octets)
         assert!(apply_config_patch(&mut c, &[0x02, 4]).is_some());
         assert_eq!(c.roles, ["TOP", "UTILITY"]);
@@ -963,5 +1022,12 @@ mod tests {
         // Au hasard sur JUNGLE (2 octets)
         assert!(apply_config_patch(&mut c, &[0x07, 1 << 1]).is_some());
         assert!(c.random.contains("JUNGLE"));
+        // Masquer l'Arena (1750) puis la remettre (4 octets) ; gardé dans le fichier de réglages
+        assert!(apply_config_patch(&mut c, &[0x08, 0xD6, 0x0D, 1]).is_some());
+        assert!(c.hidden_modes.contains(&1750));
+        assert_eq!(Config::parse(&c.to_json()).hidden_modes, c.hidden_modes);
+        assert!(apply_config_patch(&mut c, &[0x08, 0xD6, 0x0D, 0]).is_some());
+        assert!(c.hidden_modes.is_empty());
+        assert!(apply_config_patch(&mut c, &[0x08, 0, 1]).is_none());
     }
 }

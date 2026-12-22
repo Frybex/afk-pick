@@ -1,37 +1,66 @@
 //! Historique des parties, compte par compte, et LP gagnés ou perdus à chaque partie classée.
 //!
-//! Le client League donne les dernières parties du compte connecté, mais pas les LP de chaque
-//! partie. Comme les sites de stats, AFK Pick note donc ton rang au début d'une partie classée,
+//! Le client League donne les parties d'un compte, connecté ou non, par pages de 200, mais pas les LP de
+//! chaque partie. Comme les sites de stats, AFK Pick note donc ton rang au début d'une partie classée,
 //! puis à nouveau quand le client a compté le résultat : la différence, ce sont les LP de la partie.
 //! Tout est gardé sur le PC (un fichier par compte) pour revoir l'historique League fermé.
 
-use crate::lcu::{Api, ApiError};
+use crate::lcu::{Api, ApiError, Lcu};
 use crate::state::Shared;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-/// Parties gardées par compte. Le client n'en donne que 20 à la fois : en les gardant ici,
-/// l'historique grandit au fil de la saison.
+/// Parties gardées par compte.
 const KEEP: usize = 3000;
 /// Le client compte parfois le résultat d'une partie classée une minute ou deux après la fin.
 const WAIT_LP: Duration = Duration::from_secs(10 * 60);
 /// Intervalles adaptatifs après fin de partie : très rapide au début (1 s → attrape les LP dès
 /// l'écran de fin), puis espacé pour ne pas saturer le client si Riot met du temps.
 const LP_BACKOFF_SECS: [u64; 8] = [1, 1, 2, 2, 3, 5, 8, 12];
-/// Délai minimum entre deux lectures LCU de l'historique complet (évite de relire 300 Ko à chaque clic).
-const REFRESH_COOLDOWN: Duration = Duration::from_secs(4);
+/// Le client ne donne jamais plus de 200 parties à la fois.
+const PAGE: i64 = 200;
+/// Après une partie, temps laissé au client pour l'ajouter à sa liste (et entre deux essais ratés).
+const SETTLE: Duration = Duration::from_secs(20);
+/// Le client garde 5 minutes sa réponse pour un compte et la redonne telle quelle, même si on demande
+/// d'autres parties (mesuré ; redemander ne prolonge pas) : la page suivante attend ce délai, pas plus.
+const CLIENT_CACHE: Duration = Duration::from_secs(301);
+/// Réponse trop vieille reçue quand même : on redemande vite, ça ne coûte presque rien au client.
+const PAGE_RETRY: Duration = Duration::from_secs(15);
+/// Un autre compte consulté n'est relu dans le client que toutes les 5 minutes.
+const OTHER_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// Un seul fil à la fois lit ou écrit les fichiers (le robot note les LP, la page relit l'historique).
 static FILES: Mutex<()> = Mutex::new(());
 /// Augmente quand l'historique change (LP notés) : la page le relit alors.
 static VERSION: AtomicU64 = AtomicU64::new(0);
-/// Cache mémoire des en-têtes de comptes (puuid, nom, vu) : évite de relire tous les fichiers à chaque appel.
-static ACCOUNTS_CACHE: Mutex<Option<Vec<(i64, String, String)>>> = Mutex::new(None);
-/// Dernier rafraîchissement LCU réussi (puuid, instant).
-static LAST_REFRESH: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+/// Comptes connus, gardés en mémoire : évite de relire tous les fichiers à chaque appel.
+static ACCOUNTS: Mutex<Option<Vec<Account>>> = Mutex::new(None);
+/// Compte non connecté que la page regarde : à relire dans le client.
+static ASKED: Mutex<Option<String>> = Mutex::new(None);
+
+#[derive(Clone)]
+struct Account {
+    puuid: String,
+    name: String,
+    /// Dernière connexion (ms).
+    seen: i64,
+    /// Rang solo/duo.
+    rank: Value,
+}
+
+impl Account {
+    fn from(puuid: &str, acc: &Value) -> Account {
+        Account {
+            puuid: puuid.into(),
+            name: acc["name"].as_str().unwrap_or("").into(),
+            seen: acc["seen"].as_i64().unwrap_or(0),
+            rank: acc["ranks"]["solo"].clone(),
+        }
+    }
+}
 
 pub fn version() -> u64 {
     VERSION.load(Ordering::Relaxed)
@@ -105,6 +134,11 @@ pub struct Tracker {
 }
 
 impl Tracker {
+    /// Une partie classée vient de finir et ses LP ne sont pas encore connus.
+    pub fn waiting(&self) -> bool {
+        self.pending.is_some() && !self.in_game
+    }
+
     /// À chaque tour du robot. Réutilise `session` déjà lue par le robot (évite un double appel LCU de ~30 Ko).
     pub fn tick(&mut self, api: &dyn Api, sh: &Shared, phase: &str, session: Option<&Value>) {
         let _ = self.step(api, sh, phase, session);
@@ -147,8 +181,6 @@ impl Tracker {
             });
             if saved {
                 VERSION.fetch_add(1, Ordering::Relaxed);
-                // Force la prochaine lecture d'historique à inclure cette partie fraîchement terminée.
-                *LAST_REFRESH.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 sh.wake();
             }
             sh.log(format!("Partie classée : {}{delta} LP", if delta >= 0 { "+" } else { "" }));
@@ -190,25 +222,229 @@ impl Tracker {
     }
 }
 
-/// L'historique à afficher : celui du compte demandé, sinon du compte connecté (relu dans le
-/// client et gardé sur le PC), sinon du dernier compte vu.
-pub fn get(sh: &Shared, api: Option<&dyn Api>, wanted: Option<&str>) -> Value {
+/// Lit les parties dans le client, sur son propre fil : une page de 200 parties prend jusqu'à 20 s.
+pub fn spawn(sh: Arc<Shared>, lcu: Arc<Lcu>) {
+    std::thread::spawn(move || {
+        let mut keeper = Keeper::default();
+        loop {
+            let seen = sh.lock().state_rev;
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| keeper.step(&*lcu, &sh)));
+            // Rien à faire avant la prochaine lecture prévue, sauf si l'état change (compte, phase…).
+            sh.wait_change(seen, keeper.rest());
+        }
+    });
+}
+
+/// Garde les parties du compte connecté (à la connexion et après chaque partie), remonte peu à peu
+/// dans ses anciennes parties, et relit les autres comptes quand on les regarde.
+#[derive(Default)]
+struct Keeper {
+    account: String,
+    /// Prochaine lecture des parties récentes, et essais ratés.
+    due: Option<Instant>,
+    tries: u32,
+    in_game: bool,
+    /// Partie la plus récente avant celle qui vient de finir : on relit jusqu'à en voir une autre.
+    before: Option<i64>,
+    /// Pour chaque compte, quand demander sa prochaine page d'anciennes parties.
+    page_at: std::collections::HashMap<String, Instant>,
+    /// Sélection ou partie en cours : rien à lire avant qu'elle finisse.
+    blocked: bool,
+    /// Autres comptes déjà relus.
+    others: std::collections::HashMap<String, Instant>,
+}
+
+impl Keeper {
+    /// Temps avant la prochaine lecture prévue.
+    fn rest(&self) -> Duration {
+        if !self.blocked && ASKED.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            return Duration::from_secs(1);
+        }
+        let next = self.due.iter().chain(self.page_at.values()).min().filter(|_| !self.blocked);
+        next.map_or(Duration::from_secs(3600), |t| t.saturating_duration_since(Instant::now())).max(Duration::from_secs(1))
+    }
+
+    fn step(&mut self, api: &dyn Api, sh: &Shared) {
+        let (connected, account, name, phase) = {
+            let s = sh.lock();
+            (s.connected, s.account.clone(), s.summoner.clone(), s.phase.clone())
+        };
+        if !connected || !valid_puuid(&account) {
+            *self = Keeper::default();
+            *ASKED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            return;
+        }
+        self.blocked = matches!(phase.as_str(), "GameStart" | "InProgress" | "Reconnect" | "ReadyCheck" | "ChampSelect");
+        let dir = dir(sh);
+        // Jamais de grosse lecture pendant une sélection ou une partie.
+        match phase.as_str() {
+            "GameStart" | "InProgress" | "Reconnect" => {
+                if !std::mem::replace(&mut self.in_game, true) {
+                    self.before = latest(&dir, &account);
+                }
+                return;
+            }
+            "ReadyCheck" | "ChampSelect" => return,
+            _ => {}
+        }
+        let now = Instant::now();
+        if account != self.account {
+            // Le compte apparaît tout de suite dans la page, ses parties arrivent ensuite.
+            with_account(&dir, &account, |acc| {
+                acc["name"] = json!(name);
+                acc["seen"] = json!(now_ms());
+            });
+            changed(sh);
+            *self = Keeper { account: account.clone(), due: Some(now), ..Keeper::default() };
+        }
+        // Un compte pas encore regardé passe dès le prochain tour (`rest` s'en sert pour dormir).
+        for a in known(&dir) {
+            self.page_at.entry(a.puuid).or_insert(now);
+        }
+        if std::mem::take(&mut self.in_game) {
+            (self.due, self.tries) = (Some(now + SETTLE), 0);
+        }
+        if self.due.is_some_and(|t| now >= t) {
+            let read = pull(api, sh, &account, false) == Ok(true);
+            let missing = self.before.is_some() && latest(&dir, &account) == self.before;
+            self.tries += 1;
+            if (read && !missing) || self.tries >= 8 {
+                (self.due, self.before) = (None, None);
+            } else {
+                // De plus en plus espacé : le client garde sa première réponse 5 minutes.
+                self.due = Some(Instant::now() + SETTLE * self.tries);
+            }
+            self.page_at.insert(account, Instant::now() + if read { CLIENT_CACHE } else { PAGE_RETRY });
+            return;
+        }
+        let asked = ASKED.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(p) = asked.filter(|p| *p != account && self.others.get(p).is_none_or(|t| t.elapsed() > OTHER_EVERY)) {
+            let read = pull(api, sh, &p, false) == Ok(true);
+            self.others.insert(p.clone(), Instant::now());
+            self.page_at.insert(p, Instant::now() + if read { CLIENT_CACHE } else { PAGE_RETRY });
+            return;
+        }
+        // Le compte connecté d'abord, puis les autres : chacun attend de son côté.
+        let ready = std::iter::once(account)
+            .chain(known(&dir).into_iter().map(|a| a.puuid))
+            .find(|p| self.page_at.get(p).is_none_or(|t| now >= *t));
+        if let Some(p) = ready {
+            let wait = if next_page(&dir, &p) < 0 {
+                // Tout est lu : on ne rouvre pas son fichier chaque seconde pour rien.
+                Duration::from_secs(3600)
+            } else if pull(api, sh, &p, true) == Ok(false) {
+                PAGE_RETRY
+            } else {
+                CLIENT_CACHE
+            };
+            self.page_at.insert(p, Instant::now() + wait);
+        }
+    }
+}
+
+/// Prévient la page que l'historique a changé.
+fn changed(sh: &Shared) {
+    VERSION.fetch_add(1, Ordering::Relaxed);
+    sh.wake();
+}
+
+/// Première partie de la prochaine page à lire : 0 rien n'a encore été lu, -1 tout est gardé.
+fn next_page(dir: &Path, puuid: &str) -> i64 {
+    let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    read(&file(dir, puuid))["next"].as_i64().unwrap_or(0)
+}
+
+/// Lit dans le client une page de parties (`older` : la suivante, sinon les plus récentes) et le rang
+/// d'un compte, et les garde. Vrai si le client a bien rendu la page demandée.
+fn pull(api: &dyn Api, sh: &Shared, puuid: &str, older: bool) -> Result<bool, ApiError> {
     let dir = dir(sh);
-    let current_acct = sh.lock().account.clone();
-    // Si l'utilisateur consulte un autre compte, inutile d'interroger le LCU pour le compte actif.
-    let viewing_other = wanted.is_some_and(|w| !w.is_empty() && w != current_acct);
-    let live = if viewing_other {
-        api.is_some().then_some(current_acct.clone()).filter(|p| valid_puuid(p))
+    let next = next_page(&dir, puuid);
+    let (from, count) = if older || next == 0 { (next.max(0), PAGE) } else { (0, 20) };
+    let path = format!("/lol-match-history/v1/products/lol/{puuid}/matches?begIndex={from}&endIndex={}", from + count - 1);
+    let list = api.get_patient(&path)?.ok_or(ApiError::Http(404))?;
+    let raw = list["games"]["games"].as_array().ok_or(ApiError::Http(0))?;
+    // Le client redonne parfois sa réponse d'avant, pour d'autres parties que celles demandées.
+    let asked = list["games"]["gameIndexBegin"] == from
+        && (count != PAGE || list["games"]["gameIndexEnd"] == from + count - 1);
+    if older && !asked {
+        return Ok(false);
+    }
+
+    let queues = cached_queues(sh, api);
+    let games: Vec<Value> = raw.iter().filter_map(|g| game(g, &queues)).collect();
+    let connected = sh.lock().account == puuid;
+    let stats = api.get(&format!("/lol-ranked/v1/ranked-stats/{puuid}")).ok().flatten();
+    let name = if connected {
+        None
     } else {
-        api.and_then(|api| refresh_cached(sh, api, &dir).ok())
+        let who = api.get(&format!("/lol-summoner/v2/summoners/puuid/{puuid}")).ok().flatten().unwrap_or_default();
+        who["gameName"].as_str().filter(|n| !n.is_empty()).map(String::from)
     };
-    let accounts = accounts(&dir);
-    let known = |p: &&str| accounts.iter().any(|a| a["puuid"] == *p);
+    with_account(&dir, puuid, |acc| {
+        if let Some(name) = name {
+            acc["name"] = json!(name);
+        }
+        if let Some(stats) = &stats {
+            let rank = |q: &str, key: &str| {
+                let v = &stats["queueMap"][q];
+                let r = Rank::from(v);
+                if r.tier.is_empty() {
+                    return Value::Null;
+                }
+                let (mut j, old) = (r.to_json(), &acc["ranks"][key]);
+                let wins = v["wins"].as_i64().unwrap_or(0);
+                let mut losses = v["losses"].as_i64().unwrap_or(0);
+                // Le client cache les défaites (0) d'un compte non connecté : celles qu'on avait
+                // restent justes tant que rien n'a été joué.
+                if !connected && old["wins"] == wins && old["lp"] == r.lp {
+                    losses = losses.max(old["losses"].as_i64().unwrap_or(0));
+                }
+                j["wins"] = json!(wins);
+                j["losses"] = json!(losses);
+                j
+            };
+            let ranks = json!({ "solo": rank("RANKED_SOLO_5x5", "solo"), "flex": rank("RANKED_FLEX_SR", "flex") });
+            acc["ranks"] = ranks;
+        }
+        let old = acc["games"].as_array().cloned().unwrap_or_default();
+        if count == PAGE && asked {
+            let done = (raw.len() as i64) < PAGE || (from + PAGE) as usize >= KEEP;
+            acc["next"] = json!(if done { -1 } else { from + PAGE });
+        } else if count != PAGE && asked && !games.is_empty() && !games.iter().any(|g| old.iter().any(|o| o["id"] == g["id"])) {
+            // Plus de 20 parties jouées sans AFK Pick : on reprend tout depuis le début.
+            acc["next"] = json!(0);
+        }
+        acc["games"] = Value::Array(merge(old, games));
+    });
+    changed(sh);
+    crate::mem::soil();
+    Ok(asked)
+}
+
+/// L'historique à afficher, gardé sur le PC : celui du compte demandé, sinon du compte connecté,
+/// sinon du dernier compte vu.
+pub fn get(sh: &Shared, wanted: Option<&str>) -> Value {
+    let dir = dir(sh);
+    let (connected, current) = {
+        let s = sh.lock();
+        (s.connected, s.account.clone())
+    };
+    let list = known(&dir);
+    let find = |p: &str| list.iter().find(|a| a.puuid == p).map(|a| a.puuid.clone());
     let puuid = wanted
-        .filter(known)
-        .map(String::from)
-        .or_else(|| live.clone())
-        .or_else(|| accounts.first().and_then(|a| a["puuid"].as_str()).map(String::from));
+        .and_then(find)
+        .or_else(|| if connected { find(&current) } else { None })
+        .or_else(|| list.first().map(|a| a.puuid.clone()));
+    if connected && puuid.as_ref().is_some_and(|p| *p != current) {
+        *ASKED.lock().unwrap_or_else(|e| e.into_inner()) = puuid.clone();
+        sh.wake();
+    }
+    let accounts: Vec<Value> = list
+        .iter()
+        .map(|a| {
+            json!({ "puuid": a.puuid, "name": a.name, "rank": a.rank })
+        })
+        .collect();
     let Some(puuid) = puuid else {
         return json!({ "live": false, "account": null, "accounts": [], "ranks": {}, "games": [] });
     };
@@ -231,32 +467,14 @@ pub fn get(sh: &Shared, api: Option<&dyn Api>, wanted: Option<&str>) -> Value {
         })
         .collect();
     json!({
-        "live": live.as_deref() == Some(puuid.as_str()),
+        "live": connected && puuid == current,
+        // Première lecture en cours : la page le dit au lieu d'afficher une liste vide.
+        "loading": connected && acc["next"].as_i64().unwrap_or(0) == 0,
         "account": { "puuid": puuid, "name": acc["name"] },
         "accounts": accounts,
         "ranks": acc["ranks"],
         "games": games,
     })
-}
-
-/// Évite de refaire 3-4 appels LCU (~300 Ko) si on vient juste de rafraîchir le même compte.
-fn refresh_cached(sh: &Shared, api: &dyn Api, dir: &Path) -> Result<String, ApiError> {
-    let cur = sh.lock().account.clone();
-    if valid_puuid(&cur)
-        && let Some((ref p, t)) = *LAST_REFRESH.lock().unwrap_or_else(|e| e.into_inner())
-        && *p == cur
-        && t.elapsed() < REFRESH_COOLDOWN
-    {
-        return Ok(cur);
-    }
-    let puuid = refresh(sh, api, dir)?;
-    *LAST_REFRESH.lock().unwrap_or_else(|e| e.into_inner()) = Some((puuid.clone(), Instant::now()));
-    Ok(puuid)
-}
-
-/// Réinitialise le cache de rafraîchissement (appelé à la fin d'une partie).
-pub fn invalidate_refresh() {
-    *LAST_REFRESH.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// Files de jeu LCU mises en cache pour toute la session (~100 Ko économisés à chaque appel).
@@ -271,74 +489,99 @@ pub fn cached_queues(sh: &Shared, api: &dyn Api) -> std::sync::Arc<Value> {
     q
 }
 
-/// Relit dans le client les dernières parties et le rang du compte connecté, et les garde.
-/// Lecture incrémentale : si le compte a déjà des parties locales, on ne demande d'abord que
-/// les 5 dernières (~4× moins de données), et on ne demande les 20 que s'il y a un trou.
-fn refresh(sh: &Shared, api: &dyn Api, dir: &Path) -> Result<String, ApiError> {
-    let (cached_puuid, cached_name) = {
-        let s = sh.lock();
-        (s.account.clone(), s.summoner.clone())
-    };
-    let (puuid, name) = if valid_puuid(&cached_puuid) && !cached_name.is_empty() {
-        (cached_puuid, cached_name)
-    } else {
-        let me = api.get("/lol-summoner/v1/current-summoner")?.unwrap_or_default();
-        let puuid = me["puuid"].as_str().filter(|p| valid_puuid(p)).ok_or(ApiError::Http(0))?.to_string();
-        let name = match (me["gameName"].as_str().filter(|s| !s.is_empty()), me["tagLine"].as_str().filter(|s| !s.is_empty())) {
-            (Some(n), Some(t)) => format!("{n}#{t}"),
-            (Some(n), None) => n.to_string(),
-            _ => me["displayName"].as_str().unwrap_or("").to_string(),
-        };
-        (puuid, name)
-    };
+/// Dernière partie gardée d'un compte.
+fn latest(dir: &Path, puuid: &str) -> Option<i64> {
+    let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    read(&file(dir, puuid))["games"].as_array()?.first()?["id"].as_i64()
+}
 
-    // Dernière partie déjà connue sur ce PC ?
-    let latest_known: Option<i64> = {
+/// Les joueurs d'une partie, vus depuis un compte. Le client répond vite pour la partie, mais met
+/// jusqu'à une seconde pour les dix rangs : la page demande d'abord sans (`ranks` faux), puis avec.
+/// Une fois complète, la partie est gardée sur le PC pour la revoir League fermé.
+pub fn detail(sh: &Shared, api: Option<&(dyn Api + Sync)>, id: i64, wanted: Option<&str>, ranks: bool) -> Option<Value> {
+    let account = wanted.filter(|p| valid_puuid(p)).map(String::from).unwrap_or_else(|| sh.lock().account.clone());
+    let dir = dir(sh).join("games");
+    let path = dir.join(format!("{id}.json"));
+    let saved = read(&path);
+    if saved["players"].is_array() {
+        return Some(seen_by(saved, &account));
+    }
+    let api = api?;
+    let g = api.get(&format!("/lol-match-history/v1/games/{id}")).ok()??;
+    let mut players = players(&g)?;
+    if ranks {
+        let queue = ranked_queue(g["queueId"].as_i64().unwrap_or(0)).unwrap_or("RANKED_SOLO_5x5");
+        std::thread::scope(|s| {
+            for p in &mut players {
+                s.spawn(move || {
+                    if let Some(rank) = player_rank(api, p["puuid"].as_str().unwrap_or(""), queue) {
+                        p["rank"] = rank;
+                    }
+                });
+            }
+        });
+    }
+    let complete = players.iter().all(|p| !p["rank"].is_null());
+    let game = json!({ "players": players });
+    if complete {
+        let tmp = path.with_extension("json.tmp");
+        let _ = std::fs::create_dir_all(&dir);
         let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
-        let p = file(dir, &puuid);
-        p.exists().then(|| read(&p)["games"].as_array().and_then(|a| a.first()).and_then(|g| g["id"].as_i64())).flatten()
-    };
-
-    let mut list = if latest_known.is_some() {
-        api.get("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=4")?.unwrap_or_default()
-    } else {
-        api.get("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19")?.unwrap_or_default()
-    };
-    // Si plus de 4 parties ont été jouées hors d'AFK Pick, on complète avec les 20 dernières.
-    if let Some(known_id) = latest_known {
-        let arr = list["games"]["games"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-        if arr.len() >= 5 && !arr.iter().any(|g| g["gameId"].as_i64() == Some(known_id)) {
-            list = api
-                .get("/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19")?
-                .unwrap_or_default();
+        if std::fs::write(&tmp, game.to_string()).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
         }
     }
+    Some(seen_by(game, &account))
+}
 
-    let queues = cached_queues(sh, api);
-    let stats = api.get("/lol-ranked/v1/current-ranked-stats").ok().flatten();
-    let games: Vec<Value> =
-        list["games"]["games"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|g| game(g, &queues)).collect();
-    with_account(dir, &puuid, |acc| {
-        acc["name"] = json!(name);
-        acc["seen"] = json!(now_ms());
-        if let Some(stats) = &stats {
-            // Avec les victoires et défaites de la saison, comptées par le client.
-            let rank = |q: &str| {
-                let v = &stats["queueMap"][q];
-                let r = Rank::from(v);
-                (!r.tier.is_empty()).then(|| {
-                    let mut j = r.to_json();
-                    j["wins"] = json!(v["wins"].as_i64().unwrap_or(0));
-                    j["losses"] = json!(v["losses"].as_i64().unwrap_or(0));
-                    j
-                })
-            };
-            acc["ranks"] = json!({ "solo": rank("RANKED_SOLO_5x5"), "flex": rank("RANKED_FLEX_SR") });
-        }
-        let old = acc["games"].as_array().cloned().unwrap_or_default();
-        acc["games"] = Value::Array(merge(old, games));
-    });
-    Ok(puuid)
+/// Rang actuel d'un joueur (le client ne garde pas celui du jour de la partie). `{}` : non classé ;
+/// rien : le client n'a pas répondu.
+fn player_rank(api: &dyn Api, puuid: &str, queue: &str) -> Option<Value> {
+    // Bot, ou joueur caché par Riot.
+    if !valid_puuid(puuid) || puuid.bytes().all(|c| c == b'0' || c == b'-') {
+        return Some(json!({}));
+    }
+    let stats = api.get(&format!("/lol-ranked/v1/ranked-stats/{puuid}")).ok()?.unwrap_or_default();
+    let rank = Rank::from(&stats["queueMap"][queue]);
+    Some(if rank.tier.is_empty() { json!({}) } else { rank.to_json() })
+}
+
+/// Joueurs d'une partie du client, réduits à ce qu'on affiche.
+fn players(g: &Value) -> Option<Vec<Value>> {
+    let ids = g["participantIdentities"].as_array()?;
+    let list: Vec<Value> = g["participants"]
+        .as_array()?
+        .iter()
+        .map(|p| {
+            let who = ids.iter().find(|i| i["participantId"] == p["participantId"]).map_or(&Value::Null, |i| &i["player"]);
+            let s = &p["stats"];
+            let n = |k: &str| s[k].as_i64().unwrap_or(0);
+            let text = |k: &str| who[k].as_str().unwrap_or("");
+            let name = if text("gameName").is_empty() { text("summonerName") } else { text("gameName") };
+            // Arena : plusieurs petites équipes au lieu de deux.
+            let team = if n("playerSubteamId") > 0 { n("playerSubteamId") } else { p["teamId"].as_i64().unwrap_or(0) };
+            json!({
+                "puuid": text("puuid"), "name": name, "tag": text("tagLine"), "team": team,
+                "champ": p["championId"].as_i64().unwrap_or(0),
+                "k": n("kills"), "d": n("deaths"), "a": n("assists"),
+                "cs": n("totalMinionsKilled") + n("neutralMinionsKilled"),
+                "dmg": n("totalDamageDealtToChampions"),
+                "rank": null,
+            })
+        })
+        .collect();
+    (!list.is_empty()).then_some(list)
+}
+
+/// Marque le joueur du compte et ses alliés (deux de tes comptes peuvent être dans la même partie).
+fn seen_by(mut game: Value, account: &str) -> Value {
+    let Some(list) = game["players"].as_array_mut() else { return game };
+    let team = list.iter().find(|p| p["puuid"] == account).or(list.first()).map(|p| p["team"].clone());
+    for p in list {
+        p["me"] = json!(p["puuid"] == account);
+        p["ally"] = json!(Some(&p["team"]) == team.as_ref());
+    }
+    game
 }
 
 /// Une partie du client, réduite à ce qu'on affiche.
@@ -394,26 +637,26 @@ fn merge(old: Vec<Value>, new: Vec<Value>) -> Vec<Value> {
     all
 }
 
-/// Comptes déjà vus sur ce PC, le dernier connecté d'abord (mis en cache en mémoire).
-fn accounts(dir: &Path) -> Vec<Value> {
-    let mut cache = ACCOUNTS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let list = cache.get_or_insert_with(|| {
-        let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
-        let mut l: Vec<(i64, String, String)> = std::fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|e| {
-                let name = e.file_name().to_string_lossy().into_owned();
-                let puuid = name.strip_suffix(".json").filter(|p| valid_puuid(p))?.to_string();
-                let acc = read(&e.path());
-                Some((acc["seen"].as_i64().unwrap_or(0), puuid, acc["name"].as_str().unwrap_or("").to_string()))
-            })
-            .collect();
-        l.sort_by_key(|(seen, _, _)| std::cmp::Reverse(*seen));
-        l
-    });
-    list.iter().map(|(_, puuid, name)| json!({ "puuid": puuid, "name": name })).collect()
+/// Comptes connus sur ce PC, le dernier connecté d'abord.
+fn known(dir: &Path) -> Vec<Account> {
+    let mut cache = ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    cache
+        .get_or_insert_with(|| {
+            let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            let mut l: Vec<Account> = std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    let puuid = name.strip_suffix(".json").filter(|p| valid_puuid(p))?;
+                    Some(Account::from(puuid, &read(&e.path())))
+                })
+                .collect();
+            l.sort_by_key(|a| std::cmp::Reverse(a.seen));
+            l
+        })
+        .clone()
 }
 
 fn lp_map(acc: &mut Value) -> &mut Map<String, Value> {
@@ -425,7 +668,7 @@ fn lp_map(acc: &mut Value) -> &mut Map<String, Value> {
 
 /// Lit, change puis réécrit le fichier d'un compte. Renvoie false si l'écriture a échoué.
 fn with_account(dir: &Path, puuid: &str, change: impl FnOnce(&mut Value)) -> bool {
-    let (ok, seen, name) = {
+    let (ok, account) = {
         let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
         let path = file(dir, puuid);
         let mut acc = read(&path);
@@ -437,18 +680,14 @@ fn with_account(dir: &Path, puuid: &str, change: impl FnOnce(&mut Value)) -> boo
         let tmp = path.with_extension("json.tmp");
         let ok = serde_json::to_vec(&acc)
             .is_ok_and(|text| std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_ok());
-        (ok, acc["seen"].as_i64().unwrap_or(0), acc["name"].as_str().unwrap_or("").to_string())
+        (ok, Account::from(puuid, &acc))
     };
     if ok
-        && let Some(list) = ACCOUNTS_CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
+        && let Some(list) = ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
     {
-        if let Some(entry) = list.iter_mut().find(|(_, p, _)| p == puuid) {
-            entry.0 = seen;
-            entry.2 = name;
-        } else {
-            list.push((seen, puuid.to_string(), name));
-        }
-        list.sort_by_key(|(s, _, _)| std::cmp::Reverse(*s));
+        list.retain(|a| a.puuid != puuid);
+        list.push(account);
+        list.sort_by_key(|a| std::cmp::Reverse(a.seen));
     }
     ok
 }
@@ -520,6 +759,123 @@ mod tests {
         let mut normal = g.clone();
         normal["queueId"] = json!(400);
         assert_eq!(game(&normal, &queues).unwrap()["mode"], "Normale (draft)");
+    }
+
+    /// Client League avec une partie à deux joueurs et un bot ; `ranked` faux : les rangs ne répondent pas.
+    struct Fake {
+        ranked: bool,
+    }
+
+    const ME: &str = "8be8f8d9-1917-56f6-ab98-e4282c7a89dd";
+    const FOE: &str = "0a1b2c3d-4e5f-5a6b-8c7d-9e0f1a2b3c4d";
+
+    impl Api for Fake {
+        fn call(&self, _: &str, path: &str, _: Option<&Value>) -> Result<Option<Value>, ApiError> {
+            let player = |id: i64, team: i64, champ: i64| json!({ "participantId": id, "teamId": team, "championId": champ,
+                "stats": { "kills": id, "deaths": 2, "assists": 3, "totalMinionsKilled": 100, "neutralMinionsKilled": 20,
+                    "totalDamageDealtToChampions": 28576 } });
+            Ok(match path {
+                "/lol-match-history/v1/games/7" => Some(json!({ "queueId": 440,
+                    "participants": [player(1, 100, 875), player(2, 200, 59), player(3, 200, 122)],
+                    "participantIdentities": [
+                        { "participantId": 2, "player": { "puuid": ME, "gameName": "Moi", "tagLine": "EUW" } },
+                        { "participantId": 1, "player": { "puuid": FOE, "gameName": "Lui", "tagLine": "1234" } },
+                        { "participantId": 3, "player": { "puuid": "", "gameName": "", "summonerName": "" } }] })),
+                p if p.starts_with("/lol-ranked/") && !self.ranked => return Err(ApiError::Http(500)),
+                p if p.ends_with(ME) => Some(json!({ "queueMap": {
+                    "RANKED_SOLO_5x5": { "tier": "GOLD", "division": "I", "leaguePoints": 1 },
+                    "RANKED_FLEX_SR": { "tier": "BRONZE", "division": "II", "leaguePoints": 12 } } })),
+                _ => None,
+            })
+        }
+    }
+
+    #[test]
+    fn joueurs_d_une_partie_puis_gardes_league_ferme() {
+        let root = std::env::temp_dir().join(format!("afk-pick-detail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let sh = Shared::new(root.join("config.json"));
+        let saved = root.join("history").join("games").join("7.json");
+
+        // Sans les rangs, ou si le client ne les donne pas : affichée, mais pas gardée.
+        let first = detail(&sh, Some(&Fake { ranked: true }), 7, Some(ME), false).unwrap();
+        assert!(first["players"][1]["rank"].is_null());
+        assert!(detail(&sh, Some(&Fake { ranked: false }), 7, Some(ME), true).unwrap()["players"][1]["rank"].is_null());
+        assert!(!saved.exists());
+
+        detail(&sh, Some(&Fake { ranked: true }), 7, Some(ME), true).unwrap();
+        // League fermé : relue sur le PC. Partie flex : c'est le rang flex.
+        let g = detail(&sh, None, 7, Some(ME), true).unwrap();
+        let p = g["players"].as_array().unwrap();
+        assert_eq!((&p[0]["name"], &p[0]["ally"], &p[0]["rank"]), (&json!("Lui"), &json!(false), &json!({})));
+        assert_eq!((&p[1]["name"], &p[1]["me"], &p[1]["cs"]), (&json!("Moi"), &json!(true), &json!(120)));
+        assert_eq!(p[1]["rank"], json!({ "tier": "BRONZE", "division": "II", "lp": 12 }));
+        assert_eq!((&p[2]["ally"], &p[2]["rank"]), (&json!(true), &json!({})));
+        // Vue depuis l'autre compte, les équipes s'inversent.
+        assert_eq!(detail(&sh, None, 7, Some(FOE), true).unwrap()["players"][0]["me"], true);
+        assert!(detail(&sh, None, 8, Some(ME), true).is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Client qui a `total` parties (la plus récente a le plus grand numéro) et garde en mémoire sa
+    /// première réponse, comme le vrai.
+    struct Pages {
+        total: std::cell::Cell<i64>,
+        cache: std::cell::RefCell<Option<Value>>,
+    }
+
+    impl Api for Pages {
+        fn call(&self, _: &str, path: &str, _: Option<&Value>) -> Result<Option<Value>, ApiError> {
+            let Some((_, q)) = path.split_once("matches?begIndex=") else {
+                return Ok(None);
+            };
+            let (beg, end) = q.split_once("&endIndex=").unwrap();
+            let (beg, end): (i64, i64) = (beg.parse().unwrap(), end.parse().unwrap());
+            let total = self.total.get();
+            let reply = self.cache.borrow_mut().get_or_insert_with(|| {
+                let games: Vec<Value> = (beg..=end)
+                    .filter(|i| *i < total)
+                    .map(|i| json!({ "gameId": total - i, "gameCreation": total - i, "participants": [{ "championId": 1 }] }))
+                    .collect();
+                json!({ "games": { "gameIndexBegin": beg, "gameIndexEnd": end, "games": games } })
+            }).clone();
+            Ok(Some(reply))
+        }
+    }
+
+    #[test]
+    fn toutes_les_parties_page_par_page() {
+        let root = std::env::temp_dir().join(format!("afk-pick-pages-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let sh = Shared::new(root.join("config.json"));
+        sh.lock().account = ME.into();
+        let api = Pages { total: 230.into(), cache: None.into() };
+        let count = || read(&file(&dir(&sh), ME))["games"].as_array().map_or(0, Vec::len);
+        let next = || next_page(&dir(&sh), ME);
+        let forget = || *api.cache.borrow_mut() = None;
+
+        assert_eq!((pull(&api, &sh, ME, false), count(), next()), (Ok(true), 200, 200));
+        // Le client redonne sa réponse d'avant : la page suivante reste à lire.
+        assert_eq!((pull(&api, &sh, ME, true), count(), next()), (Ok(false), 200, 200));
+        // Même chose avec une vieille page quand on demande les plus récentes : rien à relire pour autant.
+        forget();
+        api.get_patient(&format!("/lol-match-history/v1/products/lol/{ME}/matches?begIndex=200&endIndex=399")).unwrap();
+        assert_eq!((pull(&api, &sh, ME, false), count(), next()), (Ok(false), 230, 200));
+        forget();
+        assert_eq!((pull(&api, &sh, ME, true), count(), next()), (Ok(true), 230, -1));
+        // Une partie de plus : seulement les plus récentes.
+        forget();
+        api.total.set(231);
+        assert_eq!((pull(&api, &sh, ME, false), count(), next()), (Ok(true), 231, -1));
+        // 50 parties jouées sans AFK Pick : il y a un trou, on relit tout.
+        forget();
+        api.total.set(281);
+        assert_eq!((pull(&api, &sh, ME, false), next()), (Ok(true), 0));
+        forget();
+        assert_eq!((pull(&api, &sh, ME, true), count(), next()), (Ok(true), 281, 200));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

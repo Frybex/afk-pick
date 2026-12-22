@@ -350,10 +350,19 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
         }
         // Historique en binaire (~7x à ~10x plus léger).
         ("GET", "/api/h") => {
-            let wanted = rq.query("account");
-            let api: Option<&dyn Api> = sh.connected().then_some(lcu as &dyn Api);
-            let bin = crate::wire::encode_history(&crate::history::get(sh, api, wanted));
+            let bin = crate::wire::encode_history(&crate::history::get(sh, rq.query("account")));
             send_bin(out, rq, &bin, None)
+        }
+        // Joueurs d'une partie de l'historique (r=1 : avec leurs rangs, plus lents à venir).
+        ("GET", "/api/g") => {
+            let id = rq.query("id").and_then(|v| v.parse::<i64>().ok()).filter(|id| *id > 0);
+            let api = sh.connected().then_some(lcu as &(dyn Api + Sync));
+            let game = id.and_then(|id| crate::history::detail(sh, api, id, rq.query("account"), rq.query("r") == Some("1")));
+            match game {
+                Some(g) => send_bin(out, rq, &crate::wire::encode_game(&g), None),
+                None if api.is_none() => send_json(out, rq, 503, &json!({ "error": "Lance League pour voir les joueurs de cette partie" })),
+                None => send_json(out, rq, 503, &json!({ "error": "League n'a pas donné cette partie" })),
+            }
         }
         // Runes en binaire (table d'icônes dédupliquée + UUID 16 octets).
         ("GET", "/api/r") => match fetch_runes(sh, lcu) {
@@ -404,7 +413,15 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
         }
         // Patch binaire d'un clic sur la config (2 à 30 octets → réponse 204 0 octet !).
         ("POST", "/api/cfg") => match sh.patch_config(&rq.body) {
-            Some(_) => send_204(out, rq),
+            Some(_) => {
+                // « Ouvrir AFK Pick quand League se lance » : il faut aussi prévenir Windows.
+                if let [1, 6, on, ..] = rq.body[..]
+                    && !crate::autostart::set(crate::autostart::is_on(), on != 0)
+                {
+                    return send_json(out, rq, 500, &json!({ "error": "Windows a refusé ce réglage" }));
+                }
+                send_204(out, rq)
+            }
             None => send_json(out, rq, 400, &json!({ "error": "réglages invalides" })),
         },
         // Lancer / quitter la file en binaire (1 octet → 204).
@@ -431,7 +448,7 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
             let Some(&b) = rq.body.first() else {
                 return send_json(out, rq, 400, &json!({ "error": "réglage invalide" }));
             };
-            if crate::autostart::set(b != 0) {
+            if crate::autostart::set(b != 0, sh.config().0.with_league) {
                 let on = crate::autostart::is_on();
                 sh.set_autostart_cached(on);
                 send_bin(out, rq, &[on as u8], None)

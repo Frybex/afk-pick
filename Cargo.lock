@@ -13,6 +13,7 @@ name = "afk-pick"
 version = "1.0.24"
 dependencies = [
  "flate2",
+ "serde_core",
  "serde_json",
  "tao",
  "windows",

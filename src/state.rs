@@ -83,6 +83,8 @@ pub struct Config {
     pub flash: Option<usize>,
     /// Ouvre League quand AFK Pick se lance.
     pub launch_league: bool,
+    /// Ouvre AFK Pick quand League se lance (voir `watch`).
+    pub with_league: bool,
     /// Réduit la fenêtre d'AFK Pick pendant la partie (et la rouvre à la fin).
     pub hide_in_game: bool,
     /// AFK Pick désactivé : il met quand même tes runes et tes sorts sur le champion que tu choisis.
@@ -92,6 +94,9 @@ pub struct Config {
     pub auto_update: bool,
     /// Listes de champions où AFK Pick tire au hasard au lieu de suivre l'ordre (« JUNGLE »…).
     pub random: BTreeSet<String>,
+    /// Modes de jeu (numéro de file) à ne pas proposer dans le menu. On garde ceux qui sont masqués,
+    /// pas ceux qui sont choisis : un mode que Riot ajoute apparaît donc tout seul.
+    pub hidden_modes: BTreeSet<i64>,
 }
 
 impl Default for Config {
@@ -103,7 +108,7 @@ impl Default for Config {
         // Ban par défaut tant que la personne n'a rien mis : Maître Yi (11).
         champs.insert("BAN".into(), vec![11]);
         Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true, spells: BTreeMap::new(), flash: None,
-            launch_league: false, hide_in_game: true, runes_when_off: true, auto_update: true, random: BTreeSet::new() }
+            launch_league: false, with_league: false, hide_in_game: true, runes_when_off: true, auto_update: true, random: BTreeSet::new(), hidden_modes: BTreeSet::new() }
     }
 }
 
@@ -192,6 +197,8 @@ impl Config {
             .filter(|k| is_list_key(k) && *k != "BAN")
             .map(String::from)
             .collect();
+        let hidden_modes =
+            v.get("hidden_modes").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_i64).filter(|id| *id > 0).collect();
         Config {
             enabled: switch("enabled", true),
             roles,
@@ -201,10 +208,12 @@ impl Config {
             spells,
             flash,
             launch_league: switch("launch_league", false),
+            with_league: switch("with_league", false),
             hide_in_game: switch("hide_in_game", true),
             runes_when_off: switch("runes_when_off", true),
             auto_update: switch("auto_update", true),
             random,
+            hidden_modes,
         }
     }
 
@@ -256,9 +265,9 @@ impl Config {
             .collect();
         json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs, "runes": runes, "runes_on": self.runes_on, "spells": self.spells,
             "flash": self.flash.map(|i| if i == 0 { "D" } else { "F" }),
-            "launch_league": self.launch_league, "hide_in_game": self.hide_in_game, "runes_when_off": self.runes_when_off,
+            "launch_league": self.launch_league, "with_league": self.with_league, "hide_in_game": self.hide_in_game, "runes_when_off": self.runes_when_off,
             "auto_update": self.auto_update,
-            "random": self.random })
+            "random": self.random, "hidden_modes": self.hidden_modes })
     }
 
     pub fn load(path: &PathBuf) -> Config {
@@ -383,6 +392,14 @@ impl Shared {
         self.notify.notify_all();
     }
 
+    /// Attend un changement de l'état depuis la révision `seen` (ou un réveil), au plus `max`.
+    pub fn wait_change(&self, seen: u64, max: Duration) {
+        let s = self.lock();
+        if s.state_rev == seen {
+            drop(self.notify.wait_timeout(s, max));
+        }
+    }
+
     /// Met à jour `update` et réveille l'UI immédiatement.
     pub fn set_update(&self, u: impl Into<String>) {
         let u = u.into();
@@ -459,6 +476,7 @@ impl Shared {
             (saved, (was != s.config.enabled).then_some(s.config.enabled))
         };
         self.notify.notify_all();
+        crate::live::wake();
         match changed {
             Some(true) => self.log("AFK Pick accepte et choisit pour toi"),
             Some(false) => self.log("AFK Pick en pause"),
@@ -650,10 +668,10 @@ mod tests {
     fn config_interrupteurs() {
         let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}});
         let c = Config::parse(&v);
-        assert!(!c.launch_league && c.hide_in_game && c.runes_when_off && c.auto_update);
-        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": true, "hide_in_game": false, "runes_when_off": false, "auto_update": false});
+        assert!(!c.launch_league && !c.with_league && c.hide_in_game && c.runes_when_off && c.auto_update);
+        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": true, "with_league": true, "hide_in_game": false, "runes_when_off": false, "auto_update": false});
         let c = Config::parse(&v);
-        assert!(c.launch_league && !c.hide_in_game && !c.runes_when_off && !c.auto_update);
+        assert!(c.launch_league && c.with_league && !c.hide_in_game && !c.runes_when_off && !c.auto_update);
         assert_eq!(Config::parse(&c.to_json()), c);
         // Autre chose qu'un oui/non : la valeur par défaut.
         assert!(!Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": 1})).launch_league);
