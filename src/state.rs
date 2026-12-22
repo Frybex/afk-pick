@@ -169,7 +169,7 @@ impl Config {
             let ids = pair.as_array().filter(|a| a.len() == 2).and_then(|a| Some([a[0].as_i64()?, a[1].as_i64()?]));
             let valid_key = champ
                 .split_once(':')
-                .is_some_and(|(list, id)| is_list_key(list) && list != "BAN" && id.parse::<i64>().is_ok());
+                .is_some_and(|(list, id)| is_list_key(list) && list != "BAN" && id.parse::<i64>().is_ok_and(|id| id >= 0));
             if let Some([d, f]) = ids
                 && d != f
                 && valid_key
@@ -589,9 +589,9 @@ mod tests {
 
     #[test]
     fn config_sorts_par_champion() {
-        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "spells": {"JUNGLE:254": [11, 4], "TOP:1": [4, 4], "254": [11, 4]}, "flash": "F", "random": ["TOP", "BAN", 3]});
+        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "spells": {"JUNGLE:254": [11, 4], "TOP:1": [4, 4], "JUNGLE:-1": [11, 4], "254": [11, 4]}, "flash": "F", "random": ["TOP", "BAN", 3]});
         let c = Config::parse(&v);
-        // Deux fois le même sort, ou pas de liste devant le champion : ignoré.
+        // Deux fois le même sort, champion négatif, ou pas de liste devant le champion : ignoré.
         assert_eq!(c.spells, BTreeMap::from([("JUNGLE:254".to_string(), [11, 4])]));
         assert_eq!(c.flash, Some(1));
         assert_eq!(c.random, BTreeSet::from(["TOP".to_string()]));

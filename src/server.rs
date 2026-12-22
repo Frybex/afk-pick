@@ -28,11 +28,27 @@ struct Req {
     method: String,
     url: String,
     if_none_match: String,
+    host: String,
+    origin: Option<String>,
     close: bool,
     body: Vec<u8>,
 }
 
 impl Req {
+    /// Notre page (ou un autre AFK Pick), pas un site ouvert dans le navigateur : sans ça, n'importe
+    /// quelle page web pourrait changer les réglages ou lancer une file. `Origin` arrête les requêtes
+    /// d'un autre site, `Host` un nom de domaine qu'on aurait fait pointer vers 127.0.0.1.
+    fn is_local(&self) -> bool {
+        let ours = |h: &str| {
+            h.rsplit_once(':').is_some_and(|(name, port)| {
+                matches!(name, "127.0.0.1" | "localhost") && port.parse() == Ok(crate::PORT)
+            })
+        };
+        // Sans port : l'AFK Pick qu'on relance demande ainsi à celui déjà ouvert de se montrer.
+        (ours(&self.host) || self.host == "127.0.0.1")
+            && self.origin.as_deref().is_none_or(|o| o.strip_prefix("http://").is_some_and(ours))
+    }
+
     fn path(&self) -> &str {
         self.url.split('?').next().unwrap_or("")
     }
@@ -87,6 +103,10 @@ fn serve_conn(stream: TcpStream, mut on_req: impl FnMut(&Req, &mut TcpStream) ->
     let Ok(mut writer) = stream.try_clone() else { return };
     let mut reader = BufReader::with_capacity(4096, stream);
     while let Some(req) = read_req(&mut reader) {
+        if !req.is_local() {
+            let _ = write_resp(&mut writer, 403, "text/plain", &[], "", true);
+            break;
+        }
         let keep = !req.close;
         match on_req(&req, &mut writer) {
             Ok(true) if keep => {}
@@ -112,6 +132,8 @@ fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
     let mut clen: usize = 0;
     let mut close = http10;
     let mut if_none_match = String::new();
+    let mut host = String::new();
+    let mut origin = None;
 
     let mut headers = 0;
     loop {
@@ -136,6 +158,10 @@ fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
                 }
             } else if k.eq_ignore_ascii_case("if-none-match") {
                 if_none_match = v.to_string();
+            } else if k.eq_ignore_ascii_case("host") {
+                host = v.to_ascii_lowercase();
+            } else if k.eq_ignore_ascii_case("origin") {
+                origin = Some(v.to_ascii_lowercase());
             }
         }
     }
@@ -146,7 +172,7 @@ fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
     if clen > 0 {
         r.read_exact(&mut body).ok()?;
     }
-    Some(Req { method, url, if_none_match, close, body })
+    Some(Req { method, url, if_none_match, host, origin, close, body })
 }
 
 // ---------- Réponses HTTP/1.1 minimales, zéro-copie ----------
@@ -164,6 +190,7 @@ fn write_resp(
         204 => "No Content",
         304 => "Not Modified",
         400 => "Bad Request",
+        403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
         500 => "Error",
@@ -604,4 +631,55 @@ fn cached_spells(lcu: &Lcu) -> Option<Arc<[u8]>> {
     let entry: Arc<[u8]> = crate::wire::encode_spells(&refs).into();
     *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(entry.clone());
     Some(entry)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Envoie une vraie requête au serveur : (première ligne de la réponse, la route a-t-elle été appelée).
+    fn send(headers: &str) -> (String, bool) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut called = false;
+            serve_conn(listener.accept().unwrap().0, |rq, out| {
+                called = true;
+                send_204(out, rq)
+            });
+            called
+        });
+        let mut s = TcpStream::connect(addr).unwrap();
+        write!(s, "POST /api/cfg HTTP/1.1\r\n{headers}Connection: close\r\nContent-Length: 3\r\n\r\n\x01\0\0").unwrap();
+        let mut reply = String::new();
+        s.read_to_string(&mut reply).unwrap();
+        (reply.lines().next().unwrap_or("").to_string(), server.join().unwrap())
+    }
+
+    #[test]
+    fn notre_page_et_un_autre_afk_pick_passent() {
+        for h in [
+            "Host: 127.0.0.1:8777\r\nOrigin: http://127.0.0.1:8777\r\n",
+            "Host: localhost:8777\r\nOrigin: http://localhost:8777\r\n",
+            "Host: 127.0.0.1:8777\r\n",
+            "Host: 127.0.0.1\r\n",
+        ] {
+            assert_eq!(send(h), ("HTTP/1.1 204 No Content".into(), true), "{h}");
+        }
+    }
+
+    #[test]
+    fn un_autre_site_est_refuse() {
+        for h in [
+            "Host: 127.0.0.1:8777\r\nOrigin: https://evil.example\r\n",
+            "Host: 127.0.0.1:8777\r\nOrigin: null\r\n",
+            "Host: 127.0.0.1:8777\r\nOrigin: http://localhost:3000\r\n",
+            "Host: 127.0.0.1:8777\r\nOrigin: http://127.0.0.1:8777.evil.example\r\n",
+            "Host: evil.example:8777\r\nOrigin: http://evil.example:8777\r\n",
+            "Host: evil.example:8777\r\n",
+            "",
+        ] {
+            assert_eq!(send(h), ("HTTP/1.1 403 Forbidden".into(), false), "{h}");
+        }
+    }
 }

@@ -253,16 +253,21 @@ pub fn encode_config(buf: &mut Vec<u8>, c: &Config) {
         }
     }
 
-    put_uleb(buf, c.spells.len() as u64);
-    for (k, &[d, f]) in &c.spells {
-        if let Some((lk, cid_s)) = k.split_once(':')
-            && let (Some(li), Ok(cid)) = (list_idx(lk), cid_s.parse::<u64>())
-        {
-            buf.push(li);
-            put_uleb(buf, cid);
-            buf.push(d.clamp(0, 255) as u8);
-            buf.push(f.clamp(0, 255) as u8);
-        }
+    // Le nombre annoncé doit être celui des sorts vraiment écrits, sinon la page lit la suite de travers.
+    let spells: Vec<(u8, u64, [i64; 2])> = c
+        .spells
+        .iter()
+        .filter_map(|(k, &pair)| {
+            let (lk, cid) = k.split_once(':')?;
+            Some((list_idx(lk)?, cid.parse().ok()?, pair))
+        })
+        .collect();
+    put_uleb(buf, spells.len() as u64);
+    for (li, cid, [d, f]) in spells {
+        buf.push(li);
+        put_uleb(buf, cid);
+        buf.push(d.clamp(0, 255) as u8);
+        buf.push(f.clamp(0, 255) as u8);
     }
 
     put_uleb(buf, c.runes.len() as u64);
@@ -915,6 +920,19 @@ mod tests {
         // Vérifie la compacité par rapport au JSON
         let json_len = c.to_json().to_string().len();
         assert!(bin.len() * 3 < json_len, "bin={} vs json={}", bin.len(), json_len);
+    }
+
+    #[test]
+    fn config_binaire_saute_un_sort_illisible_sans_decaler_la_suite() {
+        let mut c = Config::default();
+        c.champs.retain(|_, v| !v.is_empty());
+        c.spells.insert("JUNGLE:254".into(), [4, 11]);
+        c.runes.entry(String::new()).or_default().insert(254, RunePage { id: 99, name: "Vi".into() });
+        let good = c.clone();
+        c.spells.insert("JUNGLE:-1".into(), [11, 4]);
+        let mut bin = Vec::new();
+        encode_config(&mut bin, &c);
+        assert_eq!(decode_config(&mut Reader::new(&bin)), Some(good));
     }
 
     #[test]
