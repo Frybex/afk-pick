@@ -576,7 +576,21 @@
   .pl.acting { border-color: var(--blue); background: rgb(18 48 74 / .9); }
   .pl.acting b.wait { color: var(--blue-light); }
   .pl.asks { border-color: var(--blue); }
-  .pl .swapb { height: 38px; min-width: 0; padding: 0 12px; font-size: 15px; white-space: nowrap; }
+  /* Échanges avec un allié : « Échanger » une seule fois, puis un bouton par sorte. Largeur fixe,
+     « Annuler » prend la place du bouton sans rien décaler. */
+  .pl .swaps { flex: none; overflow: visible; }
+  .pl .swaps span { font-size: 15px; line-height: 20px; color: var(--cream); }
+  .pl .swaps div { display: flex; gap: 6px; }
+  .pl .swapb { height: 34px; width: 80px; min-width: 0; padding: 0; font-size: 15px; white-space: nowrap; }
+  .pl .swapb[data-kind="trade"] { width: 92px; }
+  .team { container-type: inline-size; }
+  @container (max-width: 500px) {
+    .pl { gap: 10px; }
+    .pl .swaps ~ .ri { display: none; }
+    .pl .swaps div { gap: 4px; }
+    .pl .swapb { width: 70px; }
+    .pl .swapb[data-kind="trade"] { width: 82px; }
+  }
   .pl .swapb.sent { border-color: var(--blue); color: var(--blue-light); }
   .team.enemy .pl { flex-direction: row-reverse; text-align: right; padding: 0 8px 0 14px; }
 
@@ -629,7 +643,10 @@
     .ask { flex-wrap: wrap; }
     .ask > div { flex-basis: calc(100% - 76px); }
     .ask button { flex: 1; }
-    .pl .swapb .kind { display: none; }
+    /* Plus la place à côté du nom : les échanges passent dessous */
+    .pl:has(.swaps) { flex-wrap: wrap; height: auto; padding: 8px; }
+    .pl .swaps { flex: 1 0 100%; }
+    .pl .swaps .swapb { flex: 1; height: 38px; }
     .cs-head h2 { font-size: 22px; }
     .cs-head p { height: 50px; white-space: normal; font-size: 17px; line-height: 25px; }
     .tbans img, .tbans i { width: 28px; height: 28px; }
@@ -1749,7 +1766,7 @@ function askHTML(w, cs) {
   return `<div class="ask">${pic}<div><b><strong>${esc(allyName(p))}</strong> ${what}</b><span>${then}</span></div>
     ${btn("accept", "Accepter", "yes")}${btn("decline", "Refuser")}</div>`;
 }
-const SWAP_LABEL = { position: "de rôle", order: "l'ordre", trade: "de champion" };
+const SWAP_LABEL = { position: ["Rôle", "de rôle"], order: ["Ordre", "l'ordre de choix"], trade: ["Champion", "de champion"] };
 function playerHTML(p, cs, ally) {
   const pic = p.champ ? `<img src="/icon/${p.champ}.png" alt=""${p.locked ? "" : ` class="hover"`}>`
     : `<i class="pic">${p.pos ? roleIcon(p.pos) : ""}</i>`;
@@ -1759,11 +1776,11 @@ function playerHTML(p, cs, ally) {
   // Échanges avec cet allié : en faire la demande, ou annuler celle envoyée.
   const swaps = ally && !p.me ? cs.swaps.filter(w => w.cell === p.cell && w.state !== "RECEIVED").map(w =>
     w.state === "SENT"
-      ? `<button class="swapb sent" data-swap="cancel" data-kind="${w.kind}" data-id="${w.id}">Annuler la demande</button>`
-      : `<button class="swapb" data-swap="request" data-kind="${w.kind}" data-id="${w.id}" title="Échanger ${SWAP_LABEL[w.kind]}">Échanger<span class="kind"> ${SWAP_LABEL[w.kind]}</span></button>`).join("") : "";
+      ? `<button class="swapb sent" data-swap="cancel" data-kind="${w.kind}" data-id="${w.id}" title="Annuler la demande : échanger ${SWAP_LABEL[w.kind][1]}">Annuler</button>`
+      : `<button class="swapb" data-swap="request" data-kind="${w.kind}" data-id="${w.id}" title="Échanger ${SWAP_LABEL[w.kind][1]}">${SWAP_LABEL[w.kind][0]}</button>`).join("") : "";
   const asks = ally && cs.swaps.some(w => w.cell === p.cell && w.state === "RECEIVED");
   const cls = ["pl", p.me && "you", p.acting && "acting", asks && "asks"].filter(Boolean).join(" ");
-  return `<div class="${cls}">${pic}<div>${champ}${who}</div>${swaps}${ally && p.pos ? roleIcon(p.pos) : ""}</div>`;
+  return `<div class="${cls}">${pic}<div>${champ}${who}</div>${swaps && `<div class="swaps"><span>Échanger</span><div>${swaps}</div></div>`}${ally && p.pos ? roleIcon(p.pos) : ""}</div>`;
 }
 function bansHTML(ids, slots) {
   const n = Math.max(slots, ids.length);
