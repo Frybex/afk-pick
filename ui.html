@@ -96,13 +96,17 @@
   .opt em { width: 150px; flex: none; text-align: right; font-style: normal; color: var(--muted); }
   .opt em.ok { color: #7fe3d6; }
   .opt em.bad { color: #f0a8a0; }
-  /* Modes proposés dans le menu du salon : deux colonnes, un interrupteur par mode */
-  .sets h2 { margin: 18px 12px 4px; font: 700 17px var(--title); color: var(--gold); }
-  .mopts { display: grid; grid-template-columns: 1fr 1fr; }
-  .mopts .opt { min-width: 0; min-height: 44px; gap: 10px; }
-  .mopts .opt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mopts .none { grid-column: 1 / -1; padding: 10px 12px; color: var(--muted); }
-  @media (max-width: 480px) { .mopts { grid-template-columns: 1fr; } }
+  .opt svg, .mhead svg { width: 20px; height: 20px; flex: none; color: var(--gold); }
+  /* Sous-menu « Modes de jeu » : une ligne par mode, un interrupteur pour le salon, un pour l'historique */
+  .mhead, .mrow { display: grid; grid-template-columns: minmax(0, 1fr) 92px 112px; align-items: center; }
+  .mhead { position: sticky; top: -6px; z-index: 1; margin: -6px 0 0; padding: 6px 0 4px; background: var(--bg); font-weight: 600; text-align: center; }
+  .mback { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 12px 0 8px; border-radius: 4px;
+           font: 700 19px var(--title); color: var(--gold); text-align: left; transition: background .12s; }
+  .mback:hover, .mcell:hover { background: var(--field-hi); }
+  .mrow > span { padding: 0 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mcell { display: grid; place-items: center; height: 44px; border-radius: 4px; transition: background .12s; }
+  .mopts .none { padding: 10px 12px; color: var(--muted); }
+  @media (max-width: 480px) { .mhead, .mrow { grid-template-columns: minmax(0, 1fr) 70px 96px; } }
   /* Interrupteur : turquoise quand c'est actif, comme la pastille « Activé » */
   .sw { position: relative; width: 42px; height: 24px; flex: none; border-radius: 12px; background: var(--field-hi);
         border: 1px solid var(--line); transition: background .15s, border-color .15s; }
@@ -770,8 +774,7 @@ function decConfig(r) {
     }
     runes[acct] = m;
   }
-  const hidden_modes = [];
-  for (let i = r.uleb(); i > 0; i--) hidden_modes.push(r.uleb());
+  const [hidden_modes, hidden_lobby] = [0, 0].map(() => { const a = []; for (let i = r.uleb(); i > 0; i--) a.push(r.uleb()); return a; });
   const random = [];
   for (let i = 0; i < 6; i++) if (rm & (1 << i)) random.push(LIST_KEYS[i]);
   const fbits = (fl >> 5) & 3;
@@ -780,7 +783,7 @@ function decConfig(r) {
     hide_in_game: !!(fl & 8), runes_when_off: !!(fl & 16), auto_update: !!(fl & 128),
     with_league: !!(rm & 128),
     flash: fbits === 1 ? "D" : fbits === 2 ? "F" : null,
-    roles: [LIST_KEYS[rb >> 4], LIST_KEYS[rb & 15]], champs, spells, runes, random, hidden_modes,
+    roles: [LIST_KEYS[rb >> 4], LIST_KEYS[rb & 15]], champs, spells, runes, random, hidden_modes, hidden_lobby,
   };
 }
 function decCS(r) {
@@ -1284,7 +1287,9 @@ document.addEventListener("keydown", e => {
   if (pickerSlot !== null) { pickerSlot = null; render(); }
   if (runeMenu !== null || spellMenu !== null) { runeMenu = spellMenu = null; editing = false; render(); }
   if (modeMenu) closeModes();
-  if (setsOpen) { setsOpen = false; renderSettings(); }
+  // Dans un sous-menu, Échap revient d'abord aux réglages.
+  if (setsPage) openSetsPage("");
+  else if (setsOpen) { setsOpen = false; renderSettings(); }
 });
 
 // Noms des champions, et ceux qui ne sont pas sur le compte connecté.
@@ -1447,7 +1452,8 @@ function renderUpdState() {
 addEventListener("scroll", () => document.querySelector(".bar").classList.toggle("scrolled", scrollY > 4), { passive: true });
 
 // ---------- Réglages (roue crantée) ----------
-let setsOpen = false, autostart = null;
+// setsPage : "" = les réglages, "modes" = le sous-menu « Modes de jeu ».
+let setsOpen = false, setsPage = "", autostart = null;
 const loadAutostart = () => fetch("/api/a").then(r => r.ok ? r.arrayBuffer() : null).then(b => { if (b) { autostart = !!new Uint8Array(b)[0]; renderSettings(); } }).catch(() => {});
 // Panneau construit une fois à l'ouverture ; ensuite seuls les interrupteurs changent
 // (sinon il disparaît et réapparaît à chaque clic).
@@ -1461,16 +1467,27 @@ const OPTS = [
 ];
 // Allumés tant qu'on n'y a pas touché.
 const ON_BY_DEFAULT = ["hide_in_game", "runes_when_off", "auto_update"];
+const arrow = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 function renderSettings() {
   const box = document.getElementById("settings"), gear = document.getElementById("gear");
   gear.classList.toggle("open", setsOpen);
-  if (!setsOpen || !cfg) { box.innerHTML = ""; return; }
+  if (!setsOpen || !cfg) { box.innerHTML = setsPage = ""; return; }
   if (!box.querySelector(".sets")) {
+    const opts = OPTS.map(([k, label]) => `<button class="opt" data-opt="${k}"><span>${label}</span><i class="sw"></i></button>`);
+    // Les mises à jour ferment la liste, comme dans la plupart des logiciels.
     box.innerHTML = `<div class="sveil"></div><div class="sets">
-      ${OPTS.map(([k, label]) => `<button class="opt" data-opt="${k}"><span>${label}</span><i class="sw"></i></button>`).join("")}
-      <button class="opt" data-opt="update"><span>Chercher une mise à jour</span><em id="updState"></em></button>
-      <h2>Modes à afficher</h2><div class="mopts"></div></div>`;
+      <div data-page="">
+        ${opts.slice(0, -1).join("")}
+        <button class="opt" data-goto="modes"><span>Modes de jeu</span>${arrow("M9 6l6 6-6 6")}</button>
+        ${opts.at(-1)}
+        <button class="opt" data-opt="update"><span>Chercher une mise à jour</span><em id="updState"></em></button>
+      </div>
+      <div data-page="modes">
+        <div class="mhead"><button class="mback" data-goto="" title="Retour aux réglages">${arrow("M15 6l-6 6 6 6")}Modes de jeu</button><span>Salon</span><span>Historique</span></div>
+        <div class="mopts"></div>
+      </div></div>`;
   }
+  for (const p of box.querySelectorAll("[data-page]")) p.hidden = p.dataset.page !== setsPage;
   renderModeOpts(box.querySelector(".mopts"));
   for (const [k, , get] of OPTS) {
     const on = get(), sw = box.querySelector(`[data-opt="${k}"] .sw`);
@@ -1482,8 +1499,16 @@ function renderSettings() {
   const sets = box.querySelector(".sets");
   sets.style.right = Math.max(8, Math.min(innerWidth - gear.getBoundingClientRect().right, innerWidth - sets.offsetWidth - 8)) + "px";
 }
-// Un interrupteur par mode ; la liste n'est refaite que si League en propose d'autres. Les modes de tes
-// parties que League ne propose plus viennent à la fin.
+function openSetsPage(page) {
+  const from = setsPage;
+  setsPage = page; renderSettings();
+  const box = document.querySelector(".sets");
+  box.scrollTop = 0;
+  // Au clavier, on continue là où on est : sur « retour », puis sur la ligne d'où on venait.
+  box.querySelector(page ? `[data-page="${page}"] [data-goto]` : `[data-goto="${from}"]`).focus({ preventScroll: true });
+}
+// Une ligne par mode ; la liste n'est refaite que si League en propose d'autres. Les modes de tes
+// parties que League ne propose plus viennent à la fin, sans interrupteur « Salon ».
 function renderModeOpts(el) {
   const list = [...(modes || [])];
   if (list.length && hist) for (const g of hist.games)
@@ -1491,20 +1516,28 @@ function renderModeOpts(el) {
   const key = list.map(m => m.id + m.name).join() || (connected ? "wait" : "off");
   if (el.dataset.key !== key) {
     el.dataset.key = key;
-    el.innerHTML = list.map(m => `<button class="opt" data-mode="${m.id}" title="${esc(m.name)}"><span>${esc(m.name)}</span><i class="sw"></i></button>`).join("")
+    const cell = (m, where, label) => `<button class="mcell" role="switch" data-mode="${m.id}" data-in="${where}" aria-label="${esc(m.name)}, ${label}"><i class="sw"></i></button>`;
+    el.innerHTML = list.map(m => `<div class="mrow"><span title="${esc(m.name)}">${esc(m.name)}</span>${
+      modes.includes(m) ? cell(m, "hidden_lobby", "salon") : "<i></i>"}${cell(m, "hidden_modes", "historique")}</div>`).join("")
       || `<div class="none">${!connected ? "Ouvre League pour choisir tes modes" : modes ? "Aucun mode disponible" : "Chargement…"}</div>`;
   }
-  for (const b of el.querySelectorAll("[data-mode]")) b.querySelector(".sw").classList.toggle("on", !cfg.hidden_modes.includes(+b.dataset.mode));
+  for (const b of el.querySelectorAll("[data-mode]")) {
+    const on = !cfg[b.dataset.in].includes(+b.dataset.mode);
+    b.setAttribute("aria-checked", on);
+    b.firstElementChild.classList.toggle("on", on);
+  }
 }
 document.getElementById("gear").onclick = () => { setsOpen = !setsOpen; renderSettings(); if (setsOpen) { loadAutostart(); loadModes(); if (!hist) loadHistory(); } };
 document.getElementById("settings").addEventListener("click", async e => {
   if (e.target.matches(".sveil")) { setsOpen = false; return renderSettings(); }
+  const to = e.target.closest("[data-goto]");
+  if (to) return openSetsPage(to.dataset.goto);
   const mode = e.target.closest("[data-mode]");
   if (mode) {
-    const id = +mode.dataset.mode, hide = !cfg.hidden_modes.includes(id), a = [8];
-    cfg.hidden_modes = hide ? [...cfg.hidden_modes, id] : cfg.hidden_modes.filter(x => x !== id);
+    const id = +mode.dataset.mode, k = mode.dataset.in, hide = !cfg[k].includes(id), a = [k === "hidden_modes" ? 8 : 9];
+    cfg[k] = hide ? [...cfg[k], id] : cfg[k].filter(x => x !== id);
     renderSettings(); putUleb(a, id); a.push(hide ? 1 : 0); patchCfg(a);
-    renderGames();
+    if (k === "hidden_modes") renderGames();
     return;
   }
   const b = e.target.closest("[data-opt]");
@@ -1589,10 +1622,10 @@ function renderModes() {
   const box = document.getElementById("modes");
   if (!modeMenu) { box.innerHTML = ""; return; }
   const cur = last && last.phase === "Lobby" ? last.queue_id : 0;
-  const shown = (modes || []).filter(m => !cfg.hidden_modes.includes(m.id));
+  const shown = (modes || []).filter(m => !cfg.hidden_lobby.includes(m.id));
   const items = modes === null ? `<div class="none">Chargement…</div>`
     : !modes.length ? `<div class="none">Aucun mode disponible</div>`
-    : !shown.length ? `<div class="none">Tous les modes sont masqués dans les réglages</div>`
+    : !shown.length ? `<div class="none">Tous les modes sont éteints dans les réglages</div>`
     : shown.map((m, i) => (i && m.group !== shown[i - 1].group ? `<div class="sep"></div>` : "")
         + `<button data-queue="${m.id}" class="${m.id === cur ? "on" : ""}">${esc(m.name)}</button>`).join("");
   box.innerHTML = `<div class="rveil" data-modeclose></div><div class="mmenu">${items}</div>`;

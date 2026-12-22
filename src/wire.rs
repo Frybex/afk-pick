@@ -282,9 +282,11 @@ pub fn encode_config(buf: &mut Vec<u8>, c: &Config) {
         }
     }
 
-    put_uleb(buf, c.hidden_modes.len() as u64);
-    for &id in &c.hidden_modes {
-        put_uleb(buf, id.max(0) as u64);
+    for modes in [&c.hidden_modes, &c.hidden_lobby] {
+        put_uleb(buf, modes.len() as u64);
+        for &id in modes {
+            put_uleb(buf, id.max(0) as u64);
+        }
     }
 }
 
@@ -382,9 +384,11 @@ pub fn decode_config(r: &mut Reader<'_>) -> Option<Config> {
         }
     }
 
-    let mut hidden_modes = BTreeSet::new();
-    for _ in 0..r.uleb()? {
-        hidden_modes.insert(r.uleb()? as i64);
+    let [mut hidden_modes, mut hidden_lobby] = [BTreeSet::new(), BTreeSet::new()];
+    for modes in [&mut hidden_modes, &mut hidden_lobby] {
+        for _ in 0..r.uleb()? {
+            modes.insert(r.uleb()? as i64);
+        }
     }
 
     Some(Config {
@@ -402,6 +406,7 @@ pub fn decode_config(r: &mut Reader<'_>) -> Option<Config> {
         auto_update,
         random,
         hidden_modes,
+        hidden_lobby,
     })
 }
 
@@ -536,13 +541,14 @@ pub fn apply_config_patch(cfg: &mut Config, data: &[u8]) -> Option<()> {
                 }
             }
         }
-        // 0x08 : mode de jeu masqué ou affiché dans le menu (3-4 octets)
-        0x08 => {
+        // Mode de jeu éteint ou allumé (3-4 octets). 0x08 : dans l'historique ; 0x09 : dans le menu du salon
+        0x08 | 0x09 => {
             let id = i64::try_from(r.uleb()?).ok().filter(|id| *id > 0)?;
+            let modes = if op == 0x08 { &mut cfg.hidden_modes } else { &mut cfg.hidden_lobby };
             if r.u8()? != 0 {
-                cfg.hidden_modes.insert(id);
+                modes.insert(id);
             } else {
-                cfg.hidden_modes.remove(&id);
+                modes.remove(&id);
             }
         }
         _ => return None,
@@ -963,6 +969,7 @@ mod tests {
         c.flash = Some(0);
         c.random.insert("JUNGLE".into());
         c.hidden_modes.extend([480, 1750, 2400]);
+        c.hidden_lobby.extend([440, 450]);
         c.spells.insert("JUNGLE:254".into(), [4, 11]);
         c.runes
             .entry("0a1b2c3d-4e5f-5a6b-8c7d-9e0f1a2b3c4d".into())
@@ -1027,7 +1034,13 @@ mod tests {
         // Au hasard sur JUNGLE (2 octets)
         assert!(apply_config_patch(&mut c, &[0x07, 1 << 1]).is_some());
         assert!(c.random.contains("JUNGLE"));
-        // Masquer l'Arena (1750) puis la remettre (4 octets) ; gardé dans le fichier de réglages
+        // Éteindre l'Arena (1750) puis la rallumer (4 octets) ; gardé dans le fichier de réglages.
+        // L'historique et le menu du salon ne se touchent pas.
+        assert!(apply_config_patch(&mut c, &[0x09, 0xD6, 0x0D, 1]).is_some());
+        assert!(c.hidden_lobby.contains(&1750) && c.hidden_modes.is_empty());
+        assert_eq!(Config::parse(&c.to_json()).hidden_lobby, c.hidden_lobby);
+        assert!(apply_config_patch(&mut c, &[0x09, 0xD6, 0x0D, 0]).is_some());
+        assert!(c.hidden_lobby.is_empty());
         assert!(apply_config_patch(&mut c, &[0x08, 0xD6, 0x0D, 1]).is_some());
         assert!(c.hidden_modes.contains(&1750));
         assert_eq!(Config::parse(&c.to_json()).hidden_modes, c.hidden_modes);

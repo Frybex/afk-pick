@@ -94,9 +94,11 @@ pub struct Config {
     pub auto_update: bool,
     /// Listes de champions où AFK Pick tire au hasard au lieu de suivre l'ordre (« JUNGLE »…).
     pub random: BTreeSet<String>,
-    /// Modes de jeu (numéro de file) à ne pas proposer dans le menu. On garde ceux qui sont masqués,
+    /// Modes de jeu (numéro de file) éteints dans l'historique. On garde ceux qui sont éteints,
     /// pas ceux qui sont choisis : un mode que Riot ajoute apparaît donc tout seul.
     pub hidden_modes: BTreeSet<i64>,
+    /// Pareil pour le menu du salon, à part : ne regarder que ses classées n'empêche pas de lancer une ARAM.
+    pub hidden_lobby: BTreeSet<i64>,
 }
 
 impl Default for Config {
@@ -108,7 +110,7 @@ impl Default for Config {
         // Ban par défaut tant que la personne n'a rien mis : Maître Yi (11).
         champs.insert("BAN".into(), vec![11]);
         Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true, spells: BTreeMap::new(), flash: None,
-            launch_league: false, with_league: false, hide_in_game: true, runes_when_off: true, auto_update: true, random: BTreeSet::new(), hidden_modes: BTreeSet::new() }
+            launch_league: false, with_league: false, hide_in_game: true, runes_when_off: true, auto_update: true, random: BTreeSet::new(), hidden_modes: BTreeSet::new(), hidden_lobby: BTreeSet::new() }
     }
 }
 
@@ -197,8 +199,9 @@ impl Config {
             .filter(|k| is_list_key(k) && *k != "BAN")
             .map(String::from)
             .collect();
-        let hidden_modes =
-            v.get("hidden_modes").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_i64).filter(|id| *id > 0).collect();
+        let modes = |key: &str| -> BTreeSet<i64> {
+            v.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_i64).filter(|id| *id > 0).collect()
+        };
         Config {
             enabled: switch("enabled", true),
             roles,
@@ -213,7 +216,8 @@ impl Config {
             runes_when_off: switch("runes_when_off", true),
             auto_update: switch("auto_update", true),
             random,
-            hidden_modes,
+            hidden_modes: modes("hidden_modes"),
+            hidden_lobby: modes("hidden_lobby"),
         }
     }
 
@@ -267,7 +271,7 @@ impl Config {
             "flash": self.flash.map(|i| if i == 0 { "D" } else { "F" }),
             "launch_league": self.launch_league, "with_league": self.with_league, "hide_in_game": self.hide_in_game, "runes_when_off": self.runes_when_off,
             "auto_update": self.auto_update,
-            "random": self.random, "hidden_modes": self.hidden_modes })
+            "random": self.random, "hidden_modes": self.hidden_modes, "hidden_lobby": self.hidden_lobby })
     }
 
     pub fn load(path: &PathBuf) -> Config {
