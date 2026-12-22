@@ -584,7 +584,8 @@ fn do_queue(out: &mut TcpStream, rq: &Req, sh: &Shared, lcu: &Lcu, start: bool) 
         let s = sh.lock();
         (s.phase.clone(), s.leader.is_none())
     };
-    if !chef {
+    // Lancer est réservé au chef ; annuler est permis à tout le groupe, comme dans le client.
+    if start && !chef {
         return send_json(out, rq, 409, &json!({ "error": "Seul le chef du groupe peut lancer la file" }));
     }
     let allowed = if start { phase == "Lobby" } else { phase == "Matchmaking" };
@@ -604,7 +605,10 @@ fn do_queue(out: &mut TcpStream, rq: &Req, sh: &Shared, lcu: &Lcu, start: bool) 
             sh.wake();
             send_204(out, rq)
         }
-        _ => send_json(out, rq, 409, &json!({ "error": "Ouvre un salon dans League" })),
+        _ => {
+            let error = if start { "Ouvre un salon dans League" } else { "Le client n'a pas annulé la file" };
+            send_json(out, rq, 409, &json!({ "error": error }))
+        }
     }
 }
 

@@ -359,8 +359,6 @@
   .auto.off:hover { filter: none; }
   .auto.off .sheen { display: none; }
   .auto:disabled { cursor: default; }
-  .auto.follow:hover { filter: none; }
-  .auto.follow .hi, .auto.follow .sheen { display: none; }
   .auto:disabled:active { transform: none; }
   .auto:active { transform: translateY(1px); }
   .auto b { position: relative; margin-top: -8px; display: flex; align-items: center; gap: 10px;
@@ -416,7 +414,7 @@
   /* Une seule colonne, de la plus récente à la plus ancienne : on lit de haut en bas */
   .glist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; isolation: isolate; }
   .match { display: grid; grid-template-columns: 44px repeat(4, minmax(0, 1fr)); align-items: center; gap: 16px;
-          height: 64px; padding: 0 14px 0 10px; border-radius: 4px; background: var(--tint); text-align: left; transition: background .12s; }
+          height: 64px; padding: 0 14px 0 10px; border-radius: 4px; background: var(--tint); text-align: left; }
   /* La partie ouverte et ses joueurs partagent la même teinte : une seule carte */
   .match, .detail { --tint: rgb(30 35 40 / .8); }
   .match:hover, .match:hover + .detail { --tint: var(--field-hi); }
@@ -424,6 +422,8 @@
   .lost { --tint: rgb(232 64 87 / .11); }
   .won:hover, .won:hover + .detail.won { --tint: rgb(30 167 228 / .17); }
   .lost:hover, .lost:hover + .detail.lost { --tint: rgb(232 64 87 / .17); }
+  /* Ouverte, c'est la carte dépliée qui porte la teinte. Pas de fondu ici : les deux fonds se
+     superposeraient un instant au clic, et ça ferait un flash. */
   .match.open { background: none; }
   .match img { width: 44px; height: 44px; border: 1px solid var(--gold-dark); background: var(--panel); }
   .match.remake img { filter: grayscale(1); opacity: .6; }
@@ -438,20 +438,18 @@
   .match .cs { gap: 0; }
   .match .up { color: #5fd38d; }
   .match .down { color: #ff6b81; }
-  /* Joueurs de la partie ouverte : ton équipe à gauche, les adversaires à droite. Le fond (::before) et
-     le contour (::after) couvrent la partie et ses joueurs : --y est la hauteur de la partie, --g
-     l'espace entre les deux. */
-  @property --g { syntax: "<length>"; inherits: true; initial-value: 0px; }
-  .detail { --g: 0px; --y: calc(64px + var(--g)); position: relative; display: grid;
-            grid-template-rows: 0fr; margin-top: calc(var(--g) - 6px); transition: grid-template-rows .2s ease, --g .2s ease; }
-  .detail.on { --g: 6px; grid-template-rows: 1fr; }
-  .detail::before, .detail::after { content: ""; position: absolute; inset: calc(-1 * var(--y)) 0 0; pointer-events: none;
+  /* Joueurs de la partie ouverte : ton équipe à gauche, les adversaires à droite. Collés sous la partie
+     (-6px annule l'espace de la liste) : le fond (::before) et le contour (::after) couvrent les deux
+     d'un seul bloc dont le haut ne bouge jamais, 64px étant la hauteur de la partie. */
+  .detail { position: relative; display: grid; grid-template-rows: 0fr; margin-top: -6px; transition: grid-template-rows .2s ease; }
+  .detail.on { grid-template-rows: 1fr; }
+  .detail::before, .detail::after { content: ""; position: absolute; inset: -64px 0 0; pointer-events: none;
                                     border-radius: 4px; }
-  .detail::before { z-index: -1; background: var(--tint); transition: background .12s; }
+  .detail::before { z-index: -1; background: var(--tint); }
   .detail::after { border: 1px solid var(--gold); }
   .detail > div { min-height: 0; overflow: hidden; }
-  .sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 8px; min-height: 316px; }
-  .sides.msg { min-height: 0; padding: 14px 18px; color: var(--cream); display: block; }
+  .sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 14px 8px 8px; min-height: 322px; }
+  .sides.msg { min-height: 0; padding: 20px 18px 14px; color: var(--cream); display: block; }
   .who { display: grid; grid-template-columns: 40px minmax(0, 1fr) 106px 36px 72px; align-items: center; gap: 12px;
          height: 52px; padding: 0 10px; border-radius: 4px; }
   .who.head { height: 40px; }
@@ -580,7 +578,7 @@
     .stage { grid-template-columns: minmax(0, 1fr); grid-template-areas: "c" "l" "r" "b"; padding: 56px 12px 28px; gap: 12px; }
     .page { padding: 56px 12px 28px; }
     .sides { grid-template-columns: minmax(0, 1fr); }
-    .sides { gap: 8px; min-height: 624px; }
+    .sides { gap: 8px; min-height: 630px; }
     .match { grid-template-columns: 44px minmax(0, 1fr) 102px 66px 104px; gap: 12px; }
     .side.r .side-head { flex-direction: row; text-align: left; }
     .side.r .tools { margin: 0 0 0 auto; flex-direction: row; }
@@ -1062,13 +1060,12 @@ function renderPlay() {
   const label = !connected ? "Lancer la file"
     : { Lobby: "Lancer la file", Matchmaking: "Annuler", ReadyCheck: "Partie trouvée",
         ChampSelect: "Sélection", GameStart: "En partie", InProgress: "En partie", Reconnect: "En partie" }[phase] || "Lancer la file";
-  const notChef = connected && leader !== null && (phase === "Lobby" || phase === "Matchmaking");
-  const live = connected && (phase === "Lobby" || phase === "Matchmaking") && !notChef;
   const searching = connected && phase === "Matchmaking";
-  // File lancée par le chef : le bouton s'allume et le dit, mais ne se clique pas.
-  const follow = notChef && searching;
-  const off = !live && !follow && !["ReadyCheck", "ChampSelect"].includes(phase);
-  const title = follow ? "En file" : notChef ? "Pas le chef" : label;
+  const notChef = connected && leader !== null && (phase === "Lobby" || searching);
+  // Seul le chef lance la file, mais tout le groupe peut l'annuler, comme dans le client.
+  const live = searching || (connected && phase === "Lobby" && !notChef);
+  const off = !live && !["ReadyCheck", "ChampSelect"].includes(phase);
+  const title = notChef && !searching ? "Pas le chef" : label;
   const chef = notChef && leader ? `Chef : <b>${esc(leader)}</b>` : "";
   const key = `${live}|${off}|${searching}|${title}|${chef}`;
   if (key === playPrev) return;
@@ -1077,7 +1074,6 @@ function renderPlay() {
   b.disabled = !live;
   b.classList.toggle("off", off);
   b.classList.toggle("searching", searching);
-  b.classList.toggle("follow", follow);
   document.getElementById("autoTitle").textContent = title;
   document.getElementById("chef").innerHTML = chef;
 }
@@ -1903,11 +1899,13 @@ function renderGames() {
     box.innerHTML = `<div class="games-head"><h2>Tes parties</h2></div><div class="empty">Lance League pour voir tes parties.</div>`;
     return;
   }
-  // Filtre par mode : les modes joués, du plus joué au moins joué.
+  // Filtre par mode : seulement les modes joués, dans le même ordre sur tous les comptes
+  // (solo/duo, flex, draft, puis les autres par ordre alphabétique).
   const count = {};
   const all = shownGames();
   all.forEach(g => count[modeOf(g)] = (count[modeOf(g)] || 0) + 1);
-  const modes = Object.keys(count).sort((a, b) => count[b] - count[a]);
+  const first = ["Classé solo/duo", "Classé flex", "Normale (draft)"], place = m => (first.indexOf(m) + 1) || 9;
+  const modes = Object.keys(count).sort((a, b) => place(a) - place(b) || a.localeCompare(b, "fr"));
   if (!count[histMode]) histMode = "all";
   const list = histMode === "all" ? all : all.filter(g => modeOf(g) === histMode);
   const filters = modes.length > 1

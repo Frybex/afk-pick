@@ -32,6 +32,7 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
 - **Bans** : dans l'ordre. Si le 1er est déjà banni ou qu'un allié veut le jouer, il passe au suivant : mets-en 2 ou 3.
   Par défaut : Maître Yi.
 - Le gros bouton **Lancer la file** lance la recherche depuis ton salon (et **Annuler** l'arrête).
+  En groupe, seul le chef peut la lancer, mais tout le monde peut l'annuler.
 - Au-dessus du bouton, **Activé / Désactivé** : un clic l'arrête (il ne fait plus rien, fenêtre grisée)
   ou le remet en marche.
 
