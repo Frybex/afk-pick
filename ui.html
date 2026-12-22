@@ -418,7 +418,7 @@
   .stat .down { color: #ff6b81; }
   /* Une seule colonne, de la plus récente à la plus ancienne : on lit de haut en bas */
   .glist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; isolation: isolate; }
-  .match { display: grid; grid-template-columns: 44px repeat(4, minmax(0, 1fr)); align-items: center; gap: 16px;
+  .match { display: grid; grid-template-columns: 44px repeat(3, minmax(0, 1fr)) 50px minmax(0, 1fr); align-items: center; gap: 16px;
           height: 64px; padding: 0 14px 0 10px; border-radius: 4px; background: var(--tint); text-align: left; }
   /* La partie ouverte et ses joueurs partagent la même teinte : une seule carte */
   .match, .detail { --tint: rgb(30 35 40 / .8); }
@@ -443,6 +443,28 @@
   .match .cs { gap: 0; }
   .match .up { color: #5fd38d; }
   .match .down { color: #ff6b81; }
+  /* Note donnée par League : juste la lettre, dans un métal de plus en plus précieux. Le métal est peint
+     une seule fois ; un reflet le traverse au survol (A et S), et une fois quand la note arrive. */
+  .match .grade { width: 50px; text-align: center; }
+  .match .grade b { position: relative; align-self: center; font: 700 32px/44px var(--title); color: transparent;
+                    background: linear-gradient(105deg, transparent 42%, rgb(255 255 255 / .9) 50%, transparent 58%) 130% 0 / 300% 100% no-repeat, var(--metal);
+                    -webkit-background-clip: text; background-clip: text; }
+  /* Le + ou le − à côté, en petit : toutes les lettres restent alignées */
+  .match .grade sup { position: absolute; left: 100%; top: 5px; margin-left: 2px; font-family: Inter, sans-serif; font-weight: 800; font-size: 18px; line-height: 18px; color: var(--ink); }
+  .gD { --ink: #7d776b; --metal: linear-gradient(#8f897c, #6a655b); }
+  .gC { --ink: #aaa494; --metal: linear-gradient(#c6c0b0, #8b8575); }
+  .gB { --ink: #d79a6c; --metal: linear-gradient(#f0bd94 25%, #a8643a 75%); }
+  .gA { --ink: #7fd0f5; --metal: linear-gradient(#d3f1ff 25%, #3fa6dc 75%); }
+  .gS { --ink: #e9bd62; --metal: linear-gradient(#ffeab5 25%, #d09a3a 75%); }
+  .gSp { --ink: #ffd976; --metal: linear-gradient(#fffbe9 22%, #ffd560 48%, #e08a1e 52%, #ffd873 80%); }
+  .match .gSp b { font-size: 38px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .match:hover .gA b, .match:hover .gS b, .match:hover .gSp b { animation: glint .7s ease-out; }
+    .match .grade.new { animation: stamp .35s cubic-bezier(.2, .8, .3, 1) backwards; }
+    .match .gA.new b, .match .gS.new b, .match .gSp.new b { animation: glint .9s .3s ease-out; }
+  }
+  @keyframes glint { to { background-position: -30% 0, 0 0; } }
+  @keyframes stamp { from { transform: scale(1.7); opacity: 0; } }
   /* Joueurs de la partie ouverte : ton équipe à gauche, les adversaires à droite. Collés sous la partie
      (-6px annule l'espace de la liste) : le fond (::before) et le contour (::after) couvrent les deux
      d'un seul bloc dont le haut ne bouge jamais, 64px étant la hauteur de la partie. */
@@ -584,7 +606,7 @@
     .page { padding: 56px 12px 28px; }
     .sides { grid-template-columns: minmax(0, 1fr); }
     .sides { gap: 8px; min-height: 630px; }
-    .match { grid-template-columns: 44px minmax(0, 1fr) 102px 66px 104px; gap: 12px; }
+    .match { grid-template-columns: 44px minmax(0, 1fr) 102px 66px 50px 104px; gap: 12px; }
     .side.r .side-head { flex-direction: row; text-align: left; }
     .side.r .tools { margin: 0 0 0 auto; flex-direction: row; }
     .bans .add { width: 100%; }
@@ -593,7 +615,13 @@
   }
   @media (max-width: 520px) {
     .match { grid-template-columns: 44px minmax(0, 1fr) 84px 104px; gap: 8px; padding: 0 10px; }
-    .match .cs { display: none; }
+    .match .cs, .match .grade:empty { display: none; }
+    /* Plus la place d'une colonne : la note se pose sur le coin du portrait */
+    .match img { grid-area: 1 / 1; }
+    .match .grade { grid-area: 1 / 1; place-self: end; width: auto; margin: 0 3px 0 0; }
+    .match .grade b { display: flex; font-size: 20px; line-height: 22px; color: var(--ink); background: none; animation: none !important;
+                      text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 2px #000; }
+    .match .grade sup { position: static; font-size: 15px; line-height: 16px; }
     .ask { flex-wrap: wrap; }
     .ask > div { flex-basis: calc(100% - 76px); }
     .ask button { flex: 1; }
@@ -821,6 +849,7 @@ function decHistory(buf) {
     const mode = (fl & 8) ? modes[r.uleb()] : (FIXED_Q[queue] || "");
     const g = { id: pid, at: pat, duration, queue, mode, champ: r.uleb(), win: !!(fl & 1), remake: !!(fl & 2), k: r.uleb(), d: r.uleb(), a: r.uleb(), cs: r.uleb() };
     if (fl & 4) { const delta = r.sleb(), b = r.u8(); g.lp = { delta, after: { tier: TIERS_ARR[b >> 3], division: DIVS_ARR[b & 7], lp: r.uleb() } }; }
+    if (fl & 16) g.grade = r.str();
     games[i] = g;
   }
   return { live, loading, account, accounts, ranks, games };
@@ -1792,11 +1821,19 @@ function ago(ms) {
   const year = d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" };
   return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", ...year });
 }
+const newGrades = new Set();
 async function loadHistory() {
   const q = histAccount ? "?account=" + encodeURIComponent(histAccount) : "";
   const r = await fetch("/api/h" + q).catch(() => null);
   if (!r || !r.ok) return;
-  hist = decHistory(await r.arrayBuffer()); renderAccounts(); renderGames();
+  const h = decHistory(await r.arrayBuffer()), was = hist;
+  // Notes arrivées depuis la dernière lecture : elles seules s'animent, une fois.
+  if (was && was.account && h.account && was.account.puuid === h.account.puuid) {
+    const had = new Set(was.games.filter(g => g.grade).map(g => g.id));
+    h.games.forEach(g => { if (g.grade && !had.has(g.id)) newGrades.add(g.id); });
+  }
+  hist = h; renderAccounts(); renderGames();
+  newGrades.clear();
   if (setsOpen) renderSettings();
   // Leurs noms servent à reconnaître les modes éteints.
   if (!modes && connected) loadModes();
@@ -1867,6 +1904,12 @@ function toggleGame(b) {
   d.offsetHeight; d.classList.add("on");
   setTimeout(() => { if (openGame === id) d.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, 210);
 }
+// La note, ou une case vide (parties jouées sans AFK Pick, modes sans note) pour garder les colonnes.
+function gradeHTML(g) {
+  if (!g.grade) return `<div class="grade"></div>`;
+  const cls = g.grade === "S+" ? "gSp" : "g" + g.grade[0];
+  return `<div class="grade ${cls}${newGrades.has(g.id) ? " new" : ""}" title="Ta note : ${esc(g.grade)}"><b>${esc(g.grade[0])}${g.grade[1] ? `<sup>${g.grade[1] === "-" ? "−" : "+"}</sup>` : ""}</b></div>`;
+}
 function gameHTML(g) {
   const cls = resOf(g), res = { remake: "Remake", won: "Victoire", lost: "Défaite" }[cls];
   const min = Math.round(g.duration / 60);
@@ -1881,6 +1924,7 @@ function gameHTML(g) {
     <div><b class="res">${res}</b><span>${esc(modeOf(g))}</span></div>
     <div>${kdaHTML(g)}</div>
     <div class="cs"><b>${g.cs} CS</b><span>${min} min</span></div>
+    ${gradeHTML(g)}
     <div class="end">${lp}<span>${ago(g.at + g.duration * 1000)}</span></div>
   </button>${open ? detailHTML(g.id, `on ${cls}`) : ""}`;
 }

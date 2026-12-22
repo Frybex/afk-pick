@@ -3,6 +3,7 @@
 //! Le client League donne les parties d'un compte, connecté ou non, par pages de 200, mais pas les LP de
 //! chaque partie. Comme les sites de stats, AFK Pick note donc ton rang au début d'une partie classée,
 //! puis à nouveau quand le client a compté le résultat : la différence, ce sont les LP de la partie.
+//! Le client ne donne que la note (S+, A-…) de la dernière partie : on la lit à la fin de chacune.
 //! Tout est gardé sur le PC (un fichier par compte) pour revoir l'historique League fermé.
 
 use crate::lcu::{Api, ApiError, Lcu};
@@ -125,18 +126,57 @@ struct Pending {
     attempts: usize,
 }
 
-/// Suit les parties classées du compte connecté pour noter leurs LP. Vit dans le robot.
+/// Partie en cours ou finie dont on attend la note.
+struct Grading {
+    game: i64,
+    ended: Option<Instant>,
+    checked: Option<Instant>,
+    attempts: usize,
+}
+
+/// Où le client donne la note à la fin d'une partie (la seconde garde celle de la dernière partie).
+const GRADES: [&str; 2] = ["/lol-end-of-game/v1/champion-mastery-updates", "/lol-champion-mastery/v1/notifications"];
+
+/// Notes du joueur dans une réponse du client (un objet ou une liste) : numéro de partie et note.
+fn grades(v: &Value, account: &str) -> Vec<(i64, String)> {
+    v.as_array()
+        .map_or(std::slice::from_ref(v), Vec::as_slice)
+        .iter()
+        .filter(|g| g["puuid"].as_str().is_none_or(|p| p.is_empty() || p == account))
+        .filter_map(|g| {
+            let grade = g["grade"].as_str().or(g["playerGrade"].as_str())?;
+            let id = g["gameId"].as_i64().filter(|id| *id > 0)?;
+            // Une lettre, puis + ou - : tout le reste n'est pas une note.
+            let mut c = grade.chars();
+            let ok = matches!(c.next(), Some('S' | 'A' | 'B' | 'C' | 'D')) && matches!(c.as_str(), "" | "+" | "-");
+            ok.then(|| (id, grade.to_string()))
+        })
+        .collect()
+}
+
+fn keep_grade(sh: &Shared, account: &str, id: i64, grade: &str) {
+    if with_account(&dir(sh), account, |acc| {
+        map(acc, "grades").insert(id.to_string(), json!(grade));
+    }) {
+        changed(sh);
+    }
+}
+
+/// Suit les parties du compte connecté pour garder leur note et, en classé, leurs LP. Vit dans le robot.
 #[derive(Default)]
 pub struct Tracker {
     in_game: bool,
+    /// Note de la dernière partie déjà cherchée depuis la connexion.
+    caught_up: bool,
+    grading: Option<Grading>,
     pending: Option<Pending>,
     checked: Option<Instant>,
 }
 
 impl Tracker {
-    /// Une partie classée vient de finir et ses LP ne sont pas encore connus.
+    /// Une partie vient de finir et sa note ou ses LP ne sont pas encore connus.
     pub fn waiting(&self) -> bool {
-        self.pending.is_some() && !self.in_game
+        (self.pending.is_some() || self.grading.is_some()) && !self.in_game
     }
 
     /// À chaque tour du robot. Réutilise `session` déjà lue par le robot (évite un double appel LCU de ~30 Ko).
@@ -145,6 +185,10 @@ impl Tracker {
     }
 
     fn step(&mut self, api: &dyn Api, sh: &Shared, phase: &str, session: Option<&Value>) -> Result<(), ApiError> {
+        if !self.caught_up {
+            self.caught_up = true;
+            self.catch_up(api, sh);
+        }
         if matches!(phase, "GameStart" | "InProgress" | "Reconnect") {
             if !self.in_game {
                 self.start(api, sh, session)?;
@@ -153,6 +197,7 @@ impl Tracker {
             return Ok(());
         }
         self.in_game = false;
+        self.grade(api, sh);
         let Some(p) = &mut self.pending else { return Ok(()) };
         let ended = *p.ended.get_or_insert_with(Instant::now);
         if ended.elapsed() > WAIT_LP {
@@ -177,7 +222,7 @@ impl Tracker {
         }
         if let Some(delta) = lp_delta(&p.before, &after) {
             let saved = with_account(&dir(sh), &p.puuid, |acc| {
-                lp_map(acc).insert(p.game.to_string(), json!({ "delta": delta, "after": after.to_json() }));
+                map(acc, "lp").insert(p.game.to_string(), json!({ "delta": delta, "after": after.to_json() }));
             });
             if saved {
                 VERSION.fetch_add(1, Ordering::Relaxed);
@@ -189,7 +234,47 @@ impl Tracker {
         Ok(())
     }
 
-    /// Début de partie : si elle est classée, on note ton rang avant le résultat.
+    /// À la connexion : la dernière partie a pu finir sans AFK Pick, sa note est encore dans le client.
+    fn catch_up(&self, api: &dyn Api, sh: &Shared) {
+        let account = sh.lock().account.clone();
+        if !valid_puuid(&account) {
+            return;
+        }
+        let v = api.get(GRADES[1]).ok().flatten().unwrap_or_default();
+        for (id, grade) in grades(&v, &account) {
+            keep_grade(sh, &account, id, &grade);
+        }
+    }
+
+    /// Fin de partie : garde la note dès que le client la donne. Un mode sans note est abandonné
+    /// après `WAIT_LP`.
+    fn grade(&mut self, api: &dyn Api, sh: &Shared) {
+        let Some(g) = &mut self.grading else { return };
+        if g.ended.get_or_insert_with(Instant::now).elapsed() > WAIT_LP {
+            self.grading = None;
+            return;
+        }
+        let interval = Duration::from_secs(LP_BACKOFF_SECS[g.attempts.min(LP_BACKOFF_SECS.len() - 1)]);
+        if g.checked.is_some_and(|t| t.elapsed() < interval) {
+            return;
+        }
+        g.checked = Some(Instant::now());
+        g.attempts += 1;
+        let account = sh.lock().account.clone();
+        if !valid_puuid(&account) {
+            return;
+        }
+        let found = GRADES.iter().find_map(|path| {
+            let v = api.get(path).ok()??;
+            grades(&v, &account).into_iter().find(|(id, _)| *id == g.game)
+        });
+        let Some((id, grade)) = found else { return };
+        keep_grade(sh, &account, id, &grade);
+        sh.log(format!("Note de la partie : {grade}"));
+        self.grading = None;
+    }
+
+    /// Début de partie : on attendra sa note et, si elle est classée, on garde ton rang avant le résultat.
     fn start(&mut self, api: &dyn Api, sh: &Shared, session: Option<&Value>) -> Result<(), ApiError> {
         let fetched;
         let session = match session {
@@ -200,6 +285,9 @@ impl Tracker {
             }
         };
         let game = session["gameData"]["gameId"].as_i64().unwrap_or(0);
+        if game > 0 && self.grading.as_ref().is_none_or(|g| g.game != game) {
+            self.grading = Some(Grading { game, ended: None, checked: None, attempts: 0 });
+        }
         let queue = session["gameData"]["queue"]["id"].as_i64().and_then(ranked_queue);
         let (Some(queue), true) = (queue, game > 0) else { return Ok(()) };
         if self.pending.as_ref().is_some_and(|p| p.game == game && p.ended.is_none()) {
@@ -460,8 +548,12 @@ pub fn get(sh: &Shared, wanted: Option<&str>) -> Value {
         .iter()
         .map(|g| {
             let mut g = g.clone();
-            if let Some(change) = g["id"].as_i64().and_then(|id| lp.get(&id.to_string())) {
+            let id = g["id"].as_i64().unwrap_or(0).to_string();
+            if let Some(change) = lp.get(&id) {
                 g["lp"] = change.clone();
+            }
+            if let Some(grade) = acc["grades"].get(&id) {
+                g["grade"] = grade.clone();
             }
             g
         })
@@ -659,11 +751,12 @@ fn known(dir: &Path) -> Vec<Account> {
         .clone()
 }
 
-fn lp_map(acc: &mut Value) -> &mut Map<String, Value> {
-    if !acc["lp"].is_object() {
-        acc["lp"] = json!({});
+/// Ce qu'on garde par partie (`lp`, `grades`), rangé par numéro de partie.
+fn map<'a>(acc: &'a mut Value, key: &str) -> &'a mut Map<String, Value> {
+    if !acc[key].is_object() {
+        acc[key] = json!({});
     }
-    acc["lp"].as_object_mut().expect("objet créé juste au-dessus")
+    acc[key].as_object_mut().expect("objet créé juste au-dessus")
 }
 
 /// Lit, change puis réécrit le fichier d'un compte. Renvoie false si l'écriture a échoué.
@@ -875,6 +968,60 @@ mod tests {
         assert_eq!((pull(&api, &sh, ME, false), next()), (Ok(true), 0));
         forget();
         assert_eq!((pull(&api, &sh, ME, true), count(), next()), (Ok(true), 281, 200));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Client dont l'écran de fin répond `reply` ; il garde la note de la partie 7, jouée sans AFK Pick.
+    struct End {
+        reply: std::cell::RefCell<Option<Value>>,
+    }
+
+    impl Api for End {
+        fn call(&self, _: &str, path: &str, _: Option<&Value>) -> Result<Option<Value>, ApiError> {
+            Ok(match path {
+                p if p == GRADES[0] => self.reply.borrow().clone(),
+                p if p == GRADES[1] => Some(json!({ "gameId": 7, "puuid": ME, "playerGrade": "A-",
+                    "memberGrades": [{ "puuid": FOE, "grade": "S" }] })),
+                _ => None,
+            })
+        }
+    }
+
+    #[test]
+    fn note_gardee_a_la_fin_de_la_partie() {
+        let root = std::env::temp_dir().join(format!("afk-pick-note-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let sh = Shared::new(root.join("config.json"));
+        sh.lock().account = ME.into();
+        let api = End { reply: None.into() };
+        let mut t = Tracker::default();
+        let saved = || read(&file(&dir(&sh), ME))["grades"].clone();
+        // À la connexion, la note de la dernière partie est rattrapée.
+        t.tick(&api, &sh, "Lobby", None);
+        assert_eq!(saved(), json!({ "7": "A-" }));
+        // Partie normale : pas de LP, mais une note.
+        let session = json!({ "gameData": { "gameId": 8, "queue": { "id": 400 } } });
+        t.tick(&api, &sh, "InProgress", Some(&session));
+        assert!(!t.waiting());
+        let mut end = |reply: Value| {
+            *api.reply.borrow_mut() = Some(reply);
+            t.grading.as_mut().unwrap().checked = None;
+            t.tick(&api, &sh, "EndOfGame", None);
+            t.waiting()
+        };
+        assert!(end(json!(null)));
+        assert!(end(json!({ "gameId": 7, "puuid": ME, "grade": "A" })));
+        assert!(end(json!({ "gameId": 8, "puuid": ME, "grade": "" })));
+        assert!(end(json!({ "gameId": 8, "puuid": FOE, "grade": "D" })));
+        assert_eq!(saved(), json!({ "7": "A-" }));
+        assert!(!end(json!([{ "gameId": 8, "puuid": ME, "playerGrade": "S+" }])));
+        assert_eq!(saved(), json!({ "7": "A-", "8": "S+" }));
+
+        with_account(&dir(&sh), ME, |acc| acc["games"] = json!([{ "id": 8 }, { "id": 7 }, { "id": 6 }]));
+        let h = get(&sh, Some(ME));
+        assert!(h["games"][2]["grade"].is_null());
+        assert_eq!((&h["games"][0]["grade"], &h["games"][1]["grade"]), (&json!("S+"), &json!("A-")));
         let _ = std::fs::remove_dir_all(&root);
     }
 
