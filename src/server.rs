@@ -497,6 +497,28 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
             }
             Err(e) => send_json(out, rq, 500, &json!({ "error": e })),
         },
+        // Fenêtre du Riot Client : AFK Pick la ferme quand League s'ouvre, on peut la redemander.
+        ("POST", "/api/riot") => match crate::riot::show_riot_client() {
+            Ok(()) => send_204(out, rq),
+            Err(e) => send_json(out, rq, 500, &json!({ "error": e })),
+        },
+        // Changer de compte : répond une fois League fermé et la page de connexion affichée.
+        ("POST", "/api/account") => {
+            let free = matches!(sh.lock().phase.as_str(), "" | "None" | "Lobby" | "EndOfGame");
+            // League peut fermer sa fenêtre pendant une partie : on regarde aussi le jeu lui-même.
+            if !free || crate::lcu::process_running("League of Legends.exe") {
+                return send_json(out, rq, 409, &json!({ "error": "Pas maintenant : tu es en file ou en partie" }));
+            }
+            match crate::riot::switch_account(|| {
+                let _ = lcu.call("POST", "/process-control/v1/process/quit", None);
+            }) {
+                Ok(()) => {
+                    sh.log("Compte déconnecté");
+                    send_204(out, rq)
+                }
+                Err(e) => send_json(out, rq, 500, &json!({ "error": e })),
+            }
+        }
         // Sélection : répondre à une demande d'échange d'un allié, en faire une, ou l'annuler.
         ("POST", "/api/swap") => {
             let v = serde_json::from_slice::<Value>(&rq.body).unwrap_or(Value::Null);

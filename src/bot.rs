@@ -130,25 +130,24 @@ pub fn cs_view(s: &Value) -> Value {
     };
     let team = |key: &str| Value::Array(arr(s, key).iter().map(&player).collect());
 
-    // Bans terminés, de chaque côté (sinon ceux rangés à part par le client).
-    let (mut ours, mut theirs) = (Vec::new(), Vec::new());
-    for a in actions(s).filter(|a| a["type"] == "ban" && flag(a, "completed")) {
-        let id = int(a, "championId");
-        if id > 0 {
-            if flag(a, "isAllyAction") { ours.push(id) } else { theirs.push(id) }
-        }
-    }
+    // Une case par ban, dans l'ordre du client : 0 tant que le joueur n'a pas banni, ou s'il a passé.
+    // (À défaut, les bans rangés à part par le client ; aucune case : pas de bans dans ce mode.)
     let bans = s.get("bans").unwrap_or(&Value::Null);
-    let listed = |key: &str| arr(bans, key).iter().filter_map(Value::as_i64).filter(|&id| id > 0).collect::<Vec<_>>();
-    if ours.is_empty() {
-        ours = listed("myTeamBans");
-    }
-    if theirs.is_empty() {
-        theirs = listed("theirTeamBans");
-    }
-
-    // Cases de ban de chaque côté (aucune : pas de bans dans ce mode).
-    let slots = |ally: bool| actions(s).filter(|a| a["type"] == "ban" && flag(a, "isAllyAction") == ally).count();
+    let side = |ally: bool, key: &str| {
+        let cases: Vec<i64> = actions(s)
+            .filter(|a| a["type"] == "ban" && flag(a, "isAllyAction") == ally)
+            .map(|a| if flag(a, "completed") { int(a, "championId").max(0) } else { 0 })
+            .collect();
+        let slots = cases.len();
+        let shown = if cases.iter().any(|&id| id > 0) {
+            cases
+        } else {
+            arr(bans, key).iter().filter_map(Value::as_i64).filter(|&id| id > 0).collect()
+        };
+        (shown, slots)
+    };
+    let (ours, our_slots) = side(true, "myTeamBans");
+    let (theirs, their_slots) = side(false, "theirTeamBans");
     // Ce qui se joue maintenant : « ban » ou « pick ».
     let step = actions(s)
         .find(|a| flag(a, "isInProgress") && !flag(a, "completed"))
@@ -178,7 +177,7 @@ pub fn cs_view(s: &Value) -> Value {
         "ends": ends,
         "ally": team("myTeam"),
         "enemy": team("theirTeam"),
-        "bans": { "ally": ours, "enemy": theirs, "slots": [slots(true), slots(false)] },
+        "bans": { "ally": ours, "enemy": theirs, "slots": [our_slots, their_slots] },
         "swaps": swaps,
     })
 }
@@ -2024,8 +2023,8 @@ mod tests {
         assert_eq!((me["me"].as_bool(), me["champ"].as_i64(), me["locked"].as_bool()), (Some(true), Some(64), Some(false)));
         assert_eq!((me["name"].as_str(), me["order"].as_i64()), (Some("Moi"), Some(3)));
         assert_eq!(v["enemy"][0]["acting"], true);
-        // Un ban passé (0) ne compte pas ; ceux de l'adversaire viennent de la liste à part.
-        assert_eq!(v["bans"], json!({"ally": [11], "enemy": [99], "slots": [2, 0]}));
+        // Un ban passé (0) laisse sa case vide ; ceux de l'adversaire viennent de la liste à part.
+        assert_eq!(v["bans"], json!({"ally": [11, 0], "enemy": [99], "slots": [2, 0]}));
         assert_eq!(v["step"], "pick");
         assert_eq!(
             v["swaps"],
@@ -2035,6 +2034,22 @@ mod tests {
             ])
         );
         assert_eq!((v["phase"].as_str(), v["ends"].as_i64()), (Some("BAN_PICK"), Some(31000)));
+    }
+
+    #[test]
+    fn bans_dans_les_cases_du_client() {
+        let ban = |cell: i64, id: i64, done: bool| {
+            json!({"actorCellId": cell, "type": "ban", "completed": done, "isInProgress": !done, "isAllyAction": cell < 5, "championId": id})
+        };
+        // Les deux premiers n'ont pas fini (le 2e survole Miss Fortune) : leurs cases restent vides, rien ne se décale.
+        let mut s = json!({"actions": [[
+            ban(0, 0, false), ban(1, 21, false), ban(2, 99, true), ban(3, 11, true), ban(4, 74, true),
+            ban(5, 0, false), ban(6, 0, true)
+        ]]});
+        assert_eq!(cs_view(&s)["bans"], json!({"ally": [0, 0, 99, 11, 74], "enemy": [], "slots": [5, 2]}));
+        s["actions"][0][0] = ban(0, 35, true);
+        s["actions"][0][6] = ban(6, 20, true);
+        assert_eq!(cs_view(&s)["bans"], json!({"ally": [35, 0, 99, 11, 74], "enemy": [0, 20], "slots": [5, 2]}));
     }
 
     #[test]

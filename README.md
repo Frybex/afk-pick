@@ -35,6 +35,9 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
 - Au-dessus du bouton, **Activé / Désactivé** : un clic l'arrête (il ne fait plus rien, fenêtre grisée)
   ou le remet en marche.
 
+**Changer de compte** (les deux flèches, à droite de ton nom) : AFK Pick ferme League, te déconnecte et affiche le
+Riot Client ; dès que tu es connecté à l'autre compte, League s'ouvre tout seul. L'icône de gauche rouvre juste le Riot Client.
+
 Quand la partie se lance, la fenêtre d'AFK Pick se réduit ; elle revient à la fin de la partie.
 
 En sélection, AFK Pick pré-choisit ton champion dès les premières secondes (tes alliés le voient et ne le bannissent pas),

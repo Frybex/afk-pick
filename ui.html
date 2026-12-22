@@ -274,7 +274,7 @@
   .mmenu .sep { height: 8px; }
   .mmenu .none { padding: 10px 12px; color: var(--muted); }
 
-  .slots { display: flex; gap: 22px; margin-top: 4px; position: relative; }
+  .slots { display: flex; gap: 6px; margin-top: 4px; position: relative; }
   .slot { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 120px; position: relative;
           transition: opacity .15s; }
   .slots.picking .slot:not(.open) { opacity: .25; }
@@ -326,6 +326,23 @@
   /* Nom du chef sous le bouton ; la place est toujours gardée pour que rien ne bouge */
   .chef { height: 20px; font-size: 14px; font-weight: 600; color: var(--muted); }
   .chef b { color: var(--cream); font-weight: 700; }
+  /* Dans les coins, comme les boutons des colonnes : rouvrir le Riot Client, changer de compte */
+  .corner { position: absolute; top: 16px; z-index: 4; }
+  .corner.l { left: 16px; } .corner.r { right: 16px; }
+  .corner:disabled { opacity: .4; pointer-events: none; }
+  /* Au survol, ce que fait le bouton s'écrit entre les deux, à la place du mode : rien n'est caché */
+  .corner:is(:hover, :focus-visible) ~ .queue { font-size: 0; }
+  .corner:is(:hover, :focus-visible) ~ .queue > * { display: none; }
+  .corner:is(:hover, :focus-visible) ~ .queue::after { font-size: 15px; line-height: 21px; display: block; color: var(--cream); }
+  .corner.l:is(:hover, :focus-visible) ~ .queue::after { content: "Ouvrir le Riot Client"; }
+  .corner.r:is(:hover, :focus-visible) ~ .queue::after { content: "Changer de compte"; }
+  /* Le mode ne passe jamais sous ces deux boutons */
+  .queue { max-width: calc(100% - 72px); white-space: nowrap; }
+  .queue, .qpick span { overflow: hidden; text-overflow: ellipsis; }
+  .qpick { max-width: 100%; }
+  .sure { display: flex; gap: 8px; }
+  .sure .go { color: var(--muted); border-color: var(--line); }
+  .sure .go:first-child { color: var(--gold); border-color: var(--gold); }
   .autobox { width: 100%; margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .auto { position: relative; width: 278px; height: 66px; display: grid; place-items: center; transition: filter .2s, transform .1s; }
   .auto:focus { outline: none; }
@@ -342,6 +359,8 @@
   .auto.off:hover { filter: none; }
   .auto.off .sheen { display: none; }
   .auto:disabled { cursor: default; }
+  .auto.follow:hover { filter: none; }
+  .auto.follow .hi, .auto.follow .sheen { display: none; }
   .auto:disabled:active { transform: none; }
   .auto:active { transform: translateY(1px); }
   .auto b { position: relative; margin-top: -8px; display: flex; align-items: center; gap: 10px;
@@ -394,10 +413,9 @@
   .stat span b { font-size: 20px; font-variant-numeric: tabular-nums; }
   .stat .up { color: #5fd38d; }
   .stat .down { color: #ff6b81; }
-  /* dense : la partie voisine reste sur sa ligne quand le détail s'ouvre dessous sur toute la largeur */
-  .glist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; grid-auto-flow: dense;
-           isolation: isolate; }
-  .match { display: grid; grid-template-columns: 44px minmax(0, 1fr) 102px 66px 104px; align-items: center; gap: 12px;
+  /* Une seule colonne, de la plus récente à la plus ancienne : on lit de haut en bas */
+  .glist { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; isolation: isolate; }
+  .match { display: grid; grid-template-columns: 44px repeat(4, minmax(0, 1fr)); align-items: center; gap: 16px;
           height: 64px; padding: 0 14px 0 10px; border-radius: 4px; background: var(--tint); text-align: left; transition: background .12s; }
   /* La partie ouverte et ses joueurs partagent la même teinte : une seule carte */
   .match, .detail { --tint: rgb(30 35 40 / .8); }
@@ -421,29 +439,16 @@
   .match .up { color: #5fd38d; }
   .match .down { color: #ff6b81; }
   /* Joueurs de la partie ouverte : ton équipe à gauche, les adversaires à droite. Le fond (::before) et
-     le contour (::after) couvrent la partie et ses joueurs d'un seul tracé, sans raccord : --w est la
-     largeur de la partie, --y la hauteur où la forme s'élargit, --g l'espace entre les deux.
-     Partie de droite : le même tracé, en miroir. */
+     le contour (::after) couvrent la partie et ses joueurs : --y est la hauteur de la partie, --g
+     l'espace entre les deux. */
   @property --g { syntax: "<length>"; inherits: true; initial-value: 0px; }
-  .detail { --g: 0px; --w: calc(50% - 3px); --y: calc(64px + var(--g)); position: relative; grid-column: 1 / -1; display: grid;
+  .detail { --g: 0px; --y: calc(64px + var(--g)); position: relative; display: grid;
             grid-template-rows: 0fr; margin-top: calc(var(--g) - 6px); transition: grid-template-rows .2s ease, --g .2s ease; }
   .detail.on { --g: 6px; grid-template-rows: 1fr; }
-  .detail::before, .detail::after { content: ""; position: absolute; inset: calc(-1 * var(--y)) 0 0; pointer-events: none; }
-  .detail.r::before, .detail.r::after { transform: scaleX(-1); }
-  .detail::before { z-index: -1; background: var(--tint); transition: background .12s;
-    clip-path: shape(from 0 4px, arc to 4px 0 of 4px cw, hline to calc(var(--w) - 4px), arc to var(--w) 4px of 4px cw,
-      vline to calc(var(--y) - 4px), arc to calc(var(--w) + 4px) var(--y) of 4px ccw, hline to calc(100% - 4px),
-      arc to 100% calc(var(--y) + 4px) of 4px cw, vline to calc(100% - 4px), arc to calc(100% - 4px) 100% of 4px cw,
-      hline to 4px, arc to 0 calc(100% - 4px) of 4px cw, close); }
-  .detail::after { background: var(--gold);
-    clip-path: shape(evenodd from 0 4px, arc to 4px 0 of 4px cw, hline to calc(var(--w) - 4px), arc to var(--w) 4px of 4px cw,
-      vline to calc(var(--y) - 4px), arc to calc(var(--w) + 4px) var(--y) of 4px ccw, hline to calc(100% - 4px),
-      arc to 100% calc(var(--y) + 4px) of 4px cw, vline to calc(100% - 4px), arc to calc(100% - 4px) 100% of 4px cw,
-      hline to 4px, arc to 0 calc(100% - 4px) of 4px cw, close,
-      move to 1px 4px, arc to 4px 1px of 3px cw, hline to calc(var(--w) - 4px), arc to calc(var(--w) - 1px) 4px of 3px cw,
-      vline to calc(var(--y) - 4px), arc to calc(var(--w) + 4px) calc(var(--y) + 1px) of 5px ccw, hline to calc(100% - 4px),
-      arc to calc(100% - 1px) calc(var(--y) + 4px) of 3px cw, vline to calc(100% - 4px), arc to calc(100% - 4px) calc(100% - 1px) of 3px cw,
-      hline to 4px, arc to 1px calc(100% - 4px) of 3px cw, close); }
+  .detail::before, .detail::after { content: ""; position: absolute; inset: calc(-1 * var(--y)) 0 0; pointer-events: none;
+                                    border-radius: 4px; }
+  .detail::before { z-index: -1; background: var(--tint); transition: background .12s; }
+  .detail::after { border: 1px solid var(--gold); }
   .detail > div { min-height: 0; overflow: hidden; }
   .sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 8px; min-height: 316px; }
   .sides.msg { min-height: 0; padding: 14px 18px; color: var(--cream); display: block; }
@@ -466,8 +471,6 @@
   .games .more { align-self: center; height: 40px; }
   .games .empty { padding: 4px 2px; }
   @media (max-width: 520px) {
-    .match { grid-template-columns: 44px minmax(0, 1fr) 84px 80px; gap: 10px; }
-    .match .cs { display: none; }
     .who { grid-template-columns: 36px minmax(0, 1fr) 100px 36px; gap: 8px; padding: 0 6px; }
     .who img { width: 36px; height: 36px; }
     .who .dmg, .who .lp { display: none; }
@@ -557,7 +560,7 @@
     .side ol { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: -4px; padding: 4px; }
     .side ol > li { flex: none; }
     .side .add, .side .side-head { flex: none; }
-    .center { min-height: 0; overflow: hidden; }
+    .center { min-height: 0; }
   }
   .rmenu { max-height: calc(100vh - 16px); overflow-y: auto; }
 
@@ -576,10 +579,9 @@
   @media (max-width: 1000px) {
     .stage { grid-template-columns: minmax(0, 1fr); grid-template-areas: "c" "l" "r" "b"; padding: 56px 12px 28px; gap: 12px; }
     .page { padding: 56px 12px 28px; }
-    .glist, .sides { grid-template-columns: minmax(0, 1fr); }
+    .sides { grid-template-columns: minmax(0, 1fr); }
     .sides { gap: 8px; min-height: 624px; }
-    .detail::before, .detail::after { clip-path: none; border-radius: 4px; }
-    .detail::after { background: none; border: 1px solid var(--gold); }
+    .match { grid-template-columns: 44px minmax(0, 1fr) 102px 66px 104px; gap: 12px; }
     .side.r .side-head { flex-direction: row; text-align: left; }
     .side.r .tools { margin: 0 0 0 auto; flex-direction: row; }
     .bans .add { width: 100%; }
@@ -587,6 +589,8 @@
     .team.enemy .pl { flex-direction: row; text-align: left; padding: 0 14px 0 8px; }
   }
   @media (max-width: 520px) {
+    .match { grid-template-columns: 44px minmax(0, 1fr) 84px 104px; gap: 8px; padding: 0 10px; }
+    .match .cs { display: none; }
     .ask { flex-wrap: wrap; }
     .ask > div { flex-basis: calc(100% - 76px); }
     .ask button { flex: 1; }
@@ -620,6 +624,8 @@
   <section class="panel side l" id="side0"></section>
 
   <section class="panel center">
+    <button class="dice corner l" id="riot" aria-label="Ouvrir le Riot Client"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4zM4 9h16"/></svg></button>
+    <button class="dice corner r" id="acct" aria-label="Changer de compte"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l4 4-4 4M20 7H8M8 21l-4-4 4-4M4 17h12"/></svg></button>
     <div class="queue" id="queue"></div>
     <h1 class="me" id="me">Connexion…</h1>
     <div class="phase" id="phase"></div>
@@ -1015,7 +1021,7 @@ function render() {
   // Les 5 rôles en cercle autour de l'hexagone, Haut en haut puis dans le sens des aiguilles.
   function ringHTML(slot) {
     return `<div class="ring">${ROLES.map(([k, n], i) => {
-      const a = (-90 + i * 72) * Math.PI / 180, r = 94;
+      const a = (-90 + i * 72) * Math.PI / 180, r = 86; // le cercle reste dans la carte de 360 px
       return `<button data-role="${k}" data-name="${n}" class="${cfg.roles[slot] === k ? "on" : ""}"
         style="--x:${(Math.cos(a) * r).toFixed(1)}px;--y:${(Math.sin(a) * r).toFixed(1)}px;--d:${i * 25}ms">${roleIcon(k)}</button>`;
     }).join("")}</div>`;
@@ -1058,9 +1064,11 @@ function renderPlay() {
         ChampSelect: "Sélection", GameStart: "En partie", InProgress: "En partie", Reconnect: "En partie" }[phase] || "Lancer la file";
   const notChef = connected && leader !== null && (phase === "Lobby" || phase === "Matchmaking");
   const live = connected && (phase === "Lobby" || phase === "Matchmaking") && !notChef;
-  const off = !live && !["ReadyCheck", "ChampSelect"].includes(phase);
   const searching = connected && phase === "Matchmaking";
-  const title = notChef ? "Pas le chef" : label;
+  // File lancée par le chef : le bouton s'allume et le dit, mais ne se clique pas.
+  const follow = notChef && searching;
+  const off = !live && !follow && !["ReadyCheck", "ChampSelect"].includes(phase);
+  const title = follow ? "En file" : notChef ? "Pas le chef" : label;
   const chef = notChef && leader ? `Chef : <b>${esc(leader)}</b>` : "";
   const key = `${live}|${off}|${searching}|${title}|${chef}`;
   if (key === playPrev) return;
@@ -1069,6 +1077,7 @@ function renderPlay() {
   b.disabled = !live;
   b.classList.toggle("off", off);
   b.classList.toggle("searching", searching);
+  b.classList.toggle("follow", follow);
   document.getElementById("autoTitle").textContent = title;
   document.getElementById("chef").innerHTML = chef;
 }
@@ -1443,9 +1452,13 @@ function renderSettings() {
   const sets = box.querySelector(".sets");
   sets.style.right = Math.max(8, Math.min(innerWidth - gear.getBoundingClientRect().right, innerWidth - sets.offsetWidth - 8)) + "px";
 }
-// Un interrupteur par mode ; la liste n'est refaite que si League en propose d'autres.
+// Un interrupteur par mode ; la liste n'est refaite que si League en propose d'autres. Les modes de tes
+// parties que League ne propose plus viennent à la fin.
 function renderModeOpts(el) {
-  const list = modes || [], key = list.map(m => m.id + m.name).join() || (connected ? "wait" : "off");
+  const list = [...(modes || [])];
+  if (list.length && hist) for (const g of hist.games)
+    if (!list.some(m => m.id === g.queue || m.name === modeOf(g))) list.push({ id: g.queue, name: modeOf(g) });
+  const key = list.map(m => m.id + m.name).join() || (connected ? "wait" : "off");
   if (el.dataset.key !== key) {
     el.dataset.key = key;
     el.innerHTML = list.map(m => `<button class="opt" data-mode="${m.id}" title="${esc(m.name)}"><span>${esc(m.name)}</span><i class="sw"></i></button>`).join("")
@@ -1453,7 +1466,7 @@ function renderModeOpts(el) {
   }
   for (const b of el.querySelectorAll("[data-mode]")) b.querySelector(".sw").classList.toggle("on", !cfg.hidden_modes.includes(+b.dataset.mode));
 }
-document.getElementById("gear").onclick = () => { setsOpen = !setsOpen; renderSettings(); if (setsOpen) { loadAutostart(); loadModes(); } };
+document.getElementById("gear").onclick = () => { setsOpen = !setsOpen; renderSettings(); if (setsOpen) { loadAutostart(); loadModes(); if (!hist) loadHistory(); } };
 document.getElementById("settings").addEventListener("click", async e => {
   if (e.target.matches(".sveil")) { setsOpen = false; return renderSettings(); }
   const mode = e.target.closest("[data-mode]");
@@ -1461,6 +1474,7 @@ document.getElementById("settings").addEventListener("click", async e => {
     const id = +mode.dataset.mode, hide = !cfg.hidden_modes.includes(id), a = [8];
     cfg.hidden_modes = hide ? [...cfg.hidden_modes, id] : cfg.hidden_modes.filter(x => x !== id);
     renderSettings(); putUleb(a, id); a.push(hide ? 1 : 0); patchCfg(a);
+    renderGames();
     return;
   }
   const b = e.target.closest("[data-opt]");
@@ -1489,7 +1503,7 @@ addEventListener("resize", () => setsOpen && renderSettings());
 
 // ---------- Lancer League, ouvrir un salon, changer de mode ----------
 const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
-let last = null, launchUntil = 0, modeMenu = null, modes = null, phaseHTMLPrev = "", queueHTMLPrev = "";
+let last = null, launchUntil = 0, launchText = "", switching = "", acctSure = false, modeMenu = null, modes = null, phaseHTMLPrev = "", queueHTMLPrev = "";
 // Derniers modes donnés par League, gardés pour pouvoir les choisir dans les réglages quand il est fermé.
 try { modes = JSON.parse(localStorage.getItem("modes")); } catch {}
 async function loadModes() {
@@ -1501,6 +1515,7 @@ async function loadModes() {
   }
   if (modeMenu) renderModes();
   if (setsOpen) renderSettings();
+  if (hist) renderGames();
 }
 // Le mode en haut et la ligne sous ton nom, redessinés seulement s'ils changent (le survol ne saute pas).
 function renderTop() {
@@ -1509,14 +1524,17 @@ function renderTop() {
   const ph = Date.now() > pinUntil ? s.phase : phase;
   const chef = s.leader == null;
   const q = !s.connected ? ""
-    : ph === "Lobby" && chef && s.queue ? `<button class="qpick${modeMenu === "queue" ? " open" : ""}" data-modes="queue" title="Changer de mode">${esc(s.queue)}${CHEV}</button>`
+    : ph === "Lobby" && chef && s.queue ? `<button class="qpick${modeMenu === "queue" ? " open" : ""}" data-modes="queue" title="Changer de mode"><span>${esc(s.queue)}</span>${CHEV}</button>`
     : esc(s.queue);
   let p, off = false;
-  if (!s.connected) {
+  if (acctSure && !canSwitch(ph)) acctSure = false;
+  if (switching) p = switching;
+  else if (acctSure) p = `<div class="sure"><button class="go" data-sure="1">Se déconnecter</button><button class="go" data-sure="">Annuler</button></div>`;
+  else if (!s.connected) {
     // Client en train de démarrer, ou lancé à l'instant depuis ici : on attend sans bouton.
     const starting = s.status && !["Jeu pas lancé", "Connexion au client…"].includes(s.status);
     if (starting) p = esc(s.status);
-    else if (Date.now() < launchUntil) p = "League s'ouvre…";
+    else if (Date.now() < launchUntil) p = launchText;
     else p = `<button class="go" data-launch>Lancer League of Legends</button>`;
   } else if (s.queue_time) {
     p = `En file depuis ${mmss((Date.now() - s.queue_time.since) / 1000)}` + (s.queue_time.estimate > 0 ? ` (environ ${mmss(s.queue_time.estimate)})` : "");
@@ -1555,8 +1573,12 @@ document.querySelector(".center").addEventListener("click", async e => {
   if (e.target.matches("[data-modeclose]")) return closeModes();
   const b = e.target.closest("button");
   if (!b) return;
+  if (b.dataset.sure !== undefined) {
+    acctSure = false;
+    return b.dataset.sure ? switchAccount() : renderTop();
+  }
   if (b.dataset.launch !== undefined) {
-    launchUntil = Date.now() + 90000; phaseHTMLPrev = ""; renderTop();
+    launchUntil = Date.now() + 90000; launchText = "League s'ouvre…"; phaseHTMLPrev = ""; renderTop();
     const r = await fetch("/api/launch", { method: "POST" });
     if (!r.ok) { launchUntil = 0; phaseHTMLPrev = ""; renderTop(); toast((await r.json()).error || "Impossible de lancer League"); }
     return;
@@ -1575,6 +1597,30 @@ document.querySelector(".center").addEventListener("click", async e => {
     if (!r.ok) { pinUntil = 0; toast((await r.json()).error || "Le client n'a pas répondu"); }
   }
 });
+
+// ---------- Compte : en changer, rouvrir le Riot Client ----------
+const canSwitch = ph => ["", "None", "Lobby", "EndOfGame"].includes(ph);
+const riotPost = async path => {
+  const r = await fetch(path, { method: "POST" }).catch(() => null);
+  if (!r || !r.ok) toast(r ? (await r.json()).error : "AFK Pick ne répond pas");
+  return !!(r && r.ok);
+};
+document.getElementById("riot").onclick = () => riotPost("/api/riot");
+// Changer de compte ferme League et déconnecte : confirmé sous ton nom, à la place du bouton du moment.
+document.getElementById("acct").onclick = () => {
+  if (!canSwitch(phase)) return toast("Pas maintenant : tu es en file ou en partie");
+  acctSure = !acctSure; closeModes();
+};
+async function switchAccount() {
+  const btn = document.getElementById("acct");
+  // La réponse arrive une fois League fermé et la page de connexion affichée.
+  switching = connected ? "Fermeture de League…" : "Déconnexion…";
+  btn.disabled = true; renderTop();
+  const ok = await riotPost("/api/account");
+  switching = ""; btn.disabled = false;
+  if (ok) { launchUntil = Date.now() + 180000; launchText = "Connecte-toi dans le Riot Client"; }
+  renderTop();
+}
 
 // ---------- Rôles validés dans le client ----------
 const roleNames = r => r.map(k => ROLE_NAME[k]).join(" et ");
@@ -1715,8 +1761,17 @@ function placeMenus() {
 // Celles du compte choisi, sinon du compte connecté (League fermé : du dernier compte vu). Relues
 // quand le compte change et quand AFK Pick a lu de nouvelles parties ou noté des LP.
 let hist = null, histKey = "", histFor = null, histAccount = null, histShown = 20, histMode = "all", histDirty = true;
-// Nom du mode d'une partie (sert aussi au filtre), et pourcentage de victoires.
+// Nom du mode d'une partie (sert aussi au filtre).
 const modeOf = g => ({ 420: "Classé solo/duo", 440: "Classé flex" }[g.queue] || g.mode);
+// Parties à montrer : sans les modes éteints dans les réglages. Un même mode change parfois de numéro
+// d'une saison à l'autre (« ARAM du chaos ») : on compare aussi les noms.
+function shownGames() {
+  const off = cfg ? cfg.hidden_modes : [];
+  if (!off.length) return hist.games;
+  const names = new Set([...(modes || []).filter(m => off.includes(m.id)).map(m => m.name),
+                         ...hist.games.filter(g => off.includes(g.queue)).map(modeOf)]);
+  return hist.games.filter(g => !names.has(modeOf(g)) && !off.includes(g.queue));
+}
 const winRate = (w, l) => w + l ? Math.round(100 * w / (w + l)) : null;
 const TIERS = { IRON: "Fer", BRONZE: "Bronze", SILVER: "Argent", GOLD: "Or", PLATINUM: "Platine", EMERALD: "Émeraude",
                 DIAMOND: "Diamant", MASTER: "Maître", GRANDMASTER: "Grand maître", CHALLENGER: "Challenger" };
@@ -1737,6 +1792,9 @@ async function loadHistory() {
   const r = await fetch("/api/h" + q).catch(() => null);
   if (!r || !r.ok) return;
   hist = decHistory(await r.arrayBuffer()); renderAccounts(); renderGames();
+  if (setsOpen) renderSettings();
+  // Leurs noms servent à reconnaître les modes éteints.
+  if (!modes && connected) loadModes();
 }
 // KDA : (kills + assistances) / morts. Au-dessus de 1 en vert, en dessous en rouge.
 function kdaHTML(g) {
@@ -1782,7 +1840,7 @@ function playersHTML(id) {
     <div class="who head"><h3>${title}</h3><span class="n">CS</span><span class="n dmg">Dégâts</span></div>${l.map(row).join("")}</div>` : "";
   return `<div class="sides">${side("Ton équipe", "", list.filter(p => p.ally))}${side("Adversaires", "foe", list.filter(p => !p.ally))}</div>`;
 }
-// Victoire ou défaite (teinte), et colonne de la partie : le contour s'ouvre de son côté.
+// Victoire ou défaite (teinte).
 const resOf = g => g.remake ? "remake" : g.win ? "won" : "lost";
 const detailHTML = (id, cls) => `<div class="detail ${cls}" data-of="${id}"><div>${playersHTML(id)}</div></div>`;
 function toggleGame(b) {
@@ -1799,13 +1857,12 @@ function toggleGame(b) {
   if (b.nextElementSibling && b.nextElementSibling.matches(".detail")) b.nextElementSibling.remove();
   loadPlayers(id);
   b.classList.add("open"); b.setAttribute("aria-expanded", "true");
-  const right = [...document.querySelectorAll(".match")].indexOf(b) % 2;
-  b.insertAdjacentHTML("afterend", detailHTML(id, resOf(hist.games.find(g => g.id === id)) + (right ? " r" : "")));
+  b.insertAdjacentHTML("afterend", detailHTML(id, resOf(hist.games.find(g => g.id === id))));
   const d = b.nextElementSibling;
   d.offsetHeight; d.classList.add("on");
   setTimeout(() => { if (openGame === id) d.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, 210);
 }
-function gameHTML(g, i) {
+function gameHTML(g) {
   const cls = resOf(g), res = { remake: "Remake", won: "Victoire", lost: "Défaite" }[cls];
   const min = Math.round(g.duration / 60);
   let lp = "";
@@ -1820,7 +1877,7 @@ function gameHTML(g, i) {
     <div>${kdaHTML(g)}</div>
     <div class="cs"><b>${g.cs} CS</b><span>${min} min</span></div>
     <div class="end">${lp}<span>${ago(g.at + g.duration * 1000)}</span></div>
-  </button>${open ? detailHTML(g.id, `on ${cls}${i % 2 ? " r" : ""}`) : ""}`;
+  </button>${open ? detailHTML(g.id, `on ${cls}`) : ""}`;
 }
 // Un bouton par compte connecté un jour sur ce PC. Un seul compte : rien à choisir, rien à montrer.
 function renderAccounts() {
@@ -1848,10 +1905,11 @@ function renderGames() {
   }
   // Filtre par mode : les modes joués, du plus joué au moins joué.
   const count = {};
-  h.games.forEach(g => count[modeOf(g)] = (count[modeOf(g)] || 0) + 1);
+  const all = shownGames();
+  all.forEach(g => count[modeOf(g)] = (count[modeOf(g)] || 0) + 1);
   const modes = Object.keys(count).sort((a, b) => count[b] - count[a]);
   if (!count[histMode]) histMode = "all";
-  const list = histMode === "all" ? h.games : h.games.filter(g => modeOf(g) === histMode);
+  const list = histMode === "all" ? all : all.filter(g => modeOf(g) === histMode);
   const filters = modes.length > 1
     ? `<div class="accs">${["all", ...modes].map(m => `<button data-mode="${esc(m)}" class="${m === histMode ? "on" : ""}">${m === "all" ? "Toutes" : esc(m)}</button>`).join("")}</div>` : "";
   // Selon le filtre : en classé, ton rang et les victoires et défaites de la saison, comptées par le
@@ -1867,7 +1925,7 @@ function renderGames() {
   const games = list.slice(0, histShown);
   box.innerHTML = `<div class="games-head"><h2>Tes parties</h2>${stat}</div>
     ${filters}
-    ${games.length ? `<div class="glist">${games.map(gameHTML).join("")}</div>` : `<div class="empty">${h.loading ? "Lecture des parties dans League…" : "Aucune partie pour l'instant."}</div>`}
+    ${games.length ? `<div class="glist">${games.map(gameHTML).join("")}</div>` : `<div class="empty">${h.loading ? "Lecture des parties dans League…" : h.games.length ? "Tous les modes de tes parties sont éteints dans les réglages." : "Aucune partie pour l'instant."}</div>`}
     ${list.length > histShown ? `<button class="go more" data-more>Parties plus anciennes</button>`
       : h.loading && games.length ? `<div class="empty">Tes autres parties arrivent dans quelques minutes.</div>` : ""}`;
 }
