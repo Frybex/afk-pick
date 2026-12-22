@@ -219,15 +219,26 @@ pub struct Bot {
     turn: Option<(i64, Instant, Duration)>,
     /// Délais « humains » activés (désactivés dans les tests).
     human: bool,
-    /// Moment où ton champion a été verrouillé (les runes se règlent juste après).
+    /// Moment où ton champion a été verrouillé (les runes sont encore vérifiées juste après).
     locked_at: Option<Instant>,
     /// Champion verrouillé : s'il change ensuite, c'est un échange avec un allié.
     locked_champ: i64,
     /// Ton rôle dans la sélection en cours (il change si tu échanges de rôle).
     cs_role: String,
-    /// Runes réglées pour cette sélection, et nombre d'essais.
+    /// Champion pour qui on règle les runes : dès le pré-choix, puis vérifiées au verrouillage.
+    runes_champ: i64,
+    /// Le poste pour lequel on les règle (les runes du jeu en dépendent).
+    runes_pos: String,
+    /// Runes réglées pour ce champion à cette étape, et nombre d'essais.
     runes_done: bool,
     runes_tries: u32,
+    /// Sa page a été vue en place (ou son absence écrite dans le journal).
+    runes_seen: bool,
+    /// AFK Pick a mis une de tes pages pendant cette sélection : le client ne met plus celles du jeu.
+    runes_put: bool,
+    /// Page des runes du jeu créée par AFK Pick (0 : aucune), et si elle est pour le champion en cours.
+    game_page: i64,
+    game_page_ready: bool,
     /// Sorts d'invocateur réglés pour cette sélection, et nombre d'essais.
     spells_done: bool,
     spells_tries: u32,
@@ -834,14 +845,20 @@ impl Bot {
             self.locked_at = None;
             self.locked_champ = 0;
             self.cs_role = role.clone();
-            self.runes_done = false;
-            self.runes_tries = 0;
+            self.runes_champ = 0;
+            self.runes_put = false;
+            self.game_page_ready = false;
             self.spells_done = false;
             self.spells_tries = 0;
             self.spells_want = None;
-            // Ta page choisie la partie d'avant a coupé les runes du jeu dans le client : on les remet.
-            self.autorunes = None;
             sh.log(format!("Sélection des champions, rôle : {}", role_name(&role).unwrap_or("libre")));
+            // Ta page choisie la partie d'avant a coupé les runes du jeu dans le client : on les remet,
+            // tout de suite (après, ça passerait par-dessus la page mise pour ton pré-choix).
+            self.autorunes = None;
+            if enabled || cfg.runes_when_off {
+                self.auto_runes(api, sh, cfg.runes_on, false)?;
+                self.autorunes = Some(cfg.runes_on);
+            }
         }
         if role != self.cs_role {
             self.cs_role = role.clone();
@@ -861,40 +878,48 @@ impl Bot {
         // n'est qu'un survol : on ne le considère verrouillé qu'une fois l'action terminée.
         let my_pick = actions(&s).find(|a| mine(a, cell) && a["type"] == "pick" && !flag(a, "completed")).cloned();
         let my_champion = int(me, "championId");
+        // Désactivé : tes runes et sorts quand même, sur le champion que tu as pris toi-même.
+        let loadout = enabled || cfg.runes_when_off;
         if my_pick.is_none() && ban_turn.is_none() {
             if my_champion != 0 {
                 if !self.locked {
                     self.locked = true;
                     self.locked_at = Some(Instant::now());
                     self.locked_champ = my_champion;
+                    self.runes_done = false;
+                    self.runes_tries = 0;
                     sh.log(format!("{} verrouillé", sh.name(my_champion)));
                 } else if self.locked_champ != my_champion {
                     // Échange de champion avec un allié : on refait ses runes et ses sorts.
                     self.locked_champ = my_champion;
                     self.locked_at = Some(Instant::now());
-                    self.runes_done = false;
-                    self.runes_tries = 0;
                     self.spells_done = false;
                     self.spells_tries = 0;
                     self.spells_want = None;
                     sh.log(format!("Échange : tu joues {}", sh.name(my_champion)));
                 }
                 sh.set_status(format!("{} verrouillé, la partie va se lancer", sh.name(my_champion)));
-                // Désactivé : tes runes et sorts quand même, sur le champion que tu as pris toi-même.
-                let loadout = enabled || cfg.runes_when_off;
                 if loadout {
                     self.spells(api, sh, cfg, my_champion, &me.clone(), &role.to_lowercase())?;
                 }
                 if loadout && cfg.runes_on {
-                    self.runes(api, sh, cfg, my_champion)?;
+                    self.runes(api, sh, cfg, my_champion, &role.to_lowercase(), true)?;
                 }
             } else {
                 sh.set_status(prefix);
             }
             return Ok(());
         }
+        // Champion survolé pour l'instant (avant ton tour, le client le range dans « championPickIntent »).
+        let hovered = match my_champion {
+            0 => int(me, "championPickIntent"),
+            c => c,
+        };
         if !enabled {
             sh.set_status(format!("{prefix} (AFK Pick en pause)"));
+            if loadout && cfg.runes_on && hovered > 0 {
+                self.runes(api, sh, cfg, hovered, &role.to_lowercase(), false)?;
+            }
             return Ok(());
         }
 
@@ -927,6 +952,11 @@ impl Bot {
         };
         if let Some(act) = &ban_turn {
             self.ban(api, sh, &s, cell, cfg, act, pick, turn_ready)?;
+        }
+        // Les runes en dernier, dès le pré-choix : elles ne retardent jamais un pick ni un ban.
+        let next = if pick > 0 { pick } else { hovered };
+        if cfg.runes_on && next > 0 {
+            self.runes(api, sh, cfg, next, &role.to_lowercase(), false)?;
         }
         Ok(())
     }
@@ -962,14 +992,25 @@ impl Bot {
         Ok(())
     }
 
-    /// Une fois ton champion verrouillé : ta page de runes choisie pour lui sur ce compte (voir
-    /// `Config::rune_choice`), sinon celle du jeu (mise par le client lui-même). On vérifie, et on
-    /// dit dans le journal quelle page est active.
-    fn runes(&mut self, api: &dyn Api, sh: &Shared, cfg: &Config, champ: i64) -> Result<(), ApiError> {
-        let wait = if self.human { Duration::from_millis(2500) } else { Duration::ZERO };
-        if self.runes_done || self.locked_at.is_none_or(|t| t.elapsed() < wait) {
+    /// Dès que ton champion est pré-choisi : ta page de runes choisie pour lui sur ce compte (voir
+    /// `Config::rune_choice`), sinon celle du jeu. Le client sait mettre la sienne tout seul, mais
+    /// seulement six secondes avant le lancement : on la met nous-mêmes, sauf dans les modes sans poste.
+    /// Une fois verrouillé, on vérifie pendant un instant que le client n'a pas mis la sienne
+    /// par-dessus. Le journal dit quelle page est active.
+    fn runes(&mut self, api: &dyn Api, sh: &Shared, cfg: &Config, champ: i64, pos: &str, locked: bool) -> Result<(), ApiError> {
+        if self.runes_champ != champ || self.runes_pos != pos {
+            self.runes_champ = champ;
+            self.runes_pos = pos.to_string();
+            self.game_page_ready = false;
+            self.runes_done = false;
+            self.runes_tries = 0;
+            self.runes_seen = false;
+        }
+        if self.runes_done {
             return Ok(());
         }
+        let wait = if self.human { Duration::from_millis(2500) } else { Duration::ZERO };
+        let settled = !locked || self.locked_at.is_some_and(|t| t.elapsed() >= wait);
         let current = api.get("/lol-perks/v1/currentpage")?.unwrap_or_default();
         let current_name = current["name"].as_str().unwrap_or("").to_string();
         let pages: Vec<(i64, String)> = api
@@ -983,27 +1024,46 @@ impl Bot {
             .filter_map(|p| Some((p["id"].as_i64()?, p["name"].as_str().unwrap_or("").to_string())))
             .collect();
         let account = sh.lock().account.clone();
-        let page = match cfg.rune_choice(&account, champ, &pages) {
+        let choice = cfg.rune_choice(&account, champ, &pages);
+        let game = choice == RuneChoice::Game;
+        let page = match choice {
             RuneChoice::Page(id) => id,
+            RuneChoice::Game if self.game_page_ready || self.make_game_page(api, sh, champ, pos)? => self.game_page,
             RuneChoice::Game => {
-                self.runes_done = true;
-                if !current_name.is_empty() {
+                self.game_runes_back(api, sh)?;
+                self.runes_done = settled;
+                // Avant le verrouillage, le client n'a pas encore mis les siennes.
+                if locked && settled && !current_name.is_empty() {
                     sh.log(format!("Runes du jeu : {current_name}"));
                 }
                 return Ok(());
             }
             RuneChoice::Missing(name) => {
+                self.game_runes_back(api, sh)?;
                 self.runes_done = true;
-                sh.log(match name.as_str() {
-                    "" => "Ta page de runes n'existe plus : runes du jeu gardées".to_string(),
-                    _ => format!("Ta page de runes « {name} » n'existe plus : runes du jeu gardées"),
-                });
+                if !std::mem::replace(&mut self.runes_seen, true) {
+                    sh.log(match name.as_str() {
+                        "" => "Ta page de runes n'existe plus : runes du jeu gardées".to_string(),
+                        _ => format!("Ta page de runes « {name} » n'existe plus : runes du jeu gardées"),
+                    });
+                }
                 return Ok(());
             }
         };
-        if current["id"].as_i64() == Some(page) {
+        let current_id = current["id"].as_i64();
+        // On choisit la page même si elle est déjà active (deux parties de suite avec le même champion) :
+        // c'est ce qui empêche le client de mettre les siennes à la place juste avant le lancement.
+        if current_id == Some(page) && self.runes_put {
+            self.runes_done = settled;
+            if !std::mem::replace(&mut self.runes_seen, true) {
+                sh.log(format!("{} : {current_name}", if game { "Runes du jeu" } else { "Runes" }));
+            }
+            return Ok(());
+        }
+        // Tu as pris une autre de tes pages après coup (ou d'autres runes que celles du jeu) : on respecte ton choix.
+        if self.runes_seen && (game || pages.iter().any(|p| Some(p.0) == current_id && p.0 != page)) {
             self.runes_done = true;
-            sh.log(format!("Runes : {current_name}"));
+            sh.log(format!("Runes choisies à la main : {current_name}"));
             return Ok(());
         }
         if self.runes_tries >= 3 {
@@ -1013,12 +1073,53 @@ impl Bot {
         }
         self.runes_tries += 1;
         match api.call("PUT", "/lol-perks/v1/currentpage", Some(&json!(page))) {
-            Ok(_) => {} // vérifié au prochain passage
+            Ok(_) => self.runes_put = true, // vérifié au prochain passage
             Err(ApiError::Http(_)) => {
                 self.runes_done = true;
                 sh.log("Ta page de runes n'existe plus : runes du jeu gardées");
             }
             Err(e) => return Err(e),
+        }
+        Ok(())
+    }
+
+    /// Crée la page des premières runes recommandées par le jeu pour ce champion à ce poste, comme le
+    /// client le fait lui-même (page temporaire). Faux si le jeu n'en donne pas ou la refuse.
+    fn make_game_page(&mut self, api: &dyn Api, sh: &Shared, champ: i64, pos: &str) -> Result<bool, ApiError> {
+        if pos.is_empty() {
+            return Ok(false);
+        }
+        // Un refus du client n'est pas grave : il mettra ses runes lui-même avant le lancement.
+        let soft = |r: Result<Option<Value>, ApiError>| match r {
+            Err(ApiError::Http(_)) => Ok(None),
+            r => r,
+        };
+        let list = soft(api.get(&format!("/lol-perks/v1/recommended-pages/champion/{champ}/position/{pos}/map/11")))?;
+        let Some(first) = list.as_ref().and_then(|l| l.get(0)) else { return Ok(false) };
+        let perks: Vec<i64> = arr(first, "perks").iter().map(|p| int(p, "id")).collect();
+        let name = format!("{} - {}", sh.name(champ), first["keystone"]["name"].as_str().unwrap_or("Runes du jeu"));
+        let body = json!({
+            "name": name, "current": true, "isTemporary": true,
+            "primaryStyleId": first["primaryPerkStyleId"], "subStyleId": first["secondaryPerkStyleId"],
+            "selectedPerkIds": perks,
+            "runeRecommendationId": first["recommendationId"], "recommendationChampionId": champ,
+        });
+        let made = soft(api.call("POST", "/lol-perks/v1/pages", Some(&body)))?;
+        let Some(id) = made.as_ref().and_then(|p| p["id"].as_i64()).filter(|&id| id > 0) else { return Ok(false) };
+        let old = std::mem::replace(&mut self.game_page, id);
+        self.game_page_ready = true;
+        // Celle qu'on avait faite pour un autre champion ne sert plus.
+        if old != 0 {
+            soft(api.call("DELETE", &format!("/lol-perks/v1/pages/{old}"), None))?;
+        }
+        Ok(true)
+    }
+
+    /// Une page mise pour un autre champion a coupé les runes du jeu dans le client : on les rallume.
+    fn game_runes_back(&mut self, api: &dyn Api, sh: &Shared) -> Result<(), ApiError> {
+        if self.runes_put {
+            self.auto_runes(api, sh, true, false)?;
+            self.runes_put = false;
         }
         Ok(())
     }
@@ -1367,6 +1468,8 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
+    const AUTO: &str = "/lol-perks/v1/rune-recommender-auto-select";
+
     /// Faux client League : garde une sélection en mémoire et note les requêtes envoyées.
     struct Fake {
         sess: RefCell<Value>,
@@ -1377,6 +1480,10 @@ mod tests {
         calls: RefCell<Vec<(String, String, Option<i64>)>>,
         /// Page de runes active (id, nom).
         page: RefCell<(i64, String)>,
+        /// Runes recommandées par le jeu.
+        recommended: Value,
+        /// Réglage du client « mettre les runes du jeu au verrouillage ».
+        auto: RefCell<bool>,
         /// Tes pages de runes (id, nom) ; aucune : le client ne les donne pas.
         pages: Vec<(i64, &'static str)>,
     }
@@ -1388,6 +1495,8 @@ mod tests {
                     SESSION => self.sess.borrow().clone(),
                     p if p.contains("pickable") => json!(self.pickable),
                     p if p.contains("bannable") => json!(self.bannable),
+                    AUTO => json!(*self.auto.borrow()),
+                    p if p.contains("recommended-pages") && !self.recommended.is_null() => self.recommended.clone(),
                     "/lol-perks/v1/currentpage" => {
                         let (id, name) = self.page.borrow().clone();
                         json!({ "id": id, "name": name })
@@ -1406,6 +1515,21 @@ mod tests {
                 let id = body.and_then(Value::as_i64).unwrap_or(0);
                 self.calls.borrow_mut().push((method.to_string(), "currentpage".into(), Some(id)));
                 *self.page.borrow_mut() = (id, format!("Page {id}"));
+                *self.auto.borrow_mut() = false;
+                return Ok(None);
+            }
+            if path.starts_with("/lol-perks/v1/pages") {
+                let champ = body.map(|b| int(b, "recommendationChampionId"));
+                let last = path.rsplit('/').next().unwrap_or("").to_string();
+                self.calls.borrow_mut().push((method.to_string(), last, champ));
+                // La page créée devient active (l'identifiant est 9000 + le champion).
+                return Ok(champ.map(|c| {
+                    *self.page.borrow_mut() = (9000 + c, body.unwrap()["name"].as_str().unwrap().into());
+                    json!({ "id": 9000 + c })
+                }));
+            }
+            if path == AUTO {
+                *self.auto.borrow_mut() = true;
                 return Ok(None);
             }
             if path.ends_with("/my-selection") {
@@ -1502,6 +1626,8 @@ mod tests {
             refuse: vec![],
             calls: RefCell::new(vec![]),
             page: RefCell::new((1, "Recommandée".into())),
+            recommended: Value::Null,
+            auto: RefCell::new(true),
             pages: vec![],
         }
     }
@@ -1848,6 +1974,122 @@ mod tests {
         }
         assert_eq!(calls(&f), vec![c("PATCH", "lock", Some(64)), c("PUT", "currentpage", Some(777))]);
         assert_eq!(sh.lock().log.iter().filter(|l| l.1 == "Runes : Page 777").count(), 1);
+    }
+
+    #[test]
+    fn page_de_runes_mise_des_le_pre_choix() {
+        let mut cfg = config(&[]);
+        set_rune(&mut cfg, "", 64, 777, "");
+        let sh = shared(cfg.clone());
+        let f = fake(session("jungle", false, false, &[], 0));
+        // Déjà active : on la choisit quand même, pour que le client n'y touche plus au verrouillage.
+        *f.page.borrow_mut() = (777, "Page 777".into());
+        let mut bot = Bot { human: true, ..Bot::default() };
+        for _ in 0..3 {
+            bot.champ_select(&f, &sh, &cfg).unwrap();
+        }
+        // Avant même que tes alliés voient ton champion.
+        assert_eq!(calls(&f), vec![c("PUT", "currentpage", Some(777))]);
+        assert!(!*f.auto.borrow());
+        // Lee Sin banni : Viego n'a pas de page, le client doit remettre les runes du jeu.
+        f.sess.borrow_mut()["bans"]["theirTeamBans"] = json!([64]);
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        assert!(*f.auto.borrow());
+        assert_eq!(calls(&f).len(), 1);
+    }
+
+    #[test]
+    fn page_deja_active_choisie_quand_meme_apres_verrouillage() {
+        let mut cfg = config(&[]);
+        set_rune(&mut cfg, "", 64, 777, "");
+        let sh = shared(cfg.clone());
+        let mut sess = session("jungle", false, false, &[], 0);
+        sess["myTeam"][0]["championId"] = json!(64);
+        sess["actions"][1][0]["completed"] = json!(true);
+        let f = fake(sess);
+        *f.page.borrow_mut() = (777, "Page 777".into());
+        let mut bot = Bot::default();
+        for _ in 0..3 {
+            bot.champ_select(&f, &sh, &cfg).unwrap();
+        }
+        assert_eq!(calls(&f), vec![c("PUT", "currentpage", Some(777))]);
+        assert!(!*f.auto.borrow());
+    }
+
+    #[test]
+    fn runes_du_jeu_mises_des_le_pre_choix() {
+        let cfg = config(&[]);
+        let sh = shared(cfg.clone());
+        let mut f = fake(session("jungle", false, false, &[], 0));
+        f.recommended = json!([{
+            "keystone": {"name": "Conquérant"}, "perks": [{"id": 8010}], "primaryPerkStyleId": 8000,
+            "secondaryPerkStyleId": 8100, "recommendationId": "r1"
+        }]);
+        let mut bot = Bot { human: true, ..Bot::default() };
+        for _ in 0..3 {
+            bot.champ_select(&f, &sh, &cfg).unwrap();
+        }
+        assert_eq!(calls(&f), vec![c("POST", "pages", Some(64)), c("PUT", "currentpage", Some(9064))]);
+        assert!(!*f.auto.borrow());
+        // Lee Sin banni : les runes de Viego, et la page de Lee Sin est effacée.
+        f.sess.borrow_mut()["bans"]["theirTeamBans"] = json!([64]);
+        for _ in 0..3 {
+            bot.champ_select(&f, &sh, &cfg).unwrap();
+        }
+        let after = [c("POST", "pages", Some(234)), c("DELETE", "9064", None), c("PUT", "currentpage", Some(9234))];
+        assert_eq!(calls(&f)[2..], after);
+        // Tu prends d'autres runes : on n'y touche plus, même au verrouillage.
+        *f.page.borrow_mut() = (5, "À moi".into());
+        {
+            let mut s = f.sess.borrow_mut();
+            s["myTeam"][0]["championId"] = json!(234);
+            s["actions"][1][0]["completed"] = json!(true);
+        }
+        for _ in 0..3 {
+            bot.champ_select(&f, &sh, &cfg).unwrap();
+        }
+        assert_eq!(f.page.borrow().0, 5);
+        assert_eq!(calls(&f).len(), 5);
+    }
+
+    #[test]
+    fn runes_remises_si_le_client_passe_par_dessus_au_verrouillage() {
+        let mut cfg = config(&[]);
+        set_rune(&mut cfg, "", 64, 777, "Ma page");
+        for (now, want) in [(1, 777), (888, 888)] {
+            let sh = shared(cfg.clone());
+            let mut f = fake(session("jungle", false, false, &[], 0));
+            f.pages = vec![(777, "Ma page"), (888, "Autre")];
+            let mut bot = Bot::default();
+            for _ in 0..3 {
+                bot.champ_select(&f, &sh, &cfg).unwrap();
+            }
+            assert_eq!(f.page.borrow().0, 777);
+            // Verrouillé, et la page a changé : celle du jeu (1) est remplacée, une des tiennes (888) gardée.
+            {
+                let mut s = f.sess.borrow_mut();
+                s["myTeam"][0]["championId"] = json!(64);
+                s["actions"][1][0]["completed"] = json!(true);
+            }
+            *f.page.borrow_mut() = (now, "Changée".into());
+            for _ in 0..3 {
+                bot.champ_select(&f, &sh, &cfg).unwrap();
+            }
+            assert_eq!(f.page.borrow().0, want);
+        }
+    }
+
+    #[test]
+    fn desactive_runes_des_le_survol() {
+        let mut cfg = config(&[]);
+        cfg.enabled = false;
+        set_rune(&mut cfg, "", 64, 777, "");
+        let sh = shared(cfg.clone());
+        let mut sess = session("jungle", false, false, &[], 0);
+        sess["myTeam"][0]["championPickIntent"] = json!(64);
+        let f = fake(sess);
+        Bot::default().champ_select(&f, &sh, &cfg).unwrap();
+        assert_eq!(calls(&f), vec![c("PUT", "currentpage", Some(777))]);
     }
 
     #[test]

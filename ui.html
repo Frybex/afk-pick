@@ -1961,12 +1961,14 @@ function renderGames() {
   const modes = Object.keys(count).sort((a, b) => place(a) - place(b) || a.localeCompare(b, "fr"));
   if (!count[histMode]) histMode = "all";
   const list = histMode === "all" ? all : all.filter(g => modeOf(g) === histMode);
-  const filters = modes.length > 1
-    ? `<div class="accs">${["all", ...modes].map(m => `<button data-mode="${esc(m)}" class="${m === histMode ? "on" : ""}">${m === "all" ? "Toutes" : esc(m)}</button>`).join("")}</div>` : "";
+  // Un seul mode affiché (les autres éteints dans les réglages) : c'est comme si tu l'avais choisi.
+  const only = modes.length === 1 ? modes[0] : histMode;
+  const filters = modes.length
+    ? `<div class="accs">${(modes.length > 1 ? ["all", ...modes] : modes).map(m => `<button data-mode="${esc(m)}" class="${m === only ? "on" : ""}">${m === "all" ? "Toutes" : esc(m)}</button>`).join("")}</div>` : "";
   // Selon le filtre : en classé, ton rang et les victoires et défaites de la saison, comptées par le
   // client (il cache les défaites d'un compte non connecté) ; sinon celles des parties affichées,
   // sans les remakes.
-  const rk = h.ranks && h.ranks[{ "Classé solo/duo": "solo", "Classé flex": "flex" }[histMode]];
+  const rk = h.ranks && h.ranks[{ "Classé solo/duo": "solo", "Classé flex": "flex" }[only]];
   const season = rk && rk.losses > 0, played = list.filter(g => !g.remake);
   const won = season ? rk.wins : played.filter(g => g.win).length, lost = season ? rk.losses : played.length - won;
   const p = winRate(won, lost), many = (n, w) => `${w}${n > 1 ? "s" : ""}`;
