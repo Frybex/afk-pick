@@ -340,6 +340,11 @@
   .queue { max-width: calc(100% - 72px); white-space: nowrap; }
   .queue, .qpick span { overflow: hidden; text-overflow: ellipsis; }
   .qpick { max-width: 100%; }
+  /* Nom long (« Abîme hurlant (partie personnalisée) ») : en entier sur deux lignes, à la hauteur des
+     deux boutons. Les marges reprennent la hauteur en plus : rien ne bouge en dessous. */
+  .queue.long { display: grid; align-content: center; justify-items: center; flex: none; height: 34px; margin: -6px 0 -7px;
+                font-size: 14px; line-height: 1.2; letter-spacing: .02em; white-space: normal; text-wrap: balance; }
+  .queue.long .qpick { height: 34px; margin: 0; }
   .sure { display: flex; gap: 8px; }
   .sure .go { color: var(--muted); border-color: var(--line); }
   .sure .go:first-child { color: var(--gold); border-color: var(--gold); }
@@ -1539,7 +1544,11 @@ function renderTop() {
   } else {
     p = esc(ph === "Lobby" ? "Dans le salon" : s.status);
   }
-  if (q !== queueHTMLPrev) document.getElementById("queue").innerHTML = queueHTMLPrev = q;
+  if (q !== queueHTMLPrev) {
+    const el = document.getElementById("queue");
+    el.innerHTML = queueHTMLPrev = q;
+    el.classList.toggle("long", s.queue.length > 19);
+  }
   const el = document.getElementById("phase");
   el.classList.toggle("off", off);
   if (p !== phaseHTMLPrev) el.innerHTML = phaseHTMLPrev = p;
