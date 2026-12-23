@@ -10,6 +10,9 @@ bannit et choisit ton champion à ta place, selon le rôle que tu reçois.
    **Informations complémentaires**, puis **Exécuter quand même** (le programme n'est pas signé par un éditeur payant).
 3. Choisis le dossier et les raccourcis (menu Démarrer, bureau), puis **Installer**.
 
+Pour vérifier ton téléchargement, compare son empreinte à celle écrite sur la
+[page de la version](https://github.com/Frybex/afk-pick/releases/latest) : dans PowerShell, `Get-FileHash afk-pick.exe`.
+
 Ensuite, pour le rouvrir, tape « AFK Pick » dans la recherche Windows. Relancer le fichier téléchargé
 ouvre aussi la version installée. Tes réglages sont rangés à part, dans `%APPDATA%\AFK Pick`.
 

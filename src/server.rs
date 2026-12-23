@@ -35,6 +35,8 @@ struct Req {
     if_none_match: String,
     host: String,
     origin: Option<String>,
+    /// La demande vient d'un autre site (`Sec-Fetch-Site`, rempli par le navigateur, pas par la page).
+    foreign: bool,
     close: bool,
     body: Vec<u8>,
 }
@@ -42,7 +44,8 @@ struct Req {
 impl Req {
     /// Notre page (ou un autre AFK Pick), pas un site ouvert dans le navigateur : sans ça, n'importe
     /// quelle page web pourrait changer les réglages ou lancer une file. `Origin` arrête les requêtes
-    /// d'un autre site, `Host` un nom de domaine qu'on aurait fait pointer vers 127.0.0.1.
+    /// d'un autre site, `Host` un nom de domaine qu'on aurait fait pointer vers 127.0.0.1, et
+    /// `Sec-Fetch-Site` les simples lectures (une image, un lien), envoyées sans `Origin`.
     fn is_local(&self) -> bool {
         let ours = |h: &str| {
             h.rsplit_once(':').is_some_and(|(name, port)| {
@@ -50,7 +53,8 @@ impl Req {
             })
         };
         // Sans port : l'AFK Pick qu'on relance demande ainsi à celui déjà ouvert de se montrer.
-        (ours(&self.host) || self.host == "127.0.0.1")
+        !self.foreign
+            && (ours(&self.host) || self.host == "127.0.0.1")
             && self.origin.as_deref().is_none_or(|o| o.strip_prefix("http://").is_some_and(ours))
     }
 
@@ -139,6 +143,7 @@ fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
     let mut if_none_match = String::new();
     let mut host = String::new();
     let mut origin = None;
+    let mut foreign = false;
 
     let mut headers = 0;
     loop {
@@ -167,10 +172,13 @@ fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
                 host = v.to_ascii_lowercase();
             } else if k.eq_ignore_ascii_case("origin") {
                 origin = Some(v.to_ascii_lowercase());
+            } else if k.eq_ignore_ascii_case("sec-fetch-site") {
+                // « none » : adresse tapée à la main, ou page ouverte par la fenêtre d'AFK Pick.
+                foreign = !matches!(v, "same-origin" | "none");
             }
         }
     }
-    let mut req = Req { method, url, if_none_match, host, origin, close, body: Vec::new() };
+    let mut req = Req { method, url, if_none_match, host, origin, foreign, close, body: Vec::new() };
     // La grande limite ne vaut que pour l'image, et seulement si elle vient de notre page.
     let image = req.method == "POST" && req.path() == "/api/image" && req.is_local();
     if clen > if image { MAX_IMAGE } else { MAX_BODY } {
@@ -265,7 +273,7 @@ fn send_html_gz(out: &mut TcpStream, rq: &Req, gz: &[u8]) -> std::io::Result<boo
         200,
         "text/html;charset=utf-8",
         gz,
-        "Content-Encoding:gzip\r\nCache-Control:no-store\r\n",
+        "Content-Encoding:gzip\r\nCache-Control:no-store\r\nX-Frame-Options:DENY\r\n",
         rq.close,
     )
 }
@@ -405,6 +413,30 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
             }
             None => send_json(out, rq, 503, &json!({ "error": "Lance League pour voir tes pages" })),
         },
+        // Les trois propositions de runes du jeu pour un champion à un poste.
+        ("GET", "/api/rg") => {
+            let champ = rq.query("c").and_then(|v| v.parse::<i64>().ok()).filter(|c| (1..10000).contains(c));
+            let pos = rq.query("p").filter(|p| matches!(*p, "top" | "jungle" | "middle" | "bottom" | "utility"));
+            let list = champ.zip(pos).and_then(|(c, p)| {
+                lcu.get(&format!("/lol-perks/v1/recommended-pages/champion/{c}/position/{p}/map/11")).ok().flatten()
+            });
+            match list.as_ref().and_then(Value::as_array) {
+                Some(l) => {
+                    let rune = |p: &Value| json!([p["name"], p["iconPath"]]);
+                    let recs: Vec<Value> = l
+                        .iter()
+                        .take(3)
+                        .map(|r| {
+                            // Quatre runes de l'arbre principal, deux du second (puis les fragments, pas montrés).
+                            let perks: Vec<Value> = r["perks"].as_array().into_iter().flatten().take(6).map(rune).collect();
+                            json!({ "id": r["recommendationId"], "p": perks, "a": r["primaryPerkStyleId"], "b": r["secondaryPerkStyleId"] })
+                        })
+                        .collect();
+                    send_json(out, rq, 200, &json!(recs))
+                }
+                None => send_json(out, rq, 503, &json!({ "error": "Lance League pour voir les runes du jeu" })),
+            }
+        }
         // Sorts d'invocateur en binaire (mis en cache en RAM → 0,05 ms).
         ("GET", "/api/sp") => match cached_spells(lcu) {
             Some(sp) => send_bin(out, rq, &sp, Some(EMBEDDED)),
@@ -874,6 +906,8 @@ mod tests {
             "Host: localhost:8777\r\nOrigin: http://localhost:8777\r\n",
             "Host: 127.0.0.1:8777\r\n",
             "Host: 127.0.0.1\r\n",
+            "Host: 127.0.0.1:8777\r\nSec-Fetch-Site: same-origin\r\n",
+            "Host: 127.0.0.1:8777\r\nSec-Fetch-Site: none\r\n",
         ] {
             assert_eq!(send(h), ("HTTP/1.1 204 No Content".into(), true), "{h}");
         }
@@ -888,6 +922,8 @@ mod tests {
             "Host: 127.0.0.1:8777\r\nOrigin: http://127.0.0.1:8777.evil.example\r\n",
             "Host: evil.example:8777\r\nOrigin: http://evil.example:8777\r\n",
             "Host: evil.example:8777\r\n",
+            "Host: 127.0.0.1:8777\r\nSec-Fetch-Site: cross-site\r\n",
+            "Host: 127.0.0.1:8777\r\nSec-Fetch-Site: same-site\r\n",
             "",
         ] {
             assert_eq!(send(h), ("HTTP/1.1 403 Forbidden".into(), false), "{h}");

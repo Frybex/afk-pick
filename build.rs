@@ -19,6 +19,10 @@ fn main() {
         println!("cargo:rustc-cfg=local_bench");
     }
 
+    // Les DLL de Windows viennent de System32, jamais du dossier du .exe : une fausse DLL posée dans
+    // « Téléchargements » n'est pas chargée (LOAD_LIBRARY_SEARCH_SYSTEM32).
+    println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     compress_html("ui.html", &out_dir.join("ui.html.gz"));
     compress_html("setup.html", &out_dir.join("setup.html.gz"));

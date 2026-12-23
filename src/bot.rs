@@ -1293,7 +1293,7 @@ impl Bot {
         let game = choice == RuneChoice::Game;
         let page = match choice {
             RuneChoice::Page(id) => id,
-            RuneChoice::Game if self.game_page_ready || self.make_game_page(api, sh, champ, pos)? => self.game_page,
+            RuneChoice::Game if self.game_page_ready || self.make_game_page(api, sh, champ, pos, cfg.game_rune(&account, champ))? => self.game_page,
             RuneChoice::Game => {
                 self.game_runes_back(api, sh)?;
                 self.runes_done = settled;
@@ -1348,9 +1348,9 @@ impl Bot {
         Ok(())
     }
 
-    /// Crée la page des premières runes recommandées par le jeu pour ce champion à ce poste, comme le
-    /// client le fait lui-même (page temporaire). Faux si le jeu n'en donne pas ou la refuse.
-    fn make_game_page(&mut self, api: &dyn Api, sh: &Shared, champ: i64, pos: &str) -> Result<bool, ApiError> {
+    /// Crée la page des runes recommandées par le jeu pour ce champion à ce poste, comme le client le
+    /// fait lui-même (page temporaire) : la proposition `want`, sinon la première (autre poste, nouveau patch). Faux si le jeu n'en donne pas ou la refuse.
+    fn make_game_page(&mut self, api: &dyn Api, sh: &Shared, champ: i64, pos: &str, want: &str) -> Result<bool, ApiError> {
         if pos.is_empty() {
             return Ok(false);
         }
@@ -1360,21 +1360,22 @@ impl Bot {
             r => r,
         };
         let list = soft(api.get(&format!("/lol-perks/v1/recommended-pages/champion/{champ}/position/{pos}/map/11")))?;
-        let Some(first) = list.as_ref().and_then(|l| l.get(0)) else { return Ok(false) };
-        let perks: Vec<i64> = arr(first, "perks").iter().map(|p| int(p, "id")).collect();
-        let name = format!("{} - {}", sh.name(champ), first["keystone"]["name"].as_str().unwrap_or("Runes du jeu"));
+        let list = list.as_ref().and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+        let Some(rec) = list.iter().find(|r| r["recommendationId"] == want).or(list.first()) else { return Ok(false) };
+        let perks: Vec<i64> = arr(rec, "perks").iter().map(|p| int(p, "id")).collect();
+        let name = format!("{} - {}", sh.name(champ), rec["keystone"]["name"].as_str().unwrap_or("Runes du jeu"));
         let body = json!({
             "name": name, "current": true, "isTemporary": true,
-            "primaryStyleId": first["primaryPerkStyleId"], "subStyleId": first["secondaryPerkStyleId"],
+            "primaryStyleId": rec["primaryPerkStyleId"], "subStyleId": rec["secondaryPerkStyleId"],
             "selectedPerkIds": perks,
-            "runeRecommendationId": first["recommendationId"], "recommendationChampionId": champ,
+            "runeRecommendationId": rec["recommendationId"], "recommendationChampionId": champ,
         });
         let made = soft(api.call("POST", "/lol-perks/v1/pages", Some(&body)))?;
         let Some(id) = made.as_ref().and_then(|p| p["id"].as_i64()).filter(|&id| id > 0) else { return Ok(false) };
         let old = std::mem::replace(&mut self.game_page, id);
         self.game_page_ready = true;
-        // Celle qu'on avait faite pour un autre champion ne sert plus.
-        if old != 0 {
+        // Celle qu'on avait faite avant (autre champion, autre proposition) ne sert plus.
+        if old != 0 && old != id {
             soft(api.call("DELETE", &format!("/lol-perks/v1/pages/{old}"), None))?;
         }
         Ok(true)
@@ -1813,6 +1814,8 @@ mod tests {
         page: RefCell<(i64, String)>,
         /// Runes recommandées par le jeu.
         recommended: Value,
+        /// Propositions dont une page a été créée.
+        made: RefCell<Vec<String>>,
         /// Réglage du client « mettre les runes du jeu au verrouillage ».
         auto: RefCell<bool>,
         /// Tes pages de runes (id, nom) ; aucune : le client ne les donne pas.
@@ -1854,6 +1857,9 @@ mod tests {
                 let last = path.rsplit('/').next().unwrap_or("").to_string();
                 self.calls.borrow_mut().push((method.to_string(), last, champ));
                 // La page créée devient active (l'identifiant est 9000 + le champion).
+                if let Some(r) = body.and_then(|b| b["runeRecommendationId"].as_str()) {
+                    self.made.borrow_mut().push(r.into());
+                }
                 return Ok(champ.map(|c| {
                     *self.page.borrow_mut() = (9000 + c, body.unwrap()["name"].as_str().unwrap().into());
                     json!({ "id": 9000 + c })
@@ -1967,6 +1973,7 @@ mod tests {
             calls: RefCell::new(vec![]),
             page: RefCell::new((1, "Recommandée".into())),
             recommended: Value::Null,
+            made: RefCell::new(vec![]),
             auto: RefCell::new(true),
             pages: vec![],
         }
@@ -2639,6 +2646,35 @@ mod tests {
         }
         assert_eq!(f.page.borrow().0, 5);
         assert_eq!(calls(&f).len(), 5);
+    }
+
+    #[test]
+    fn proposition_du_jeu_choisie_pendant_la_selection() {
+        let mut cfg = config(&[]);
+        let sh = shared(cfg.clone());
+        let mut f = fake(session("jungle", false, false, &[], 0));
+        let rec = |id: &str, name: &str| json!({
+            "keystone": {"name": name}, "perks": [{"id": 1}], "primaryPerkStyleId": 1, "secondaryPerkStyleId": 2, "recommendationId": id
+        });
+        f.recommended = json!([rec("r1", "Conquérant"), rec("r2", "Électrocution"), rec("r3", "Comète")]);
+        let mut bot = Bot::default();
+        let mut play = |cfg: &Config| {
+            for _ in 0..3 {
+                bot.champ_select(&f, &sh, cfg).unwrap();
+            }
+            calls(&f).iter().filter(|c| c.0 == "POST").count()
+        };
+        assert_eq!(play(&cfg), 1);
+        let log = |name: &str| sh.lock().log.iter().any(|l| l.1.ends_with(name));
+        // La deuxième, choisie en pleine sélection : une nouvelle page, avec ses runes.
+        set_rune(&mut cfg, "", 64, 0, "r2");
+        assert_eq!(play(&cfg), 2);
+        // Une proposition que le jeu ne donne plus : la première.
+        set_rune(&mut cfg, "", 64, 0, "disparue");
+        assert_eq!(play(&cfg), 3);
+        let made = f.made.borrow().clone();
+        assert_eq!(made, ["r1", "r2", "r1"]);
+        assert!(!log("Le client n'a pas pris ta page de runes"));
     }
 
     #[test]
