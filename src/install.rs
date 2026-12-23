@@ -122,7 +122,7 @@ fn shortcut(lnk: &Path, exe: &Path) -> windows::core::Result<()> {
     }
 }
 
-fn known_folder(id: &GUID) -> Option<PathBuf> {
+pub fn known_folder(id: &GUID) -> Option<PathBuf> {
     unsafe { take_pwstr(SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?).map(PathBuf::from) }
 }
 

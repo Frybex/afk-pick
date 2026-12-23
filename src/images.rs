@@ -5,7 +5,8 @@
 //! - Icônes de sorts (64×64 PNG ~4,5 Ko) → JPEG 48×48 (~1,5 Ko, ~3× plus léger).
 
 use crate::lcu::Lcu;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 /// Durée de vie d'une image gardée sur le disque.
@@ -133,6 +134,37 @@ pub fn game_asset(path: &str, lcu: &Lcu) -> Option<CachedImg> {
     })
 }
 
+/// Range l'image d'une journée (`day` : 2026-12-22) dans Images\AFK Pick. L'erreur est montrée telle quelle.
+pub fn save_day(day: &str, png: &[u8]) -> Result<(), &'static str> {
+    let valid = day.len() == 10 && day.bytes().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == b'-' } else { c.is_ascii_digit() });
+    if !valid || !png.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("Image invalide");
+    }
+    let dir = crate::install::known_folder(&windows::Win32::UI::Shell::FOLDERID_Pictures)
+        .ok_or("Windows n'a pas donné ton dossier Images")?
+        .join("AFK Pick");
+    write_new(&dir, day, png).map_err(|_| "Impossible d'écrire dans ton dossier Images")
+}
+
+/// Écrit sans jamais remplacer une image déjà là : « jour.png », puis « jour (2).png »…
+fn write_new(dir: &Path, day: &str, png: &[u8]) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    for n in 1..1000 {
+        let path = dir.join(if n == 1 { format!("{day}.png") } else { format!("{day} ({n}).png") });
+        match std::fs::File::create_new(&path) {
+            Ok(mut f) => {
+                return f.write_all(png).inspect_err(|_| {
+                    // Disque plein : pas de moitié d'image derrière nous.
+                    let _ = std::fs::remove_file(&path);
+                });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
+}
+
 /// Redimensionne et ré-encode un PNG en mémoire via Windows Imaging Component (WIC).
 /// Aucune bibliothèque d'image embarquée dans le .exe.
 pub fn transcode_wic(png: &[u8], max_px: u32, as_jpeg: bool) -> Option<(Vec<u8>, &'static str)> {
@@ -205,6 +237,19 @@ pub fn transcode_wic(png: &[u8], max_px: u32, as_jpeg: bool) -> Option<(Vec<u8>,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn une_image_n_en_remplace_pas_une_autre() {
+        let dir = std::env::temp_dir().join(format!("afk-pick-img-{}", std::process::id()));
+        write_new(&dir, "2026-12-22", b"a").unwrap();
+        write_new(&dir, "2026-12-22", b"b").unwrap();
+        assert_eq!(std::fs::read(dir.join("2026-12-22.png")).unwrap(), b"a");
+        assert_eq!(std::fs::read(dir.join("2026-12-22 (2).png")).unwrap(), b"b");
+        let _ = std::fs::remove_dir_all(&dir);
+        // Ni un autre chemin, ni autre chose qu'un PNG.
+        assert!(save_day("..\\..\\x.png", b"\x89PNG\r\n\x1a\n").is_err());
+        assert!(save_day("2026-12-22", b"MZ").is_err());
+    }
 
     #[test]
     fn role_svgs_embarques() {

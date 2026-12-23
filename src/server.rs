@@ -19,6 +19,8 @@ const CINZEL: &[u8] = include_bytes!("../assets/cinzel.woff2");
 /// ETag des fichiers rangés dans le .exe : il change à chaque version.
 const EMBEDDED: &str = concat!("\"v", env!("CARGO_PKG_VERSION"), "\"");
 const MAX_BODY: usize = 64 * 1024;
+/// L'image d'une journée, le seul gros envoi de la page (~1 Mo en pratique).
+const MAX_IMAGE: usize = 16 * 1024 * 1024;
 /// Bornes larges (un navigateur envoie ses cookies des autres pages en 127.0.0.1), mais des bornes.
 const MAX_LINE: u64 = 64 * 1024;
 const MAX_HEADERS: usize = 128;
@@ -165,14 +167,17 @@ fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
             }
         }
     }
-    if clen > MAX_BODY {
+    let mut req = Req { method, url, if_none_match, host, origin, close, body: Vec::new() };
+    // La grande limite ne vaut que pour l'image, et seulement si elle vient de notre page.
+    let image = req.method == "POST" && req.path() == "/api/image" && req.is_local();
+    if clen > if image { MAX_IMAGE } else { MAX_BODY } {
         return None;
     }
-    let mut body = vec![0u8; clen];
     if clen > 0 {
-        r.read_exact(&mut body).ok()?;
+        req.body = vec![0u8; clen];
+        r.read_exact(&mut req.body).ok()?;
     }
-    Some(Req { method, url, if_none_match, host, origin, close, body })
+    Some(req)
 }
 
 // ---------- Réponses HTTP/1.1 minimales, zéro-copie ----------
@@ -479,6 +484,12 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                 None => write_resp(out, 404, "text/plain", &[], "", rq.close),
             }
         }
+
+        // Image d'une journée (PNG dessiné par la page) → dossier Images de Windows.
+        ("POST", "/api/image") => match crate::images::save_day(rq.query("day").unwrap_or(""), &rq.body) {
+            Ok(()) => send_204(out, rq),
+            Err(e) => send_json(out, rq, 500, &json!({ "error": e })),
+        },
 
         // ---- Actions communes ----
         ("POST", "/api/update") => {
