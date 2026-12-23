@@ -422,13 +422,13 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 .li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* Runes dans la sélection : les propositions (trois, parfois deux) du jeu côte à côte, puis tes pages */
 #w.sel .runes.trio{width:772px;max-height:600px;padding:18px}
-.rg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;height:238px}.rg+h3{margin-top:18px}
-.rg button{display:flex;flex-direction:column;align-items:center;padding:14px 8px 16px;border-radius:14px}.rg button:hover{background:rgb(255 255 255/.09)}.rg button:hover .ks{filter:brightness(1.12)}
-.rg .on,.rg .on:hover{background:linear-gradient(180deg,rgb(255 255 255/.22),rgb(255 255 255/.12));box-shadow:inset 0 0 0 3px #f1cf8c}
-.rg .ks{width:92px;height:92px;object-fit:contain;filter:drop-shadow(0 6px 10px rgb(0 0 0/.45))}
-.rg b{max-width:100%;margin-top:8px;font:600 19px/24px Inter;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rg .on b{color:#f1cf8c}
-.rg em{font:500 17px/22px Inter;color:#e2d6cb}
-.rg .pr{display:flex;gap:4px;margin-top:auto}.rg .pr img{width:36px;height:36px;object-fit:contain}.rg .pr img:nth-child(4){margin-left:14px}
+.rgs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;height:238px}.rgs+h3{margin-top:18px}
+.rgs button{display:flex;flex-direction:column;align-items:center;padding:14px 8px 16px;border-radius:14px}.rgs button:hover{background:rgb(255 255 255/.09)}.rgs button:hover .ks{filter:brightness(1.12)}
+.rgs .on,.rgs .on:hover{background:linear-gradient(180deg,rgb(255 255 255/.22),rgb(255 255 255/.12));box-shadow:inset 0 0 0 3px #f1cf8c}
+.rgs .ks{width:92px;height:92px;object-fit:contain;filter:drop-shadow(0 6px 10px rgb(0 0 0/.45))}
+.rgs b{max-width:100%;margin-top:8px;font:600 19px/24px Inter;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rgs .on b{color:#f1cf8c}
+.rgs em{font:500 17px/22px Inter;color:#e2d6cb}
+.rgs .pr{display:flex;gap:4px;margin-top:auto}.rgs .pr img{width:36px;height:36px;object-fit:contain}.rgs .pr img:nth-child(4){margin-left:14px}
 .trio .pgs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 10px}.trio .li{height:auto;min-height:50px;padding:5px 14px}.trio .li img{flex:none}.trio .li span{white-space:normal;overflow-wrap:anywhere;line-height:22px}
 .kit .ru span{max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pop .vm{padding:10px 14px;font:500 17px/24px Inter;color:#e2d6cb}
@@ -902,7 +902,7 @@ function runeMenu(id, pos) {
   if (!l || l.length) {
     const vu = on && !r.page && !r.name ? recFor(l, r) : null, im = ([n, i], c = "") => `<img ${c} src="${esc(i)}" alt="" title="${esc(n)}">`;
     const jeu = (l || []).map(x => `<button data-rec="${esc(x.id)}" class="${x === vu ? "on" : ""}">${im(x.p[0], 'class="ks"')}<b>${esc(x.p[0][0])}</b><em>avec ${ARBRES[x.b] || "un autre arbre"}</em><span class="pr">${x.p.slice(1).map(p => im(p)).join("")}</span></button>`).join("");
-    return `<div class="pop runes trio"><h3>Runes du jeu</h3><div class="rg">${jeu}</div>${runePages && runePages.length ? `<h3>Tes pages</h3><div class="pgs">${runePages.map(p => li(p.id, p.name, p.icon, on && r.page === p)).join("")}</div>` : ""}</div>`;
+    return `<div class="pop runes trio"><h3>Runes du jeu</h3><div class="rgs">${jeu}</div>${runePages && runePages.length ? `<h3>Tes pages</h3><div class="pgs">${runePages.map(p => li(p.id, p.name, p.icon, on && r.page === p)).join("")}</div>` : ""}</div>`;
   }
   return `<div class="pop runes">${li(0, "Runes du jeu", RUNES_ICON, on && !r.page && !r.name)}${runePages === null ? `<p class="vm">Lecture de tes pages…</p>` : runePages.length ? runePages.map(p => li(p.id, p.name, p.icon, on && r.page === p)).join("") : `<p class="vm">Lance League pour voir tes pages.</p>`}</div>`;
 }
