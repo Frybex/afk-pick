@@ -1,7 +1,7 @@
 //! Cache d'images sur le disque (la page garde aussi les siennes : rien en mémoire ici) + transcodage natif Windows (WIC, zéro crate image).
 //! - Icônes de rôles : SVG officiels embarqués (0 requête réseau, ~1,5 Ko total).
 //! - Icônes de champions (PNG ~27 Ko) → JPEG à la même taille, 120 px au plus (~4× plus léger).
-//! - Icônes de runes (256×256 RGBA PNG ~46 Ko) → PNG 64×64 (~7,5 Ko, ~6× plus léger).
+//! - Icônes de runes (256×256 RGBA PNG ~46 Ko) → PNG 128×128 (net même en plein écran, ~3× plus léger).
 //! - Icônes de sorts (64×64 PNG ~4,5 Ko) → JPEG 48×48 (~1,5 Ko, ~3× plus léger).
 
 use crate::lcu::{Api, Lcu};
@@ -116,13 +116,13 @@ pub fn champion_icon(id: i64, lcu: &Lcu) -> Option<CachedImg> {
     })
 }
 
-/// Image du jeu (`/lol-game-data/assets/...` : runes 256×256 → 64×64 PNG, sorts 64×64 → 48×48 JPEG).
+/// Image du jeu (`/lol-game-data/assets/...` : runes 256×256 → 128×128 PNG, sorts 64×64 → 48×48 JPEG).
 pub fn game_asset(path: &str, lcu: &Lcu) -> Option<CachedImg> {
     let lower = path.to_ascii_lowercase();
     let (target_px, as_jpeg) = if lower.contains("spells/icons2d/") {
         (48, true)
     } else if lower.contains("perk-images/") {
-        (64, false)
+        (128, false)
     } else if lower.contains("profile-icons/") {
         (96, true)
     } else if lower.contains("items/icons2d/") {
@@ -130,7 +130,8 @@ pub fn game_asset(path: &str, lcu: &Lcu) -> Option<CachedImg> {
     } else {
         (96, false)
     };
-    get_or_fetch(&lower, target_px, as_jpeg, || {
+    // La taille fait partie de la clé : une copie gardée en plus petit n'est pas resservie.
+    get_or_fetch(&format!("{target_px}:{lower}"), target_px, as_jpeg, || {
         lcu.raw(path).or_else(|| {
             let rest = &lower["/lol-game-data/assets/".len()..];
             let url = format!("https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/{rest}");

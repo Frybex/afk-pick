@@ -33,7 +33,7 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
 Quand la sélection commence, AFK Pick l'affiche en entier : bans, champions, échanges, skins, chromas, sorts et runes, et le banc en ARAM.
 À la fin de la partie, l'historique s'ouvre sur la partie que tu viens de jouer.
 
-**Cacher le launcher LoL** ferme la fenêtre de League, qui continue de tourner derrière. **Ouvrir League** la rouvre quand tu veux.
+**Cacher le launcher LoL** ferme la fenêtre de League, qui continue de tourner derrière. **Ouvrir League** la rouvre et éteint l'interrupteur : rallume-le pour la recacher.
 
 **Changer de compte** (clique sur ton nom) : AFK Pick ferme League, te déconnecte et affiche le
 Riot Client ; dès que tu es connecté à l'autre compte, League s'ouvre tout seul.
