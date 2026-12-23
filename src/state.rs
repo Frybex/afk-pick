@@ -67,7 +67,10 @@ fn same_name(a: &str, b: &str) -> bool {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
-    pub enabled: bool,
+    /// Les trois choses qu'AFK Pick fait à ta place, chacune avec son interrupteur.
+    pub accept: bool,
+    pub ban: bool,
+    pub pick: bool,
     pub roles: [String; 2],
     pub champs: BTreeMap<String, Vec<i64>>,
     /// Pages de runes choisies, par compte puis par champion : chaque compte a ses propres pages.
@@ -87,11 +90,15 @@ pub struct Config {
     pub with_league: bool,
     /// Réduit la fenêtre d'AFK Pick pendant la partie (et la rouvre à la fin).
     pub hide_in_game: bool,
+    /// « Cacher le launcher LoL » : sa fenêtre reste fermée (voir `hide`).
+    pub hide_league: bool,
     /// AFK Pick désactivé : il met quand même tes runes et tes sorts sur le champion que tu choisis.
     pub runes_when_off: bool,
     /// AFK Pick cherche et installe ses mises à jour tout seul. Éteint : seulement au bouton
     /// « Chercher une mise à jour ».
     pub auto_update: bool,
+    /// Un son rappelle de revenir quand personne ne touche au PC (voir `alert`).
+    pub sound: bool,
     /// Listes de champions où AFK Pick tire au hasard au lieu de suivre l'ordre (« JUNGLE »…).
     pub random: BTreeSet<String>,
     /// Modes de jeu (numéro de file) éteints dans l'historique. On garde ceux qui sont éteints,
@@ -99,6 +106,8 @@ pub struct Config {
     pub hidden_modes: BTreeSet<i64>,
     /// Pareil pour le menu du salon, à part : ne regarder que ses classées n'empêche pas de lancer une ARAM.
     pub hidden_lobby: BTreeSet<i64>,
+    /// Taille de la fenêtre : son numéro dans `app::SIZES`, 0 = celle qui va à l'écran.
+    pub window: u8,
 }
 
 impl Default for Config {
@@ -109,8 +118,8 @@ impl Default for Config {
             .collect();
         // Ban par défaut tant que la personne n'a rien mis : Maître Yi (11).
         champs.insert("BAN".into(), vec![11]);
-        Config { enabled: true, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true, spells: BTreeMap::new(), flash: None,
-            launch_league: false, with_league: false, hide_in_game: true, runes_when_off: true, auto_update: true, random: BTreeSet::new(), hidden_modes: BTreeSet::new(), hidden_lobby: BTreeSet::new() }
+        Config { accept: true, ban: true, pick: true, window: 0, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true, spells: BTreeMap::new(), flash: None,
+            launch_league: false, with_league: false, hide_in_game: true, hide_league: false, runes_when_off: true, auto_update: true, sound: true, random: BTreeSet::new(), hidden_modes: BTreeSet::new(), hidden_lobby: BTreeSet::new() }
     }
 }
 
@@ -189,6 +198,10 @@ impl Config {
             Some("F") => Some(1),
             _ => None,
         };
+        // Avant la 1.1.0, Saut éclair allait toujours sur ta touche, même pour des sorts choisis.
+        if let (Some(key), None) = (flash, v.get("accept")) {
+            spells.values_mut().filter(|p: &&mut [i64; 2]| p[1 - key] == 4).for_each(|p| p.swap(0, 1));
+        }
         // Au hasard : [ "JUNGLE", "MIDDLE" ]. Absent = l'ordre de la liste.
         let random = v
             .get("random")
@@ -200,10 +213,13 @@ impl Config {
             .map(String::from)
             .collect();
         let modes = |key: &str| -> BTreeSet<i64> {
-            v.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_i64).filter(|id| *id > 0).collect()
+            v.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_i64).filter(|id| *id >= 0).collect()
         };
         Config {
-            enabled: switch("enabled", true),
+            // Avant la 1.1.0, un seul interrupteur pour tout.
+            accept: switch("accept", switch("enabled", true)),
+            ban: switch("ban", switch("enabled", true)),
+            pick: switch("pick", switch("enabled", true)),
             roles,
             champs,
             runes,
@@ -213,11 +229,14 @@ impl Config {
             launch_league: switch("launch_league", false),
             with_league: switch("with_league", false),
             hide_in_game: switch("hide_in_game", true),
+            hide_league: switch("hide_league", false),
             runes_when_off: switch("runes_when_off", true),
             auto_update: switch("auto_update", true),
+            sound: switch("sound", true),
             random,
             hidden_modes: modes("hidden_modes"),
             hidden_lobby: modes("hidden_lobby"),
+            window: v.get("window").and_then(Value::as_u64).filter(|n| *n <= crate::app::SIZES.len() as u64).unwrap_or(0) as u8,
         }
     }
 
@@ -267,10 +286,10 @@ impl Config {
                 (account.clone(), Value::Object(champs))
             })
             .collect();
-        json!({ "enabled": self.enabled, "roles": self.roles, "champs": self.champs, "runes": runes, "runes_on": self.runes_on, "spells": self.spells,
+        json!({ "enabled": self.accept || self.ban || self.pick, "accept": self.accept, "ban": self.ban, "pick": self.pick, "window": self.window, "roles": self.roles, "champs": self.champs, "runes": runes, "runes_on": self.runes_on, "spells": self.spells,
             "flash": self.flash.map(|i| if i == 0 { "D" } else { "F" }),
-            "launch_league": self.launch_league, "with_league": self.with_league, "hide_in_game": self.hide_in_game, "runes_when_off": self.runes_when_off,
-            "auto_update": self.auto_update,
+            "launch_league": self.launch_league, "with_league": self.with_league, "hide_in_game": self.hide_in_game, "hide_league": self.hide_league, "runes_when_off": self.runes_when_off,
+            "auto_update": self.auto_update, "sound": self.sound,
             "random": self.random, "hidden_modes": self.hidden_modes, "hidden_lobby": self.hidden_lobby })
     }
 
@@ -321,6 +340,10 @@ pub struct Inner {
     pub queue_time: Option<(f64, f64)>,
     /// Pendant la sélection : les équipes, les bans et les échanges (voir `bot::cs_view`).
     pub cs: Option<Value>,
+    /// Tu as pris la main pendant cette sélection : pour le ban, pour le choix.
+    pub cs_manual: [bool; 2],
+    /// Augmente quand les amis, le groupe ou les invitations changent : la page les relit.
+    pub social_rev: u64,
     /// Où en est la mise à jour : "", "checking", "uptodate", "waiting" (après la partie), "installing", "error".
     pub update: String,
     /// Révision globale de l'état (incrémentée à chaque changement visible) + révision hors timer de file.
@@ -338,6 +361,8 @@ pub struct Inner {
 
 pub struct Shared {
     inner: Mutex<Inner>,
+    /// Tenu le temps d'un geste en sélection : AFK Pick et toi n'agissez jamais en même temps.
+    hand: Mutex<()>,
     notify: Condvar,
     config_path: PathBuf,
 }
@@ -345,6 +370,11 @@ pub struct Shared {
 const LOG_SIZE: usize = 30;
 
 impl Shared {
+    /// À prendre avant d'agir en sélection (puis relire `cs_manual`).
+    pub fn hand(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.hand.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Un fichier rangé à côté des réglages (ex. la liste de tes pages de runes).
     pub fn file(&self, name: &str) -> PathBuf {
         self.config_path.with_file_name(name)
@@ -373,6 +403,8 @@ impl Shared {
                 queue_id: 0,
                 queue_time: None,
                 cs: None,
+                cs_manual: [false; 2],
+                social_rev: 0,
                 update: String::new(),
                 state_rev: 1,
                 core_rev: 1,
@@ -381,6 +413,7 @@ impl Shared {
                 champions_bin: None,
                 queues_cache: None,
             }),
+            hand: Mutex::new(()),
             notify: Condvar::new(),
             config_path,
         }
@@ -467,25 +500,19 @@ impl Shared {
 
     /// Applique un patch binaire (2 à 30 octets) directement sur la config, sauvegarde et notifie.
     pub fn patch_config(&self, patch: &[u8]) -> Option<bool> {
-        let (saved, changed) = {
+        let saved = {
             let mut s = self.lock();
             let mut next = s.config.clone();
             crate::wire::apply_config_patch(&mut next, patch)?;
             let saved = next.save(&self.config_path).is_ok();
-            let was = s.config.enabled;
             s.config = next;
             s.config_version += 1;
             s.state_rev += 1;
             s.core_rev = s.state_rev;
-            (saved, (was != s.config.enabled).then_some(s.config.enabled))
+            saved
         };
         self.notify.notify_all();
         crate::live::wake();
-        match changed {
-            Some(true) => self.log("AFK Pick accepte et choisit pour toi"),
-            Some(false) => self.log("AFK Pick en pause"),
-            None => {}
-        }
         Some(saved)
     }
 
@@ -549,6 +576,7 @@ impl Shared {
             s.cs.as_ref(),
             s.champions_rev,
             hv,
+            s.social_rev,
             crate::update::VERSION,
             &s.config,
         ))
@@ -590,7 +618,7 @@ mod tests {
     fn config_garde_ce_qui_est_bon_et_remplace_le_reste() {
         let ok = json!({"enabled": false, "roles": ["TOP", "UTILITY"], "champs": {"TOP": [64, "x", 64, 5], "BAN": [11]}});
         let c = Config::parse(&ok);
-        assert!(!c.enabled);
+        assert!(!c.accept && !c.ban && !c.pick, "ancien interrupteur unique");
         assert_eq!(c.roles, ["TOP", "UTILITY"]);
         assert_eq!(c.list("TOP"), [64, 5]);
         // Rôles impossibles : ceux par défaut.
@@ -672,10 +700,10 @@ mod tests {
     fn config_interrupteurs() {
         let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}});
         let c = Config::parse(&v);
-        assert!(!c.launch_league && !c.with_league && c.hide_in_game && c.runes_when_off && c.auto_update);
-        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": true, "with_league": true, "hide_in_game": false, "runes_when_off": false, "auto_update": false});
+        assert!(!c.launch_league && !c.with_league && !c.hide_league && c.hide_in_game && c.runes_when_off && c.auto_update && c.sound);
+        let v = json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": true, "with_league": true, "hide_league": true, "hide_in_game": false, "runes_when_off": false, "auto_update": false, "sound": false});
         let c = Config::parse(&v);
-        assert!(c.launch_league && c.with_league && !c.hide_in_game && !c.runes_when_off && !c.auto_update);
+        assert!(c.launch_league && c.with_league && c.hide_league && !c.hide_in_game && !c.runes_when_off && !c.auto_update && !c.sound);
         assert_eq!(Config::parse(&c.to_json()), c);
         // Autre chose qu'un oui/non : la valeur par défaut.
         assert!(!Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": 1})).launch_league);

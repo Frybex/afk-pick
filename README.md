@@ -16,28 +16,27 @@ ouvre aussi la version installée. Tes réglages sont rangés à part, dans `%AP
 Quand tu fermes la fenêtre, AFK Pick continue dans l'icône du trône à côté
 de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'arrêter.
 
-## Régler
+## Jouer
 
-- **Rôle 1 et Rôle 2** : clique sur un rôle pour le changer. AFK Pick les règle aussi dans le salon.
-- Pour chaque rôle, tes champions **du préféré au moins préféré** (glisse-les pour changer l'ordre). S'il est banni ou pris, on passe au suivant.
-  Tape le début d'un nom puis **Tab** (ou Entrée) pour ajouter le premier proposé.
+- En haut à gauche, tes **deux rôles** : clique sur celui qui est allumé pour le changer. AFK Pick les règle aussi dans le salon.
+- Pour chaque rôle, tes champions **du préféré au moins préféré** : glisse les portraits pour changer l'ordre. S'il est banni ou pris, on passe au suivant.
+  Le bouton **+** en ajoute un, la croix sur un portrait le retire.
 - Si le jeu te met à un autre rôle (autofill), AFK Pick prend dans tes champions du rôle 1, puis du rôle 2.
-- **Runes** : la petite icône à côté de chaque champion. Par défaut, les premières runes recommandées par le jeu ;
-  clique dessus pour prendre une de tes pages. AFK Pick les met dès que ton champion est pré-choisi. **Pas de runes auto** (en bas de ce menu) laisse les runes
-  tranquilles pour tous tes champions, si tu utilises une autre appli pour ça.
-- **Sorts** : les deux petites cases à gauche des runes. Clique, choisis ton **D** puis ton **F** ;
-  AFK Pick les met dès que ton champion est verrouillé. Vide : il garde ceux du client.
-  En bas du menu, **Saut éclair sur D / F** le met toujours sur ta touche, pour tous tes champions.
-  En jungle, Châtiment est toujours mis ; à un autre poste, il est remplacé par le sort conseillé par le jeu.
-- **Bans** : dans l'ordre. Si le 1er est déjà banni ou qu'un allié veut le jouer, il passe au suivant : mets-en 2 ou 3.
-  Par défaut : Maître Yi.
-- Le gros bouton **Lancer la file** lance la recherche depuis ton salon (et **Annuler** l'arrête).
-  En groupe, seul le chef peut la lancer, mais tout le monde peut l'annuler.
-- Au-dessus du bouton, **Activé / Désactivé** : un clic l'arrête (il ne fait plus rien, fenêtre grisée)
-  ou le remet en marche.
+- **Sorts et runes** : sous le nom du champion. Clique pour les changer. Sans choix de ta part, les runes sont les premières
+  recommandées par le jeu et les sorts restent ceux du client.
+- **Bans** : dans l'ordre. Si le premier est déjà banni ou qu'un allié veut le jouer, il passe au suivant : mets-en 2 ou 3.
+- **Lancer la file** lance la recherche dans le mode écrit à côté. En groupe, seul le chef peut la lancer, mais tout le monde peut l'annuler.
+- **Automatique** : quatre interrupteurs pour accepter la partie, bannir, choisir ton champion et cacher le launcher de League.
+  Ce qui est éteint, tu le fais toi-même dans AFK Pick.
+- **Amis** : invite, rejoins un groupe, range tes amis dans des dossiers.
 
-**Changer de compte** (les deux flèches, à droite de ton nom) : AFK Pick ferme League, te déconnecte et affiche le
-Riot Client ; dès que tu es connecté à l'autre compte, League s'ouvre tout seul. L'icône de gauche rouvre juste le Riot Client.
+Quand la sélection commence, AFK Pick l'affiche en entier : bans, champions, échanges, skins, chromas, sorts et runes, et le banc en ARAM.
+À la fin de la partie, l'historique s'ouvre sur la partie que tu viens de jouer.
+
+**Cacher le launcher LoL** ferme la fenêtre de League, qui continue de tourner derrière. **Ouvrir League** la rouvre quand tu veux.
+
+**Changer de compte** (clique sur ton nom) : AFK Pick ferme League, te déconnecte et affiche le
+Riot Client ; dès que tu es connecté à l'autre compte, League s'ouvre tout seul.
 
 Quand la partie se lance, la fenêtre d'AFK Pick se réduit ; elle revient à la fin de la partie.
 
@@ -52,7 +51,7 @@ AFK Pick se met à jour tout seul (au lancement, quand tu rouvres sa fenêtre, e
 une file ou une sélection. Chaque mise à jour est signée : le programme refuse tout fichier
 qui ne vient pas de l'auteur.
 
-Tu préfères décider ? Éteins « Mises à jour automatiques » dans les réglages (la roue crantée) :
+Tu préfères décider ? Éteins « Installer les mises à jour automatiquement » dans les réglages (la roue crantée) :
 AFK Pick ne cherche alors plus rien tout seul, et le bouton « Chercher une mise à jour » reste là.
 
 ## Comment ça marche
@@ -76,4 +75,4 @@ cargo test --release
 cargo build --release          # target\release\afk-pick.exe (lance-le avec --here pour sauter l'installation)
 ```
 
-Les polices Inter et Cinzel (`assets/*.woff2`) sont sous licence SIL Open Font License 1.1, voir `assets/INTER-OFL.txt` et `assets/CINZEL-OFL.txt`. Les logos des rôles sont ceux du jeu (copie publique de CommunityDragon), rangés dans le programme.
+Les polices Inter, Cinzel et Barlow Condensed (`assets/*.woff2`) sont sous licence SIL Open Font License 1.1, voir `assets/INTER-OFL.txt`, `assets/CINZEL-OFL.txt` et `assets/BARLOW-OFL.txt`. Les logos des rôles sont ceux du jeu (copie publique de CommunityDragon), rangés dans le programme. Aucun son n'est fourni : celui du rappel est téléchargé une fois depuis cette même copie publique des fichiers du jeu, et appartient à Riot Games.

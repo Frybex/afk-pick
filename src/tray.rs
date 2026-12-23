@@ -107,6 +107,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             WM_RBUTTONUP | WM_CONTEXTMENU => match show_menu(hwnd) {
                 CMD_OPEN => crate::app::show(),
                 CMD_QUIT => {
+                    crate::hide::leave();
                     crate::watch::leave_waiter();
                     quit()
                 }

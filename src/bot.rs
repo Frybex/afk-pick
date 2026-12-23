@@ -89,7 +89,7 @@ fn mix(x: u64) -> u64 {
 /// Les trois sortes d'échange de la sélection : (clé dans la session, nom pour la page,
 /// morceau d'adresse dans le client).
 pub const SWAPS: [(&str, &str, &str); 3] = [
-    ("trades", "trade", "trades"),
+    ("trades", "trade", "champion-swaps"),
     ("pickOrderSwaps", "order", "pick-order-swaps"),
     ("positionSwaps", "position", "position-swaps"),
 ];
@@ -98,6 +98,7 @@ pub const SWAPS: [(&str, &str, &str); 3] = [
 /// restant et les échanges (demandés par un allié, envoyés par toi, ou possibles).
 pub fn cs_view(s: &Value) -> Value {
     let cell = s["localPlayerCellId"].as_i64().unwrap_or(-1);
+    let me = arr(s, "myTeam").iter().find(|p| p["cellId"].as_i64() == Some(cell)).unwrap_or(&Value::Null);
     let picks: Vec<&Value> = actions(s).filter(|a| a["type"] == "pick").collect();
     // Ordre de passage de chaque case.
     let mut order: Vec<i64> = Vec::new();
@@ -179,7 +180,82 @@ pub fn cs_view(s: &Value) -> Value {
         "enemy": team("theirTeam"),
         "bans": { "ally": ours, "enemy": theirs, "slots": [our_slots, their_slots] },
         "swaps": swaps,
+        "act": [0, 0],
+        "hover": my_action(s, cell).map_or(0, |a| int(a, "championId").max(0)),
+        "bench": (s["benchEnabled"] == true).then(|| {
+            arr(s, "benchChampions").iter().map(|c| c.as_i64().unwrap_or_else(|| int(c, "championId"))).filter(|&c| c > 0).collect::<Vec<_>>()
+        }),
+        "rerolls": if s["allowRerolling"] == true { int(s, "rerollsRemaining").max(0) } else { 0 },
+        "skin": int(me, "selectedSkinId").max(0),
+        "spells": [int(me, "spell1Id").max(0), int(me, "spell2Id").max(0)],
     })
+}
+
+/// Ce que tu as à faire : ton ban en cours, sinon ton choix pas encore verrouillé.
+fn my_action(s: &Value, cell: i64) -> Option<&Value> {
+    let todo = |kind: &'static str| actions(s).filter(move |a| mine(a, cell) && a["type"] == kind && !flag(a, "completed"));
+    todo("ban").filter(|a| flag(a, "isInProgress")).last().or_else(|| todo("pick").next())
+}
+
+/// Un geste fait dans la page pendant la sélection. L'erreur est montrée telle quelle.
+pub fn cs_action(api: &dyn Api, sh: &Shared, v: &Value) -> Result<(), &'static str> {
+    const REFUSED: &str = "League a refusé";
+    let send = |method: &str, path: &str, body: Option<&Value>| api.call(method, path, body).map(|_| ()).map_err(|_| REFUSED);
+    let champ = int(v, "champ");
+    let mine_path = format!("{SESSION}/my-selection");
+    match v["do"].as_str().unwrap_or("") {
+        "skin" => return send("PATCH", &mine_path, Some(&json!({ "selectedSkinId": int(v, "id") }))),
+        "bench" if champ > 0 => return send("POST", &format!("{SESSION}/bench/swap/{champ}"), None),
+        "reroll" => return send("POST", &format!("{mine_path}/reroll"), None),
+        _ => {}
+    }
+    let _hand = sh.hand();
+    let s = api.get(SESSION).ok().flatten().ok_or("La sélection est terminée")?;
+    let cell = s["localPlayerCellId"].as_i64().unwrap_or(-1);
+    let act = my_action(&s, cell).ok_or("Ce n'est plus à toi")?;
+    let path = format!("{SESSION}/actions/{}", int(act, "id"));
+    let step = (act["type"] == "pick") as usize;
+    // La page dit si elle montrait un ban : fini entre-temps, il ne devient jamais ton choix.
+    if v["ban"].as_bool().is_some_and(|ban| ban != (step == 0)) {
+        return Err("Trop tard, ce tour est passé");
+    }
+    // Avant l'appel : le robot ne doit pas passer entre les deux.
+    let before = std::mem::replace(&mut sh.lock().cs_manual[step], true);
+    let done = match v["do"].as_str() {
+        // « Choisir moi-même » : le champion affiché le reste, dans League aussi.
+        Some("main") if champ == 0 || int(act, "championId") == champ => Ok(()),
+        Some("main") => {
+            let _ = send("PATCH", &path, Some(&json!({ "championId": champ })));
+            Ok(())
+        }
+        Some("hover") if champ > 0 => send("PATCH", &path, Some(&json!({ "championId": champ }))),
+        Some("lock") if champ > 0 => match flag(act, "isInProgress") {
+            true => send("PATCH", &path, Some(&lock_body(champ))),
+            false => Err("Attends ton tour"),
+        },
+        _ => Err("Demande inconnue"),
+    };
+    if done.is_err() {
+        sh.lock().cs_manual[step] = before;
+    }
+    done
+}
+
+fn epoch_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// Tu as pris la main et le temps s'achève : le champion affiché est validé juste avant zéro (ms).
+const LAST_CALL: f64 = 1500.0;
+/// AFK Pick n'attend jamais jusqu'à ce qu'il reste moins que ça (ms).
+const NEVER_UNDER: f64 = 6000.0;
+
+/// Ton tour en cours : le délai voulu est passé, à quel moment il finit, et si le chrono arrive à zéro.
+#[derive(Clone, Copy)]
+struct Turn {
+    ready: bool,
+    at: i64,
+    last_call: bool,
 }
 
 #[derive(Default)]
@@ -217,6 +293,14 @@ pub struct Bot {
     cs_start: Option<(Instant, Duration)>,
     /// Ton tour en cours (action, début, délai avant d'agir).
     turn: Option<(i64, Instant, Duration)>,
+    /// Ce qu'AFK Pick va faire, montré dans la page : champion, et à quel moment (ms, 0 : à ton tour).
+    act: (i64, i64),
+    /// Tu as pris la main : dernier moment pour valider le champion affiché.
+    last_call: Option<(Instant, Duration)>,
+    /// Réglages déjà suivis pour cette sélection (changés : on refait tes runes et tes sorts).
+    cfg_seen: Option<Config>,
+    /// Sorts ou runes choisis pendant la sélection : on les met, quels que soient les réglages.
+    asked: bool,
     /// Délais « humains » activés (désactivés dans les tests).
     human: bool,
     /// Moment où ton champion a été verrouillé (les runes sont encore vérifiées juste après).
@@ -250,6 +334,10 @@ pub struct Bot {
     player_names: HashMap<String, String>,
     /// Dernière lecture de tes champions possédés (on la refait de temps en temps : achats, rotation).
     champs_at: Option<Instant>,
+    /// Dernière fois qu'on a dit à la page de relire les amis.
+    social_at: Option<Instant>,
+    /// Un changement attend d'être dit.
+    social_due: bool,
     /// Caches valables toute la durée d'une sélection (évite 2 appels LCU par seconde).
     cs_pickable: Option<HashSet<i64>>,
     cs_bannable: Option<HashSet<i64>>,
@@ -384,6 +472,7 @@ pub fn run(lcu: &Lcu, sh: &Shared, mut guard: Option<crate::watch::League>) -> !
     let mut bot = Bot::new();
     let mut window: Option<Process> = None;
     let mut following = false;
+    let mut was_hidden = false;
     loop {
         if let Some(g) = &mut guard {
             g.tick(sh);
@@ -398,7 +487,12 @@ pub fn run(lcu: &Lcu, sh: &Shared, mut guard: Option<crate::watch::League>) -> !
             Err(ApiError::Disconnected) => {
                 let mut s = sh.lock();
                 let was = s.connected;
-                let changed = was || !s.phase.is_empty() || s.status != "Jeu pas lancé";
+                if was {
+                    crate::riot::forget_failure();
+                }
+                let status = crate::riot::status();
+                let news = s.status != status;
+                let changed = was || !s.phase.is_empty() || news;
                 s.connected = false;
                 s.phase.clear();
                 s.summoner.clear();
@@ -410,7 +504,7 @@ pub fn run(lcu: &Lcu, sh: &Shared, mut guard: Option<crate::watch::League>) -> !
                 s.leader = None;
                 s.lobby_roles = None;
                 s.queues_cache = None;
-                s.status = "Jeu pas lancé".into();
+                s.status = status.into();
                 if changed {
                     s.state_rev += 1;
                     s.core_rev = s.state_rev;
@@ -421,6 +515,9 @@ pub fn run(lcu: &Lcu, sh: &Shared, mut guard: Option<crate::watch::League>) -> !
                 }
                 if was {
                     sh.log("Client League fermé");
+                }
+                if news && status == crate::riot::FAILED {
+                    sh.log("League ne s'ouvre pas : lance-le à la main");
                 }
                 lcu.disconnect();
                 bot = Bot::new();
@@ -436,8 +533,14 @@ pub fn run(lcu: &Lcu, sh: &Shared, mut guard: Option<crate::watch::League>) -> !
                 bot.pause(lcu.live())
             }
         };
+        crate::hide::tick(sh);
+        // Fenêtre cachée exprès : c'est la fin du client lui-même qui compte.
+        let hidden = crate::hide::on();
+        if std::mem::replace(&mut was_hidden, hidden) != hidden {
+            window = None;
+        }
         if window.is_none() && lcu.is_connected() {
-            window = Process::league_window();
+            window = if hidden { Process::league_client() } else { Process::league_window() };
         }
         crate::mem::tidy();
         // On attend la suite en guettant la fermeture de la fenêtre de League : fermée hors partie
@@ -474,13 +577,14 @@ impl Bot {
         match self.last_phase.as_deref() {
             // Réveil pile à la fin du délai voulu, au lieu du tour suivant.
             Some("ReadyCheck") => soonest(self.found, 500),
-            Some("ChampSelect") => soonest(self.turn.map(|t| (t.1, t.2)), soonest(self.cs_start, 1000)),
+            Some("ChampSelect") => soonest(self.last_call, soonest(self.turn.map(|t| (t.1, t.2)), soonest(self.cs_start, 1000))),
             Some("Lobby" | "Matchmaking") if !live => 1000,
             // Une partie trouvée s'accepte en dix secondes : même une alerte perdue ne la fait pas rater.
             Some("Matchmaking") => 4000,
             // Fin de partie classée : on guette les LP.
             _ if !live || self.history.waiting() => 2000,
             Some("GameStart" | "InProgress" | "Reconnect") => 30_000,
+            _ if self.social_due => 2000,
             _ => 15_000,
         }
     }
@@ -526,6 +630,16 @@ impl Bot {
             soft(load_champions(api, sh))?;
         }
 
+        // Amis : au plus toutes les deux secondes, et jamais en partie (personne ne les regarde).
+        if !in_game_now {
+            self.social_due |= !api.live() || api.social_changed();
+            let every = Duration::from_secs(if api.live() { 2 } else { 15 });
+            if self.social_due && self.social_at.is_none_or(|t| t.elapsed() >= every) {
+                (self.social_at, self.social_due) = (Some(Instant::now()), false);
+                crate::social::changed(sh);
+            }
+        }
+
         let mut core_changed = false;
         if self.last_phase.as_deref() != Some(phase.as_str()) {
             if phase != "ChampSelect" {
@@ -542,15 +656,31 @@ impl Bot {
                 self.in_game_session_done = false;
             }
             sh.lock().lobby_roles = None;
-            // Fenêtre réduite pendant la partie, rouverte à la fin.
+            // Fenêtre réduite pendant la partie ; à la fin, elle revient sur l'historique de cette partie.
             let in_game = |p: &str| matches!(p, "GameStart" | "InProgress" | "Reconnect");
             let was = self.last_phase.as_deref().is_some_and(in_game);
             if in_game(&phase) && !was {
+                // AFK Pick ouvert en pleine partie : elle a déjà commencé, rien à rappeler.
+                if sh.config().0.sound && self.last_phase.is_some() {
+                    crate::alert::loading(sh.file(crate::alert::FILE));
+                }
                 if sh.config().0.hide_in_game {
                     crate::app::game(true);
                 }
             } else if was && !in_game(&phase) {
-                crate::app::game(false);
+                crate::alert::stop();
+                if finished(&phase) {
+                    crate::app::ended(self.history.game().unwrap_or(0));
+                } else {
+                    crate::app::game(false);
+                }
+            }
+            // League est caché : c'est AFK Pick qui vient devant quand il faut quelqu'un.
+            if crate::hide::on() && self.last_phase.is_some() {
+                let c = sh.config().0;
+                if (phase == "ReadyCheck" && !c.accept) || (phase == "ChampSelect" && !(c.ban && c.pick)) {
+                    crate::app::show();
+                }
             }
             self.last_phase = Some(phase.clone());
             core_changed = true;
@@ -575,7 +705,7 @@ impl Bot {
         if phase == "ReadyCheck" {
             self.queue_info(api, sh, &phase, None)?;
             self.leader(api, sh, None)?;
-            return self.ready_check(api, sh, sh.config().0.enabled);
+            return self.ready_check(api, sh, sh.config().0.accept);
         }
 
         // Lecture unique de /lol-gameflow/v1/session (partagée entre queue_info et history::Tracker,
@@ -603,7 +733,7 @@ impl Bot {
         self.leader(api, sh, lobby.as_ref())?;
 
         let (cfg, _) = sh.config();
-        if (cfg.enabled || cfg.runes_when_off) && self.autorunes != Some(cfg.runes_on) {
+        if (cfg.pick || cfg.runes_when_off) && self.autorunes != Some(cfg.runes_on) {
             let switched = self.autorunes.is_some();
             self.autorunes = Some(cfg.runes_on);
             self.auto_runes(api, sh, cfg.runes_on, switched)?;
@@ -751,9 +881,6 @@ impl Bot {
     /// Règle les deux rôles du salon, une fois par salon et par choix de rôles,
     /// pour ne pas écraser ce que tu changes à la main dans le client.
     fn sync_lobby_roles(&mut self, api: &dyn Api, sh: &Shared, cfg: &Config, lobby: Option<&Value>) -> Result<(), ApiError> {
-        if !cfg.enabled {
-            return Ok(());
-        }
         let [r1, r2] = &cfg.roles;
         let key = (r1.clone(), r2.clone());
         if self.lobby_done.as_ref() == Some(&key) {
@@ -809,7 +936,7 @@ impl Bot {
             _ => {}
         }
         if !enabled {
-            sh.set_status("Partie trouvée (AFK Pick en pause)");
+            sh.set_status("Partie trouvée, à toi d'accepter");
             return Ok(());
         }
         // Une à deux secondes avant d'accepter : le temps de voir la partie et de la refuser soi-même.
@@ -830,25 +957,40 @@ impl Bot {
 
     pub(crate) fn champ_select(&mut self, api: &dyn Api, sh: &Shared, cfg: &Config) -> Result<(), ApiError> {
         let Some(s) = api.get(SESSION)? else { return Ok(()) };
-        let view = cs_view(&s);
-        {
-            let mut sh_l = sh.lock();
-            if sh_l.cs.as_ref() != Some(&view) {
-                sh_l.cs = Some(view);
-                sh_l.state_rev += 1;
-                sh_l.core_rev = sh_l.state_rev;
-                drop(sh_l);
-                sh.wake();
-            }
-        }
-        let enabled = cfg.enabled;
-        let cell = s["localPlayerCellId"].as_i64().unwrap_or(-1);
-        let me = arr(&s, "myTeam").iter().find(|p| p["cellId"].as_i64() == Some(cell)).unwrap_or(&Value::Null);
-        let role = me["assignedPosition"].as_str().unwrap_or("").to_uppercase();
-
         let key = format!("{}|{}", s["gameId"], s["id"]);
         if self.cs_key.as_deref() != Some(key.as_str()) {
+            self.act = (0, 0);
+            sh.lock().cs_manual = [false; 2];
+        }
+        let mut view = cs_view(&s);
+        self.act = (0, 0);
+        self.last_call = None;
+        let done = self.play(api, sh, cfg, &s, &mut view, key);
+        self.publish(sh, &mut view);
+        done
+    }
+
+    fn publish(&self, sh: &Shared, view: &mut Value) {
+        view["act"] = json!([self.act.0, self.act.1]);
+        let mut l = sh.lock();
+        if l.cs.as_ref() != Some(&*view) {
+            l.cs = Some(view.clone());
+            l.state_rev += 1;
+            l.core_rev = l.state_rev;
+            drop(l);
+            sh.wake();
+        }
+    }
+
+    fn play(&mut self, api: &dyn Api, sh: &Shared, cfg: &Config, s: &Value, view: &mut Value, key: String) -> Result<(), ApiError> {
+        let cell = s["localPlayerCellId"].as_i64().unwrap_or(-1);
+        let me = arr(s, "myTeam").iter().find(|p| p["cellId"].as_i64() == Some(cell)).unwrap_or(&Value::Null);
+        let role = me["assignedPosition"].as_str().unwrap_or("").to_uppercase();
+
+        if self.cs_key.as_deref() != Some(key.as_str()) {
             self.cs_key = Some(key);
+            self.cfg_seen = Some(cfg.clone());
+            self.asked = false;
             self.cs_pickable = None;
             self.cs_bannable = None;
             self.my_hover = 0;
@@ -879,13 +1021,27 @@ impl Bot {
             // Ta page choisie la partie d'avant a coupé les runes du jeu dans le client : on les remet,
             // tout de suite (après, ça passerait par-dessus la page mise pour ton pré-choix).
             self.autorunes = None;
-            if enabled || cfg.runes_when_off {
+            if cfg.pick || cfg.runes_when_off {
                 self.auto_runes(api, sh, cfg.runes_on, false)?;
                 self.autorunes = Some(cfg.runes_on);
             }
         }
+        if self.cfg_seen.as_ref() != Some(cfg) {
+            // Réglage changé pendant la sélection (sorts, runes…) : on refait, avec le nouveau choix.
+            if let Some(old) = self.cfg_seen.replace(cfg.clone()) {
+                self.asked |= old.spells != cfg.spells || old.runes != cfg.runes;
+                if old.spells != cfg.spells || old.flash != cfg.flash {
+                    (self.spells_done, self.spells_tries, self.spells_want) = (false, 0, None);
+                }
+                if old.runes != cfg.runes || old.runes_on != cfg.runes_on {
+                    self.runes_champ = 0;
+                }
+            }
+        }
         if role != self.cs_role {
             self.cs_role = role.clone();
+            // Rôle échangé, même après le verrouillage : tes sorts sont refaits (Châtiment en jungle).
+            (self.spells_done, self.spells_tries, self.spells_want) = (false, 0, None);
             sh.log(format!("Nouveau rôle : {}", role_name(&role).unwrap_or("libre")));
         }
         let prefix = match role_name(&role) {
@@ -894,16 +1050,16 @@ impl Bot {
         };
 
         // Ton tour de bannir (en classé, tout le monde bannit en même temps).
-        let ban_turn = actions(&s)
+        let ban_turn = actions(s)
             .filter(|a| mine(a, cell) && a["type"] == "ban" && !flag(a, "completed") && flag(a, "isInProgress"))
             .last()
             .cloned();
         // Ton action de pick pas encore terminée. Tant qu'elle existe, un champion sur ta case
         // n'est qu'un survol : on ne le considère verrouillé qu'une fois l'action terminée.
-        let my_pick = actions(&s).find(|a| mine(a, cell) && a["type"] == "pick" && !flag(a, "completed")).cloned();
+        let my_pick = actions(s).find(|a| mine(a, cell) && a["type"] == "pick" && !flag(a, "completed")).cloned();
         let my_champion = int(me, "championId");
         // Désactivé : tes runes et sorts quand même, sur le champion que tu as pris toi-même.
-        let loadout = enabled || cfg.runes_when_off;
+        let loadout = cfg.pick || cfg.runes_when_off || self.asked;
         if my_pick.is_none() && ban_turn.is_none() {
             if my_champion != 0 {
                 if !self.locked {
@@ -923,6 +1079,7 @@ impl Bot {
                     sh.log(format!("Échange : tu joues {}", sh.name(my_champion)));
                 }
                 sh.set_status(format!("{} verrouillé, la partie va se lancer", sh.name(my_champion)));
+                self.publish(sh, view);
                 if loadout {
                     self.spells(api, sh, cfg, my_champion, &me.clone(), &role.to_lowercase())?;
                 }
@@ -939,48 +1096,84 @@ impl Bot {
             0 => int(me, "championPickIntent"),
             c => c,
         };
-        if !enabled {
-            sh.set_status(format!("{prefix} (AFK Pick en pause)"));
-            if loadout && cfg.runes_on && hovered > 0 {
-                self.runes(api, sh, cfg, hovered, &role.to_lowercase(), false)?;
-            }
-            return Ok(());
-        }
-
         // Temps restant dans la phase en cours : on n'attend jamais au point de le rater.
         // Le client donne le temps restant à l'instant « internalNowInEpochMs » (même horloge que ce PC).
         let timer = &s["timer"];
-        let elapsed = match timer["internalNowInEpochMs"].as_f64() {
-            Some(at) => std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| (d.as_millis() as f64 - at).max(0.0))
-                .unwrap_or(0.0),
-            None => 0.0,
-        };
+        let elapsed = timer["internalNowInEpochMs"].as_f64().map_or(0.0, |at| (epoch_ms() as f64 - at).max(0.0));
         let time_left = timer["adjustedTimeLeftInPhase"].as_f64().map_or(f64::MAX, |t| t - elapsed);
         let turn_id = ban_turn.as_ref().or(my_pick.as_ref().filter(|p| flag(p, "isInProgress"))).map(|a| int(a, "id"));
         if turn_id.is_some() && self.turn.map(|t| t.0) != turn_id {
-            self.turn = Some((turn_id.unwrap_or(0), Instant::now(), self.jitter(2500, 5000)));
+            // Un humain met quelques secondes à réagir : on fait pareil, le temps de te laisser prendre la main.
+            let most = Duration::from_millis((time_left - NEVER_UNDER).clamp(0.0, 60_000.0) as u64);
+            self.turn = Some((turn_id.unwrap_or(0), Instant::now(), self.jitter(4500, 6000).min(most)));
         }
-        // Un humain met quelques secondes à réagir : on fait pareil.
-        let turn_ready = match self.turn {
-            Some((id, since, wait)) if Some(id) == turn_id => since.elapsed() >= wait || time_left < 9000.0,
-            _ => true,
+        let (turn_ready, at) = match self.turn {
+            Some((id, since, wait)) if Some(id) == turn_id => {
+                let left = wait.saturating_sub(since.elapsed());
+                // Arrondi : le même moment à chaque passage, à quelques millisecondes près.
+                (left.is_zero() || time_left < NEVER_UNDER - 1000.0, (epoch_ms() + left.as_millis() as i64 + 50) / 100 * 100)
+            }
+            _ => (true, 0),
         };
+        let manual = sh.lock().cs_manual;
+        // Tu as pris la main : on ne touche à rien, sauf si le temps s'achève.
+        let last_call = time_left < LAST_CALL;
+        if turn_id.is_some() && time_left < 1e9 {
+            self.last_call = Some((Instant::now(), Duration::from_millis((time_left - LAST_CALL).max(0.0) as u64)));
+        }
+        let turn = Turn { ready: turn_ready, at, last_call };
 
         // D'abord le pick : pré-choisi dès les premières secondes (tes alliés le voient et ne le
         // bannissent pas), verrouillé à ton tour.
         let pick = match &my_pick {
-            Some(p) => self.pick(api, sh, &s, cell, me, p, cfg, &role, ban_turn.is_none(), turn_ready)?,
+            Some(p) if cfg.pick && !manual[1] => self.pick(api, sh, s, cell, me, p, cfg, &role, ban_turn.is_none(), turn)?,
+            Some(p) => {
+                if ban_turn.is_none() {
+                    sh.set_status(prefix);
+                    if manual[1] && flag(p, "isInProgress") {
+                        self.lock_mine(api, sh, p, last_call)?;
+                    }
+                }
+                hovered
+            }
             None => 0,
         };
         if let Some(act) = &ban_turn {
-            self.ban(api, sh, &s, cell, cfg, act, pick, turn_ready)?;
+            if cfg.ban && !manual[0] {
+                self.ban(api, sh, s, cell, cfg, act, pick, turn)?;
+            } else {
+                sh.set_status("À toi de bannir");
+                if manual[0] {
+                    self.lock_mine(api, sh, act, last_call)?;
+                }
+            }
         }
+        self.publish(sh, view);
         // Les runes en dernier, dès le pré-choix : elles ne retardent jamais un pick ni un ban.
         let next = if pick > 0 { pick } else { hovered };
-        if cfg.runes_on && next > 0 {
+        if loadout && cfg.runes_on && next > 0 {
             self.runes(api, sh, cfg, next, &role.to_lowercase(), false)?;
+        }
+        Ok(())
+    }
+
+    /// Tu as pris la main et le chrono arrive à zéro : on valide le champion que tu as affiché, jamais un autre.
+    fn lock_mine(&mut self, api: &dyn Api, sh: &Shared, act: &Value, last_call: bool) -> Result<(), ApiError> {
+        if !last_call {
+            return Ok(());
+        }
+        // Relu à l'instant : tu as pu en changer depuis.
+        let _hand = sh.hand();
+        let now = api.get(SESSION)?.unwrap_or_default();
+        let Some(act) = actions(&now).find(|a| a["id"] == act["id"] && !flag(a, "completed")) else { return Ok(()) };
+        let champ = int(act, "championId");
+        if champ <= 0 {
+            return Ok(());
+        }
+        match api.call("PATCH", &format!("{SESSION}/actions/{}", int(act, "id")), Some(&lock_body(champ))) {
+            Ok(_) => sh.log(format!("Temps écoulé : {} validé", sh.name(champ))),
+            Err(ApiError::Http(_)) => {}
+            Err(e) => return Err(e),
         }
         Ok(())
     }
@@ -1160,9 +1353,20 @@ impl Bot {
             let chosen = cfg
                 .spells
                 .get(&format!("{}:{champ}", pos.to_uppercase()))
-                .or_else(|| cfg.spells.iter().find(|(k, _)| k.ends_with(&format!(":{champ}"))).map(|(_, v)| v))
+                .or_else(|| cfg.spells.get(&format!("FILL:{champ}")).filter(|_| pos.is_empty()))
+                .or_else(|| {
+                    // Sans poste (ARAM…), Châtiment et Téléportation n'existent pas.
+                    let fits = |v: &[i64; 2]| !pos.is_empty() || !v.iter().any(|s| [SMITE, TELEPORT].contains(s));
+                    cfg.spells.iter().find(|(k, v)| k.ends_with(&format!(":{champ}")) && !k.starts_with("FILL") && fits(v)).map(|(_, v)| v)
+                })
                 .copied();
             let mut want = chosen.unwrap_or(current);
+            // Une seule case choisie : l'autre reste celle de League.
+            for i in [0, 1] {
+                if want[i] == 0 {
+                    want[i] = if current[i] != want[1 - i] { current[i] } else { current[1 - i] };
+                }
+            }
             if want.contains(&0) {
                 self.spells_done = true;
                 return Ok(());
@@ -1175,7 +1379,8 @@ impl Bot {
                 let i = if want[0] == SMITE { 0 } else { 1 };
                 want[i] = self.recommended_spell(api, champ, pos, want[1 - i])?;
             }
-            if let (Some(key), Some(i)) = (cfg.flash, want.iter().position(|&s| s == FLASH))
+            // Des sorts choisis pour ce champion restent dans leurs cases, même Saut éclair.
+            if let (None, Some(key), Some(i)) = (chosen, cfg.flash, want.iter().position(|&s| s == FLASH))
                 && i != key
             {
                 want.swap(0, 1);
@@ -1248,7 +1453,7 @@ impl Bot {
         cfg: &Config,
         role: &str,
         show: bool,
-        turn_ready: bool,
+        turn: Turn,
     ) -> Result<i64, ApiError> {
         let status = |text: String| {
             if show {
@@ -1329,9 +1534,14 @@ impl Bot {
         let lucky = !self.user_override
             && pref_keys(cfg, role).iter().any(|k| cfg.random.contains(*k) && cfg.list(k).contains(&choice));
         if in_progress {
-            if !turn_ready {
+            self.act = (choice, turn.at);
+            if !turn.ready {
                 status(format!("À toi : {name} dans un instant"));
                 return Ok(choice);
+            }
+            let _hand = sh.hand();
+            if sh.lock().cs_manual[1] {
+                return Ok(choice); // tu viens de prendre la main
             }
             match api.call("PATCH", &path, Some(&lock_body(choice))) {
                 Ok(_) => {
@@ -1354,10 +1564,17 @@ impl Bot {
                 Err(e) => return Err(e),
             }
         } else {
+            if show {
+                self.act = (choice, 0);
+            }
             status(format!("{name} {}, en attente de ton tour", if lucky { "tiré au hasard" } else { "pré-choisi" }));
             let started = self.cs_start.is_none_or(|(t, wait)| t.elapsed() >= wait);
             let refused_now = self.hover_refused.is_some_and(|(c, t)| c == choice && t.elapsed() < Duration::from_secs(3));
             if current != choice && started && !refused_now {
+                let _hand = sh.hand();
+                if sh.lock().cs_manual[1] {
+                    return Ok(choice);
+                }
                 // Survoler n'est pas indispensable : un refus du client n'arrête rien.
                 match api.call("PATCH", &path, Some(&json!({ "championId": choice }))) {
                     Ok(_) => {
@@ -1390,7 +1607,7 @@ impl Bot {
         cfg: &Config,
         act: &Value,
         pick: i64,
-        turn_ready: bool,
+        turn: Turn,
     ) -> Result<(), ApiError> {
         let wanted = cfg.list("BAN");
         if wanted.is_empty() {
@@ -1401,7 +1618,7 @@ impl Bot {
         if current > 0 && current != self.my_ban {
             // Tu es là et tu as choisi toi-même : on te laisse finir.
             sh.set_status("À toi de bannir");
-            return Ok(());
+            return self.lock_mine(api, sh, act, turn.last_call);
         }
 
         let bannable = match &self.cs_bannable {
@@ -1442,11 +1659,16 @@ impl Bot {
             return Ok(());
         }
         let name = sh.name(choice);
-        if !turn_ready {
+        self.act = (choice, turn.at);
+        if !turn.ready {
             sh.set_status(format!("Ban de {name} dans un instant"));
             return Ok(());
         }
         let path = format!("{SESSION}/actions/{}", int(act, "id"));
+        let _hand = sh.hand();
+        if sh.lock().cs_manual[0] {
+            return Ok(()); // tu viens de prendre la main
+        }
         match api.call("PATCH", &path, Some(&lock_body(choice))) {
             Ok(_) => {
                 if self.my_ban != choice {
@@ -1480,11 +1702,17 @@ fn spell_name(id: i64) -> &'static str {
         7 => "Soins",
         11 => "Châtiment",
         12 => "Téléportation",
+        13 => "Clarté",
         14 => "Embrasement",
         21 => "Barrière",
         32 => "Marque",
         _ => "un sort",
     }
+}
+
+/// La partie est allée au bout. (Annulée ou quittée, le client revient directement au salon ou à l'accueil.)
+fn finished(phase: &str) -> bool {
+    matches!(phase, "WaitForStats" | "WaitingForStats" | "PreEndOfGame" | "EndOfGame")
 }
 
 #[cfg(test)]
@@ -1814,7 +2042,7 @@ mod tests {
     #[test]
     fn robot_en_pause_ne_touche_a_rien() {
         let mut cfg = config(&[11]);
-        cfg.enabled = false;
+        (cfg.ban, cfg.pick) = (false, false);
         let sh = shared(cfg.clone());
         let f = fake(session("jungle", true, true, &[], 0));
         Bot::default().champ_select(&f, &sh, &cfg).unwrap();
@@ -1923,9 +2151,87 @@ mod tests {
         bot.champ_select(&f, &sh, &cfg).unwrap();
         assert!(calls(&f).is_empty());
         assert_eq!(sh.lock().status, "À toi : Lee Sin dans un instant");
-        f.sess.borrow_mut()["timer"] = json!({"adjustedTimeLeftInPhase": 6000});
+        f.sess.borrow_mut()["timer"] = json!({"adjustedTimeLeftInPhase": 4500});
         bot.champ_select(&f, &sh, &cfg).unwrap();
         assert_eq!(calls(&f), vec![c("PATCH", "lock", Some(64))]);
+    }
+
+    #[test]
+    fn la_page_sait_ce_qu_afk_pick_va_faire_et_quand() {
+        let cfg = config(&[11]);
+        let sh = shared(cfg.clone());
+        let f = fake(session("jungle", false, true, &[], 0));
+        f.sess.borrow_mut()["timer"] = json!({"adjustedTimeLeftInPhase": 27000});
+        let mut bot = Bot { human: true, ..Bot::default() };
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        let act = sh.lock().cs.clone().unwrap()["act"].clone();
+        assert_eq!(act[0], 11);
+        let left = act[1].as_i64().unwrap() - epoch_ms();
+        assert!((3500..=6100).contains(&left), "{left}");
+        // Pas ton tour : on sait qui, sans heure.
+        *f.sess.borrow_mut() = session("jungle", false, false, &[], 0);
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        assert_eq!(sh.lock().cs.clone().unwrap()["act"], json!([64, 0]));
+    }
+
+    #[test]
+    fn tu_prends_la_main_on_ne_touche_a_rien_sauf_a_la_derniere_seconde() {
+        let cfg = config(&[11]);
+        let sh = shared(cfg.clone());
+        let f = fake(session("jungle", true, false, &[], 0));
+        let timer = |ms: i64| f.sess.borrow_mut()["timer"] = json!({"adjustedTimeLeftInPhase": ms});
+        timer(20000);
+        let mut bot = Bot { human: true, ..Bot::default() };
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        cs_action(&f, &sh, &json!({ "do": "hover", "champ": 103 })).unwrap();
+        f.sess.borrow_mut()["actions"][1][0]["championId"] = json!(103);
+        bot.turn = bot.turn.map(|t| (t.0, t.1, Duration::ZERO));
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        assert_eq!(calls(&f), vec![c("PATCH", "7", Some(103))], "le délai est passé, mais c'est toi qui choisis");
+        assert_eq!(sh.lock().cs.clone().unwrap()["act"], json!([0, 0]));
+        timer(1200);
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        assert_eq!(calls(&f).last(), Some(&c("PATCH", "lock", Some(103))), "ton champion, pas celui de ta liste");
+        // Nouvelle sélection : AFK Pick reprend.
+        *f.sess.borrow_mut() = session("jungle", true, false, &[], 0);
+        f.sess.borrow_mut()["id"] = json!("b");
+        Bot { cs_key: bot.cs_key.clone(), ..Bot::default() }.champ_select(&f, &sh, &cfg).unwrap();
+        assert_eq!(calls(&f).last(), Some(&c("PATCH", "lock", Some(64))));
+    }
+
+    #[test]
+    fn choisir_soi_meme_garde_le_champion_affiche() {
+        let cfg = config(&[11]);
+        let sh = shared(cfg.clone());
+        let f = fake(session("jungle", false, true, &[], 0));
+        cs_action(&f, &sh, &json!({ "do": "main", "champ": 11 })).unwrap();
+        assert_eq!(calls(&f), vec![c("PATCH", "1", Some(11))]);
+        assert_eq!(sh.lock().cs_manual, [true, false], "le ban seulement : le choix reste automatique");
+        assert!(cs_action(&f, &sh, &json!({ "do": "lock" })).is_err());
+        // La page montrait ton choix, League en est encore au ban (et l'inverse) : rien n'est envoyé.
+        let before = calls(&f).len();
+        assert!(cs_action(&f, &sh, &json!({ "do": "lock", "champ": 11, "ban": false })).is_err());
+        assert_eq!(calls(&f).len(), before);
+        cs_action(&f, &sh, &json!({ "do": "lock", "champ": 11 })).unwrap();
+        assert_eq!(calls(&f).last(), Some(&c("PATCH", "lock", Some(11))));
+        // Pas encore ton tour de choisir.
+        let g = fake(session("jungle", false, false, &[], 0));
+        assert_eq!(cs_action(&g, &sh, &json!({ "do": "lock", "champ": 64 })), Err("Attends ton tour"));
+        assert!(!sh.lock().cs_manual[1], "rien n'a été fait : AFK Pick garde la main");
+    }
+
+    #[test]
+    fn bannir_et_choisir_sont_separes() {
+        let mut cfg = config(&[11]);
+        cfg.ban = false;
+        let sh = shared(cfg.clone());
+        let f = fake(session("jungle", false, true, &[], 0));
+        Bot::default().champ_select(&f, &sh, &cfg).unwrap();
+        assert_eq!(calls(&f), vec![c("PATCH", "7", Some(64))], "pré-choisit, ne bannit pas");
+        (cfg.ban, cfg.pick) = (true, false);
+        let f = fake(session("jungle", false, true, &[], 0));
+        Bot::default().champ_select(&f, &shared(cfg.clone()), &cfg).unwrap();
+        assert_eq!(calls(&f), vec![c("PATCH", "lock", Some(11))], "bannit, ne choisit pas");
     }
 
     #[test]
@@ -1987,7 +2293,7 @@ mod tests {
     }
 
     fn broken(phase: &'static str, enabled: bool) -> (Broken, Shared) {
-        let sh = shared(Config { enabled, ..config(&[]) });
+        let sh = shared(Config { accept: enabled, ..config(&[]) });
         sh.lock().connected = true;
         (Broken { phase: RefCell::new(phase), asked: RefCell::default() }, sh)
     }
@@ -2197,7 +2503,7 @@ mod tests {
     #[test]
     fn desactive_runes_des_le_survol() {
         let mut cfg = config(&[]);
-        cfg.enabled = false;
+        (cfg.ban, cfg.pick) = (false, false);
         set_rune(&mut cfg, "", 64, 777, "");
         let sh = shared(cfg.clone());
         let mut sess = session("jungle", false, false, &[], 0);
@@ -2211,7 +2517,7 @@ mod tests {
     fn desactive_on_met_quand_meme_tes_runes_sur_ton_choix() {
         for keep in [true, false] {
             let mut cfg = config(&[]);
-            cfg.enabled = false;
+            (cfg.ban, cfg.pick) = (false, false);
             cfg.runes_when_off = keep;
             set_rune(&mut cfg, "", 64, 777, "");
             let sh = shared(cfg.clone());
@@ -2332,9 +2638,18 @@ mod tests {
     fn chatiment_obligatoire_en_jungle_et_flash_sur_sa_touche() {
         let mut cfg = config(&[]);
         cfg.spells.insert("JUNGLE:64".into(), [4, 14]); // Saut éclair + Embrasement choisis pour Lee Sin
-        cfg.flash = Some(1); // Saut éclair sur F
+        cfg.flash = Some(1); // Saut éclair sur F, sauf pour Lee Sin : choisi exprès sur D
+        let (_, spells) = spells_after(&cfg, with_spells("jungle", 4, 14));
+        assert_eq!(spells, json!([4, 11]));
+        cfg.spells.clear();
         let (_, spells) = spells_after(&cfg, with_spells("jungle", 4, 14));
         assert_eq!(spells, json!([11, 4]));
+        // Une seule case choisie : l'autre reste celle de League.
+        cfg.spells.insert("TOP:64".into(), [0, 14]);
+        let (_, spells) = spells_after(&cfg, with_spells("top", 4, 12));
+        assert_eq!(spells, json!([4, 14]));
+        let (_, spells) = spells_after(&cfg, with_spells("top", 14, 4));
+        assert_eq!(spells, json!([4, 14]));
     }
 
     #[test]
@@ -2407,6 +2722,29 @@ mod tests {
         s["actions"][0][0] = ban(0, 35, true);
         s["actions"][0][6] = ban(6, 20, true);
         assert_eq!(cs_view(&s)["bans"], json!({"ally": [35, 0, 99, 11, 74], "enemy": [0, 20], "slots": [5, 2]}));
+    }
+
+    #[test]
+    fn echange_de_role_apres_verrouillage_refait_les_sorts() {
+        let mut cfg = config(&[]);
+        cfg.spells.insert("MIDDLE:64".into(), [4, 14]);
+        cfg.spells.insert("JUNGLE:64".into(), [4, 11]);
+        let sh = shared(cfg.clone());
+        let mut s = session("middle", true, false, &[], 0);
+        s["myTeam"][0]["championId"] = json!(64);
+        s["actions"][1][0]["championId"] = json!(64);
+        s["actions"][1][0]["completed"] = json!(true);
+        let f = fake(s);
+        let mut bot = Bot::default();
+        for _ in 0..3 {
+            bot.champ_select(&f, &sh, &cfg).unwrap();
+        }
+        f.sess.borrow_mut()["myTeam"][0]["assignedPosition"] = json!("jungle");
+        for _ in 0..3 {
+            bot.champ_select(&f, &sh, &cfg).unwrap();
+        }
+        let me = f.sess.borrow()["myTeam"][0].clone();
+        assert_eq!([int(&me, "spell1Id"), int(&me, "spell2Id")], [4, 11], "Châtiment après l'échange");
     }
 
     #[test]

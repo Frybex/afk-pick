@@ -3,9 +3,11 @@
 
 #![windows_subsystem = "windows"]
 
+mod alert;
 mod app;
 mod autostart;
 mod bot;
+mod hide;
 mod history;
 mod http;
 mod images;
@@ -16,6 +18,7 @@ mod mem;
 mod riot;
 mod server;
 mod slim;
+mod social;
 mod state;
 mod tray;
 mod update;
@@ -76,6 +79,7 @@ fn main() {
         .unwrap_or_else(|| ".".into());
     let shared = Arc::new(state::Shared::new(config_path(&dir)));
     let lcu = Arc::new(lcu::Lcu::new());
+    app::resize(shared.config().0.window);
 
     if has("--updated") {
         shared.log(format!("Mis à jour en version {}", update::VERSION));
@@ -108,6 +112,10 @@ fn main() {
     }
     history::spawn(shared.clone(), lcu.clone());
     std::thread::spawn(tray::run);
+    {
+        let (shared, lcu) = (shared.clone(), lcu.clone());
+        std::thread::spawn(move || hide::run(shared, lcu));
+    }
     app::run(has("--show") || (!has("--no-browser") && !has("--updated")));
 }
 

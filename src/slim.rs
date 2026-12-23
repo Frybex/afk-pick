@@ -5,7 +5,7 @@ use serde_core::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAc
 use serde_json::{Map, Value};
 
 /// Champs gardés pour chaque grosse réponse du client (début de l'adresse, champs à tous les niveaux).
-const KEEP: [(&str, &[&str]); 6] = [
+const KEEP: [(&str, &[&str]); 10] = [
     (
         "/lol-match-history/",
         &[
@@ -13,13 +13,26 @@ const KEEP: [(&str, &[&str]); 6] = [
             "gameType", "participants", "participantId", "participantIdentities", "player", "puuid", "gameName",
             "summonerName", "tagLine", "teamId", "championId", "stats", "win", "gameEndedInEarlySurrender",
             "playerSubteamId", "kills", "deaths", "assists", "totalMinionsKilled", "neutralMinionsKilled",
-            "totalDamageDealtToChampions",
+            "totalDamageDealtToChampions", "champLevel", "item0", "item1", "item2", "item3", "item4", "item5",
         ],
     ),
     ("/lol-champions/v1/owned-champions-minimal", &["id", "name", "ownership", "owned", "freeToPlay"]),
     ("/lol-game-data/assets/v1/champion-summary.json", &["id", "name"]),
     ("/lol-game-data/assets/v1/summoner-spells.json", &["id", "name", "iconPath", "gameModes"]),
     ("/lol-perks/v1/pages", &["id", "name", "isDeletable", "isTemporary", "pageKeystone", "iconPath"]),
+    (
+        "/lol-chat/v1/friends",
+        &["id", "puuid", "gameName", "gameTag", "icon", "availability", "product", "displayGroupId", "groupId", "lol", "gameStatus"],
+    ),
+    ("/lol-game-data/assets/v1/items.json", &["id", "name", "iconPath"]),
+    (
+        "/lol-game-data/assets/v1/champions/",
+        &["id", "name", "skins", "splashPath", "tilePath", "chromas", "chromaPath", "colors"],
+    ),
+    (
+        "/lol-champ-select/v1/skin-carousel-skins",
+        &["id", "name", "unlocked", "disabled", "childSkins", "colors"],
+    ),
     (
         "/lol-game-queues/v1/queues",
         &[

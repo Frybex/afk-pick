@@ -4,14 +4,14 @@
 //! rouverte sur le même onglet quand elle revient.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tao::dpi::{LogicalSize, PhysicalSize};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
-use tao::window::{Icon, ResizeDirection, Window, WindowBuilder};
+use tao::window::{Icon, Window, WindowBuilder};
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
 /// Réglages de WebView2 : la page est simple, elle se dessine sans la carte graphique (moitié moins de
@@ -25,11 +25,36 @@ const READY_WITHIN: Duration = Duration::from_secs(20);
 /// Fenêtre réduite à la main : on garde la page un moment, au cas où elle revient tout de suite.
 const KEEP_MINIMIZED: Duration = Duration::from_secs(30);
 
+/// Tailles de la fenêtre au choix (pixels de l'écran). La page est dessinée en 1600 × 900 puis agrandie.
+pub const SIZES: [(u32, u32); 5] = [(1024, 576), (1280, 720), (1600, 900), (1920, 1080), (2560, 1440)];
+
+/// La taille choisie (son numéro, 0 : automatique) sur cet écran. Automatique : la plus grande qui ne dépasse
+/// pas les trois quarts de la hauteur. Une taille plus grande que l'écran redevient automatique.
+fn size_for(choice: u8, (w, h): (u32, u32)) -> (u32, u32) {
+    let fits = || SIZES.iter().copied().filter(|s| s.0 <= w && s.1 < h);
+    let chosen = (choice as usize).checked_sub(1).and_then(|i| SIZES.get(i)).copied().filter(|c| fits().any(|s| s == *c));
+    chosen.or_else(|| fits().rfind(|s| s.1 * 4 <= h * 3)).or_else(|| fits().next()).unwrap_or(SIZES[0])
+}
+
+/// Taille choisie dans les réglages.
+static SIZE: AtomicU8 = AtomicU8::new(0);
+
+/// Change la taille de la fenêtre (tout de suite si elle est ouverte).
+pub fn resize(choice: u8) {
+    SIZE.store(choice, Ordering::Relaxed);
+    if let Some(p) = PROXY.get() {
+        let _ = p.lock().unwrap_or_else(|e| e.into_inner()).send_event(Msg::Size);
+    }
+}
+
 pub enum Msg {
     Show,
+    Size,
     Page(String),
     /// La partie commence (true) ou se termine (false).
     Game(bool),
+    /// La partie de ce numéro est finie (0 : numéro inconnu).
+    Ended(i64),
     /// Installation : la fenêtre « choisir un dossier », ouverte sur ce dossier.
     PickFolder(PathBuf, std::sync::mpsc::Sender<Option<PathBuf>>),
 }
@@ -59,6 +84,13 @@ pub fn show() {
 pub fn game(started: bool) {
     if let Some(p) = PROXY.get() {
         let _ = p.lock().unwrap_or_else(|e| e.into_inner()).send_event(Msg::Game(started));
+    }
+}
+
+/// Partie finie : la fenêtre revient, même fermée, sur l'historique avec cette partie ouverte.
+pub fn ended(game: i64) {
+    if let Some(p) = PROXY.get() {
+        let _ = p.lock().unwrap_or_else(|e| e.into_inner()).send_event(Msg::Ended(game));
     }
 }
 
@@ -96,6 +128,11 @@ pub fn run(open_now: bool) -> ! {
         match event {
             Event::NewEvents(StartCause::Init) if open_now => show_window(&mut open, target, &mut view),
             Event::UserEvent(Msg::Show) => show_window(&mut open, target, &mut view),
+            Event::UserEvent(Msg::Size) => {
+                if let Some(o) = &open {
+                    fit(&o.window);
+                }
+            }
             Event::UserEvent(Msg::Game(true)) => {
                 if let Some(o) = &open
                     && !o.window.is_minimized()
@@ -110,6 +147,18 @@ pub fn run(open_now: bool) -> ! {
                 {
                     o.window.set_minimized(false);
                 }
+            }
+            Event::UserEvent(Msg::Ended(game)) => {
+                hidden_for_game = false;
+                // Page encore là : on la prévient. Sinon elle s'ouvrira directement au bon endroit.
+                view.tab = match open.as_ref().and_then(|o| o.web.as_ref()) {
+                    Some(web) => {
+                        let _ = web.evaluate_script(&format!("gameOver({game})"));
+                        "#hist".into()
+                    }
+                    None => format!("#fin={game}"),
+                };
+                show_window(&mut open, target, &mut view);
             }
             Event::UserEvent(Msg::PickFolder(start, reply)) => {
                 use tao::platform::windows::WindowExtWindows;
@@ -127,13 +176,9 @@ pub fn run(open_now: bool) -> ! {
                             let _ = w.drag_window();
                         }
                         "min" => w.set_minimized(true),
-                        "max" => w.set_maximized(!w.is_maximized()),
                         "close" => {
                             quit_if_setup();
                             open = None;
-                        }
-                        "resize-top" => {
-                            let _ = w.drag_resize_window(ResizeDirection::North);
                         }
                         _ => {}
                     }
@@ -217,20 +262,21 @@ fn show_window(open: &mut Option<Open>, target: &EventLoopWindowTarget<Msg>, vie
 fn build(target: &EventLoopWindowTarget<Msg>, view: &mut View) -> Option<Open> {
     let icon = |s: u32| Icon::from_resource(1, Some(PhysicalSize::new(s, s))).ok();
     let setup = SETUP.load(Ordering::Relaxed);
-    let (size, min) = if setup { ((540.0, 500.0), (540.0, 500.0)) } else { ((1120.0, 900.0), (380.0, 480.0)) };
     let window = WindowBuilder::new()
         .with_title("AFK Pick")
         .with_decorations(false)
         .with_undecorated_shadow(true)
-        .with_resizable(!setup)
-        .with_inner_size(LogicalSize::new(size.0, size.1))
-        .with_min_inner_size(LogicalSize::new(min.0, min.1))
+        .with_resizable(false)
+        .with_inner_size(LogicalSize::new(540.0, 500.0))
         .with_window_icon(icon(32))
         .with_taskbar_icon(icon(256))
         .with_visible(false)
         .with_background_color(BACKGROUND)
         .build(target)
         .ok()?;
+    if !setup {
+        fit(&window);
+    }
     let (web, ready_by) = page(&window, view);
     web.as_ref()?;
     window.set_visible(true);
@@ -238,7 +284,27 @@ fn build(target: &EventLoopWindowTarget<Msg>, view: &mut View) -> Option<Open> {
     Some(Open { web, window, ready_by, minimized: None })
 }
 
-const BACKGROUND: (u8, u8, u8, u8) = (12, 19, 20, 255);
+/// Met la fenêtre à la taille choisie, au même centre, sans sortir de l'écran.
+fn fit(window: &Window) {
+    let Some(screen) = window.current_monitor().or_else(|| window.primary_monitor()) else { return };
+    let (area, at) = (screen.size(), screen.position());
+    let (w, h) = size_for(SIZE.load(Ordering::Relaxed), (area.width, area.height));
+    let old = window.outer_size();
+    if (old.width, old.height) == (w, h) {
+        return;
+    }
+    let pos = window.outer_position().unwrap_or(at);
+    let place = |p: i32, was: u32, now: u32, start: i32, room: u32| {
+        (p + (was as i32 - now as i32) / 2).clamp(start, start + (room as i32 - now as i32).max(0))
+    };
+    window.set_inner_size(PhysicalSize::new(w, h));
+    window.set_outer_position(tao::dpi::PhysicalPosition::new(
+        place(pos.x, old.width, w, at.x, area.width),
+        place(pos.y, old.height, h, at.y, area.height),
+    ));
+}
+
+const BACKGROUND: (u8, u8, u8, u8) = (16, 14, 16, 255);
 
 /// Ouvre la page dans la fenêtre, et dit quand elle doit être prête (avec les réglages légers).
 fn page(window: &Window, view: &mut View) -> (Option<WebView>, Option<Instant>) {
@@ -268,4 +334,20 @@ fn page(window: &Window, view: &mut View) -> (Option<WebView>, Option<Instant>) 
 /// Dossier des données de la fenêtre (cache…), hors du dossier où l'on a posé le .exe.
 fn data_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("AFK Pick"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn taille_de_la_fenetre() {
+        assert_eq!(size_for(0, (1920, 1080)), (1280, 720));
+        assert_eq!(size_for(0, (2560, 1440)), (1920, 1080));
+        assert_eq!(size_for(0, (3440, 1440)), (1920, 1080));
+        assert_eq!(size_for(0, (1366, 768)), (1024, 576));
+        assert_eq!(size_for(3, (1920, 1080)), (1600, 900), "choisie");
+        assert_eq!(size_for(5, (1920, 1080)), (1280, 720), "plus grande que l'écran");
+        assert_eq!(size_for(0, (800, 600)), (1024, 576), "jamais plus petite");
+    }
 }

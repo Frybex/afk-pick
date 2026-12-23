@@ -35,6 +35,8 @@ struct Slot {
 pub struct Live {
     on: AtomicBool,
     owned: AtomicBool,
+    /// Amis, dossiers ou invitations : quelque chose a changé.
+    social: AtomicBool,
     slots: Mutex<[Slot; FOLLOWED.len()]>,
 }
 
@@ -51,6 +53,11 @@ impl Live {
     /// Les champions possédés ont-ils changé depuis le dernier appel ?
     pub fn owned_changed(&self) -> bool {
         self.owned.swap(false, Ordering::Relaxed)
+    }
+
+    /// Les amis, leurs dossiers ou les invitations ont-ils changé depuis le dernier appel ?
+    pub fn social_changed(&self) -> bool {
+        self.social.swap(false, Ordering::Relaxed)
     }
 
     /// Valeur suivie encore bonne ; sinon va la chercher avec `fetch` et la garde.
@@ -89,6 +96,10 @@ impl Live {
             self.owned.store(true, Ordering::Relaxed);
             return true;
         }
+        // Les amis non plus : la page les relira si elle est ouverte. Un seul réveil tant que le robot n'a pas vu.
+        if crate::social::TOPICS.iter().any(|t| msg.starts_with(format!("[8,\"{}\"", topic(t)).as_bytes())) {
+            return !self.social.swap(true, Ordering::Relaxed);
+        }
         let Ok(Value::Array(mut m)) = serde_json::from_slice(msg) else { return false };
         let Some(e) = m.get_mut(2) else { return false };
         // Une adresse suivie reçoit aussi les changements de ses sous-adresses : on les ignore.
@@ -121,7 +132,7 @@ impl Live {
                 let socket = c.websocket("/");
                 drop(c);
                 if let Some(ws) = socket
-                    && FOLLOWED.iter().map(|f| f.0).chain([OWNED]).all(|p| ws.send(&format!("[5,\"{}\"]", topic(p))))
+                    && FOLLOWED.iter().map(|f| f.0).chain([OWNED]).chain(crate::social::TOPICS).all(|p| ws.send(&format!("[5,\"{}\"]", topic(p))))
                 {
                     retry = 5;
                     live.forget();

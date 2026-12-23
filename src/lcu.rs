@@ -41,6 +41,11 @@ pub trait Api {
     fn owned_changed(&self) -> bool {
         false
     }
+
+    /// Pareil pour les amis, leurs dossiers et les invitations.
+    fn social_changed(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone)]
@@ -137,6 +142,10 @@ impl Api for Lcu {
 
     fn owned_changed(&self) -> bool {
         self.current().is_some_and(|c| c.live.owned_changed())
+    }
+
+    fn social_changed(&self) -> bool {
+        self.current().is_some_and(|c| c.live.social_changed())
     }
 
     fn get_patient(&self, path: &str) -> Result<Option<Value>, ApiError> {
@@ -250,6 +259,21 @@ fn league_ux() -> Option<u32> {
     pid
 }
 
+/// Cette fenêtre est-elle celle de League (et pas du Riot Client, qui a déjà eu la même classe) ?
+pub fn is_league_window(hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
+    let mut pid = 0;
+    // SAFETY: `pid` reçoit l'identifiant du processus, zéro si la fenêtre a disparu.
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, &mut pid) };
+    pid != 0 && process_path(pid).as_ref().and_then(|p| p.file_name()).is_some_and(|n| n.eq_ignore_ascii_case("LeagueClientUx.exe"))
+}
+
+/// Le dossier de League quand il tourne sans fenêtre : son « lockfile » donne le processus du client.
+fn hidden_league(dir: PathBuf) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(dir.join("lockfile")).ok()?;
+    let pid = text.split(':').nth(1)?.parse().ok()?;
+    process_path(pid)?.file_name()?.eq_ignore_ascii_case("LeagueClient.exe").then_some(dir)
+}
+
 /// Chemin du programme d'un processus.
 fn process_path(pid: u32) -> Option<PathBuf> {
     use windows_sys::Win32::Foundation::CloseHandle;
@@ -346,10 +370,31 @@ pub fn modes(queues: &Value) -> Vec<Value> {
 /// Dossier d'installation de League, d'après le processus LeagueClientUx.exe en cours.
 /// Aucun processus : League n'est pas lancé (on ne lit pas un vieux lockfile).
 fn league_dir() -> Option<PathBuf> {
-    let pid = league_ux()?;
+    static SEEN: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+    const DEFAULT: &str = r"C:\Riot Games\League of Legends";
+    let Some(pid) = league_ux() else {
+        if !crate::hide::on() {
+            return None;
+        }
+        let seen = SEEN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        return hidden_league(seen.unwrap_or_else(|| DEFAULT.into())).or_else(client_dir);
+    };
     // Processus trouvé mais illisible : on tente le dossier par défaut.
-    let exe = process_path(pid).unwrap_or_else(|| PathBuf::from(r"C:\Riot Games\League of Legends\LeagueClientUx.exe"));
-    exe.parent().map(PathBuf::from)
+    let dir = process_path(pid).and_then(|exe| exe.parent().map(PathBuf::from)).unwrap_or_else(|| DEFAULT.into());
+    *SEEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir.clone());
+    Some(dir)
+}
+
+/// Client sans fenêtre, installé ailleurs, AFK Pick relancé entre-temps : on cherche son programme, deux
+/// fois par minute au plus (lister les processus coûte cher).
+fn client_dir() -> Option<PathBuf> {
+    static SCANNED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    let mut at = SCANNED.lock().unwrap_or_else(|e| e.into_inner());
+    if at.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(30)) {
+        return None;
+    }
+    *at = Some(std::time::Instant::now());
+    process_path(find_process("LeagueClient.exe")?)?.parent().map(PathBuf::from)
 }
 
 #[cfg(test)]

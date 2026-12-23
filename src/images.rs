@@ -4,10 +4,11 @@
 //! - Icônes de runes (256×256 RGBA PNG ~46 Ko) → PNG 64×64 (~7,5 Ko, ~6× plus léger).
 //! - Icônes de sorts (64×64 PNG ~4,5 Ko) → JPEG 48×48 (~1,5 Ko, ~3× plus léger).
 
-use crate::lcu::Lcu;
+use crate::lcu::{Api, Lcu};
+use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Durée de vie d'une image gardée sur le disque.
 const DISK_KEEP: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
@@ -88,7 +89,7 @@ fn get_or_fetch(key: &str, target_px: u32, as_jpeg: bool, fetch: impl FnOnce() -
         let ctype = ctype_from_magic(&bytes);
         return keep(bytes, ctype);
     };
-    let (bytes, ctype) = match transcode_wic(&raw, target_px, as_jpeg) {
+    let (bytes, ctype) = match (target_px > 0).then(|| transcode_wic(&raw, target_px, as_jpeg)).flatten() {
         Some((opt, ct)) if opt.len() < raw.len() => (opt, ct),
         _ => {
             let ctype = ctype_from_magic(&raw);
@@ -122,6 +123,10 @@ pub fn game_asset(path: &str, lcu: &Lcu) -> Option<CachedImg> {
         (48, true)
     } else if lower.contains("perk-images/") {
         (64, false)
+    } else if lower.contains("profile-icons/") {
+        (96, true)
+    } else if lower.contains("items/icons2d/") {
+        (64, true)
     } else {
         (96, false)
     };
@@ -132,6 +137,112 @@ pub fn game_asset(path: &str, lcu: &Lcu) -> Option<CachedImg> {
             crate::http::get_url(&url, "image/png", 512 * 1024)
         })
     })
+}
+
+/// Une image du jeu telle quelle (grande illustration, vignette, chroma), par son adresse dans le client.
+fn untouched(path: &str, lcu: &Lcu) -> Option<CachedImg> {
+    let lower = path.to_ascii_lowercase();
+    // Déjà en JPEG à la bonne taille : aucun réglage ne la rendrait plus légère sans l'abîmer.
+    get_or_fetch(&lower, 0, false, || lcu.raw(path).or_else(|| public(&lower, "image/jpeg", 3 * 1024 * 1024)))
+}
+
+/// La copie publique d'un fichier du jeu (CommunityDragon), quand League est fermé.
+fn public(lower: &str, accept: &str, max: usize) -> Option<Vec<u8>> {
+    let rest = lower.strip_prefix("/lol-game-data/assets/")?;
+    crate::http::get_url(&format!("https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/{rest}"), accept, max)
+}
+
+/// Un fichier de données du jeu en français : le client, sinon la copie publique. Gardé tant qu'AFK Pick tourne.
+fn data(name: &str, lcu: &Lcu) -> Option<Arc<Value>> {
+    static SEEN: Mutex<Vec<(String, Arc<Value>)>> = Mutex::new(Vec::new());
+    let seen = || SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(hit) = seen().iter().find(|(n, _)| n == name) {
+        return Some(hit.1.clone());
+    }
+    let path = format!("/lol-game-data/assets/v1/{name}");
+    let v = lcu.get(&path).ok().flatten().filter(|v| !v.is_null()).or_else(|| {
+        let url = format!("https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/fr_fr/v1/{name}");
+        crate::slim::parse(&path, &crate::http::get_url(&url, "application/json", 4 * 1024 * 1024)?)
+    })?;
+    let v = Arc::new(v);
+    let mut list = seen();
+    if let Some(hit) = list.iter().find(|(n, _)| n == name) {
+        return Some(hit.1.clone());
+    }
+    // Une vingtaine de champions suffit : une journée ou une sélection n'en montre pas plus.
+    if list.len() >= 24 {
+        list.remove(0);
+    }
+    list.push((name.into(), v.clone()));
+    Some(v)
+}
+
+fn skins(champ: i64, lcu: &Lcu) -> Option<Arc<Value>> {
+    data(&format!("champions/{champ}.json"), lcu)
+}
+
+/// Grande illustration (`splashPath`, 1280 × 720) ou vignette (`tilePath`, 380 px) d'un skin.
+pub fn skin_image(id: i64, key: &str, lcu: &Lcu) -> Option<CachedImg> {
+    let champ = skins(id / 1000, lcu)?;
+    let list = champ["skins"].as_array()?;
+    // Un chroma n'a pas d'illustration à lui : celle de son skin.
+    let owns = |s: &&Value| s["id"] == id || s["chromas"].as_array().is_some_and(|c| c.iter().any(|c| c["id"] == id));
+    untouched(list.iter().find(owns).or(list.first())?[key].as_str()?, lcu)
+}
+
+/// Le champion avec ce chroma (272 × 304).
+pub fn chroma_image(id: i64, lcu: &Lcu) -> Option<CachedImg> {
+    let champ = skins(id / 1000, lcu)?;
+    let found = champ["skins"].as_array()?.iter().filter_map(|s| s["chromas"].as_array()).flatten().find(|c| c["id"] == id)?["chromaPath"].as_str()?;
+    untouched(found, lcu)
+}
+
+/// Icône d'un objet du jeu.
+pub fn item_icon(id: i64, lcu: &Lcu) -> Option<CachedImg> {
+    let items = data("items.json", lcu)?;
+    game_asset(items.as_array()?.iter().find(|i| i["id"] == id)?["iconPath"].as_str()?, lcu)
+}
+
+/// Noms des objets : { "3078": "Force de la trinité" }.
+pub fn item_names(lcu: &Lcu) -> Option<Value> {
+    let items = data("items.json", lcu)?;
+    Some(items.as_array()?.iter().filter_map(|i| Some((i["id"].as_i64()?.to_string(), i["name"].clone()))).collect::<serde_json::Map<_, _>>().into())
+}
+
+/// Skins d'un champion et leurs chromas : `[{ "id", "n", "c": [{ "id", "n", "k": ["#…"] }] }]`.
+/// Pendant ta sélection (`mine`), seulement ceux que tu peux jouer, donnés par le client.
+pub fn skin_list(champ: i64, mine: bool, lcu: &Lcu) -> Option<Value> {
+    let all = skins(champ, lcu)?;
+    let live = if mine { lcu.get("/lol-champ-select/v1/skin-carousel-skins").ok().flatten() } else { None };
+    let list = playable(&all, live.as_ref().and_then(Value::as_array).map(Vec::as_slice), champ);
+    // Vide juste après le verrouillage : le client montre encore le champion d'avant, la page redemande.
+    (list.as_array().is_some_and(|l| !l.is_empty())).then_some(list)
+}
+
+fn playable(all: &Value, live: Option<&[Value]>, champ: i64) -> Value {
+    let live = live.map(|l| l.iter().filter(|s| s["id"].as_i64().is_some_and(|id| id / 1000 == champ)).collect::<Vec<_>>());
+    let ok = |s: &Value| s["unlocked"] == true && s["disabled"] != true;
+    let chroma = |c: &Value| json!({ "id": c["id"], "n": c["name"], "k": c["colors"] });
+    let list = all["skins"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    list.iter()
+        .filter_map(|s| {
+            let chromas = s["chromas"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            let mine = match &live {
+                None => chromas.iter().map(chroma).collect::<Vec<_>>(),
+                Some(live) => {
+                    let me = live.iter().find(|x| x["id"] == s["id"])?;
+                    let kids = me["childSkins"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+                    let has = |id: &Value| kids.iter().any(|k| k["id"] == *id && ok(k));
+                    let mine: Vec<Value> = chromas.iter().filter(|c| has(&c["id"])).map(chroma).collect();
+                    if !ok(me) && mine.is_empty() {
+                        return None;
+                    }
+                    mine
+                }
+            };
+            Some(json!({ "id": s["id"], "n": s["name"], "c": mine }))
+        })
+        .collect()
 }
 
 /// Range l'image d'une journée (`day` : 2026-12-22) dans Images\AFK Pick. L'erreur est montrée telle quelle.
@@ -249,6 +360,23 @@ mod tests {
         // Ni un autre chemin, ni autre chose qu'un PNG.
         assert!(save_day("..\\..\\x.png", b"\x89PNG\r\n\x1a\n").is_err());
         assert!(save_day("2026-12-22", b"MZ").is_err());
+    }
+
+    #[test]
+    fn skins_que_tu_peux_jouer() {
+        let all = json!({ "skins": [
+            { "id": 64000, "name": "Lee Sin" },
+            { "id": 64004, "name": "Muay thaï", "chromas": [{ "id": 64060, "name": "rubis", "colors": ["#D33528"] }, { "id": 64061, "name": "x", "colors": [] }] },
+            { "id": 64005, "name": "Pas à toi" },
+        ] });
+        assert_eq!(playable(&all, None, 64).as_array().unwrap().len(), 3);
+        let live = json!([
+            { "id": 64000, "unlocked": true },
+            { "id": 64004, "unlocked": true, "childSkins": [{ "id": 64060, "unlocked": true }, { "id": 64061, "unlocked": false }] },
+            { "id": 64005, "unlocked": false },
+        ]);
+        let mine = playable(&all, live.as_array().map(Vec::as_slice), 64);
+        assert_eq!(mine, json!([{ "id": 64000, "n": "Lee Sin", "c": [] }, { "id": 64004, "n": "Muay thaï", "c": [{ "id": 64060, "n": "rubis", "k": ["#D33528"] }] }]));
     }
 
     #[test]

@@ -35,7 +35,7 @@ pub const STATUS_DICT: [&str; 14] = [
     "En file",
     "Partie acceptée, on attend les autres",
     "Partie refusée",
-    "Partie trouvée (AFK Pick en pause)",
+    "Partie trouvée, à toi d'accepter",
     "En partie",
     "Fin de partie",
     "À toi de bannir",
@@ -214,7 +214,7 @@ fn role_idx(k: &str) -> u8 {
 // ---------- Config binaire + Opcodes delta ----------
 
 pub fn encode_config(buf: &mut Vec<u8>, c: &Config) {
-    let mut flags = (c.enabled as u8)
+    let mut flags = (c.accept as u8)
         | ((c.runes_on as u8) << 1)
         | ((c.launch_league as u8) << 2)
         | ((c.hide_in_game as u8) << 3)
@@ -237,8 +237,10 @@ pub fn encode_config(buf: &mut Vec<u8>, c: &Config) {
             rmask |= 1 << i;
         }
     }
-    // Bit 7 : ouvrir AFK Pick avec League (les autres interrupteurs remplissent déjà leur octet).
-    buf.push(rmask | ((c.with_league as u8) << 7));
+    // Bit 6 : le son de rappel ; bit 7 : ouvrir AFK Pick avec League (les autres interrupteurs remplissent déjà leur octet).
+    buf.push(rmask | ((c.sound as u8) << 6) | ((c.with_league as u8) << 7));
+    // Un octet de plus : masquer le client League, bannir, choisir, puis la taille de la fenêtre.
+    buf.push((c.hide_league as u8) | ((c.ban as u8) << 1) | ((c.pick as u8) << 2) | (c.window << 3));
 
     let non_empty: Vec<(u8, &[i64])> = c
         .champs
@@ -294,7 +296,7 @@ pub fn encode_config(buf: &mut Vec<u8>, c: &Config) {
 pub fn decode_config(r: &mut Reader<'_>) -> Option<Config> {
     use std::collections::{BTreeMap, BTreeSet};
     let flags = r.u8()?;
-    let enabled = flags & 1 != 0;
+    let accept = flags & 1 != 0;
     let runes_on = (flags >> 1) & 1 != 0;
     let launch_league = (flags >> 2) & 1 != 0;
     let hide_in_game = (flags >> 3) & 1 != 0;
@@ -316,6 +318,9 @@ pub fn decode_config(r: &mut Reader<'_>) -> Option<Config> {
 
     let rmask = r.u8()?;
     let with_league = rmask >> 7 != 0;
+    let sound = (rmask >> 6) & 1 != 0;
+    let more = r.u8()?;
+    let (hide_league, ban, pick, window) = (more & 1 != 0, more & 2 != 0, more & 4 != 0, more >> 3);
     let mut random = BTreeSet::new();
     for (i, key) in LIST_KEYS.iter().enumerate().take(6) {
         if rmask & (1 << i) != 0 {
@@ -392,7 +397,10 @@ pub fn decode_config(r: &mut Reader<'_>) -> Option<Config> {
     }
 
     Some(Config {
-        enabled,
+        accept,
+        ban,
+        pick,
+        window,
         roles,
         champs,
         runes,
@@ -402,8 +410,10 @@ pub fn decode_config(r: &mut Reader<'_>) -> Option<Config> {
         launch_league,
         with_league,
         hide_in_game,
+        hide_league,
         runes_when_off,
         auto_update,
+        sound,
         random,
         hidden_modes,
         hidden_lobby,
@@ -421,13 +431,17 @@ pub fn apply_config_patch(cfg: &mut Config, data: &[u8]) -> Option<()> {
             let field = r.u8()?;
             let val = r.u8()? != 0;
             match field {
-                0 => cfg.enabled = val,
+                0 => cfg.accept = val,
                 1 => cfg.runes_on = val,
                 2 => cfg.launch_league = val,
                 3 => cfg.hide_in_game = val,
                 4 => cfg.runes_when_off = val,
                 5 => cfg.auto_update = val,
                 6 => cfg.with_league = val,
+                7 => cfg.sound = val,
+                8 => cfg.hide_league = val,
+                9 => cfg.ban = val,
+                10 => cfg.pick = val,
                 _ => return None,
             }
         }
@@ -508,7 +522,7 @@ pub fn apply_config_patch(cfg: &mut Config, data: &[u8]) -> Option<()> {
             let key = format!("{}:{cid}", LIST_KEYS[li]);
             if d == 0 && f == 0 {
                 cfg.spells.remove(&key);
-            } else if d > 0 && f > 0 && d != f {
+            } else if d != f {
                 cfg.spells.insert(key, [d, f]);
             } else {
                 return None;
@@ -522,8 +536,8 @@ pub fn apply_config_patch(cfg: &mut Config, data: &[u8]) -> Option<()> {
                 2 => Some(1usize),
                 _ => return None,
             };
-            cfg.flash = fl;
-            if let Some(fk) = fl {
+            let was = std::mem::replace(&mut cfg.flash, fl);
+            if let (Some(fk), true) = (fl, was != fl) {
                 for pair in cfg.spells.values_mut() {
                     if pair[1 - fk] == 4 {
                         pair.swap(0, 1);
@@ -541,9 +555,11 @@ pub fn apply_config_patch(cfg: &mut Config, data: &[u8]) -> Option<()> {
                 }
             }
         }
+        // Taille de la fenêtre
+        0x0A => cfg.window = r.u8().filter(|n| *n as usize <= crate::app::SIZES.len())?,
         // Mode de jeu éteint ou allumé (3-4 octets). 0x08 : dans l'historique ; 0x09 : dans le menu du salon
         0x08 | 0x09 => {
-            let id = i64::try_from(r.uleb()?).ok().filter(|id| *id > 0)?;
+            let id = i64::try_from(r.uleb()?).ok().filter(|id| *id >= 0)?;
             let modes = if op == 0x08 { &mut cfg.hidden_modes } else { &mut cfg.hidden_lobby };
             if r.u8()? != 0 {
                 modes.insert(id);
@@ -580,6 +596,7 @@ pub fn encode_state(
     cs: Option<&Value>,
     champions_rev: u64,
     history_ver: u64,
+    social_rev: u64,
     version: &str,
     cfg: &Config,
 ) -> Vec<u8> {
@@ -634,6 +651,7 @@ pub fn encode_state(
         }
         put_uleb(&mut buf, champions_rev);
         put_uleb(&mut buf, history_ver);
+        put_uleb(&mut buf, social_rev);
         put_str(&mut buf, version);
     }
 
@@ -717,6 +735,22 @@ pub fn encode_cs(buf: &mut Vec<u8>, cs: &Value) {
         put_uleb(buf, sw["id"].as_i64().unwrap_or(0).max(0) as u64);
         buf.push(sw["cell"].as_i64().unwrap_or(0).clamp(0, 255) as u8);
     }
+    // Ce qu'AFK Pick va faire (champion, à quelle heure), puis le banc et les relances (ARAM), ton skin et tes sorts.
+    let n = |v: &Value| v.as_i64().unwrap_or(0).max(0) as u64;
+    put_uleb(buf, n(&cs["act"][0]));
+    put_uleb(buf, n(&cs["act"][1]));
+    match cs["bench"].as_array() {
+        Some(b) => {
+            buf.push(b.len().min(254) as u8 + 1);
+            b.iter().take(254).for_each(|id| put_uleb(buf, n(id)));
+        }
+        None => buf.push(0),
+    }
+    for k in ["hover", "rerolls", "skin"] {
+        put_uleb(buf, n(&cs[k]));
+    }
+    put_uleb(buf, n(&cs["spells"][0]));
+    put_uleb(buf, n(&cs["spells"][1]));
 }
 
 /// Liste binaire des champions pour `GET /api/c` (~1,5 Ko au lieu de ~6,8 Ko).
@@ -881,7 +915,8 @@ pub fn encode_history(v: &Value) -> Vec<u8> {
             | ((g["remake"].as_bool().unwrap_or(false) as u8) << 1)
             | ((lp.is_some() as u8) << 2)
             | ((custom_mode as u8) << 3)
-            | ((grade.is_some() as u8) << 4);
+            | ((grade.is_some() as u8) << 4)
+            | ((g["items"].is_array() as u8) << 5);
         buf.push(fl);
         put_sleb(&mut buf, id - prev_id);
         prev_id = id;
@@ -910,11 +945,19 @@ pub fn encode_history(v: &Value) -> Vec<u8> {
         if let Some(grade) = grade {
             put_str(&mut buf, grade);
         }
+        put_items(&mut buf, &g["items"]);
     }
     buf
 }
 
 /// Joueurs d'une partie pour `GET /api/g`. Drapeaux : 1 allié, 2 toi, 4 rang connu, 8 classé.
+/// Six objets (rien si on ne les connaît pas).
+fn put_items(buf: &mut Vec<u8>, items: &Value) {
+    if let Some(items) = items.as_array() {
+        (0..6).for_each(|i| put_uleb(buf, items.get(i).and_then(Value::as_i64).unwrap_or(0).max(0) as u64));
+    }
+}
+
 pub fn encode_game(v: &Value) -> Vec<u8> {
     let players = v["players"].as_array().map(Vec::as_slice).unwrap_or(&[]);
     let mut buf = Vec::with_capacity(players.len() * 40 + 1);
@@ -926,7 +969,8 @@ pub fn encode_game(v: &Value) -> Vec<u8> {
             (p["ally"] == true) as u8
                 | (((p["me"] == true) as u8) << 1)
                 | ((rank.is_object() as u8) << 2)
-                | (((!tier.is_empty()) as u8) << 3),
+                | (((!tier.is_empty()) as u8) << 3)
+                | ((p["items"].is_array() as u8) << 4),
         );
         put_str(&mut buf, p["name"].as_str().unwrap_or(""));
         put_str(&mut buf, p["tag"].as_str().unwrap_or(""));
@@ -936,6 +980,10 @@ pub fn encode_game(v: &Value) -> Vec<u8> {
         if !tier.is_empty() {
             buf.push(pack_tier_div(tier, rank["division"].as_str().unwrap_or("")));
             put_uleb(&mut buf, rank["lp"].as_i64().unwrap_or(0).max(0) as u64);
+        }
+        if p["items"].is_array() {
+            buf.push(p["level"].as_i64().unwrap_or(0).clamp(0, 255) as u8);
+            put_items(&mut buf, &p["items"]);
         }
     }
     buf
@@ -962,7 +1010,7 @@ mod tests {
 
     #[test]
     fn config_binaire_aller_retour_sans_perte() {
-        let mut c = Config { enabled: false, roles: ["JUNGLE".into(), "BOTTOM".into()], ..Config::default() };
+        let mut c = Config { accept: false, ban: false, window: 3, roles: ["JUNGLE".into(), "BOTTOM".into()], ..Config::default() };
         c.champs.insert("JUNGLE".into(), vec![131, 143, 76, 254, 203]);
         c.champs.insert("BOTTOM".into(), vec![202, 81, 110]);
         c.champs.insert("BAN".into(), vec![11, 420]);
@@ -1005,7 +1053,7 @@ mod tests {
         let mut c = Config::default();
         // Toggle enabled = false (3 octets)
         assert!(apply_config_patch(&mut c, &[0x01, 0, 0]).is_some());
-        assert!(!c.enabled);
+        assert!(!c.accept);
         // Mises à jour automatiques éteintes (3 octets)
         assert!(c.auto_update && apply_config_patch(&mut c, &[0x01, 5, 0]).is_some());
         assert!(!c.auto_update);
@@ -1017,13 +1065,32 @@ mod tests {
         let mut bin = Vec::new();
         encode_config(&mut bin, &c);
         let back = decode_config(&mut Reader::new(&bin)).unwrap();
-        assert!(back.with_league && back.random == c.random);
+        assert!(back.with_league && back.sound && !back.hide_league && back.random == c.random);
+        // Son de rappel éteint (3 octets)
+        assert!(apply_config_patch(&mut c, &[0x01, 7, 0]).is_some());
+        let mut bin = Vec::new();
+        encode_config(&mut bin, &c);
+        let back = decode_config(&mut Reader::new(&bin)).unwrap();
+        assert!(!back.sound && back.with_league && back.random == c.random);
+        // Masquer le client League (3 octets)
+        assert!(apply_config_patch(&mut c, &[0x01, 8, 1]).is_some());
+        let mut bin = Vec::new();
+        encode_config(&mut bin, &c);
+        let back = decode_config(&mut Reader::new(&bin)).unwrap();
+        assert!(back.hide_league && !back.sound && back.with_league && back.random == c.random);
         // Changer rôles → TOP + UTILITY (2 octets)
         assert!(apply_config_patch(&mut c, &[0x02, 4]).is_some());
         assert_eq!(c.roles, ["TOP", "UTILITY"]);
         // Définir sorts JUNGLE:64 = [4, 11] (5 octets)
         assert!(apply_config_patch(&mut c, &[0x05, 1, 64, 4, 11]).is_some());
         assert_eq!(c.spells["JUNGLE:64"], [4, 11]);
+        // Un seul sort choisi, l'autre laissé à League ; deux fois le même : refusé.
+        assert!(apply_config_patch(&mut c, &[0x05, 1, 59, 0, 11]).is_some());
+        let mut bin = Vec::new();
+        encode_config(&mut bin, &c);
+        assert_eq!(decode_config(&mut Reader::new(&bin)).unwrap().spells["JUNGLE:59"], [0, 11]);
+        assert!(apply_config_patch(&mut c, &[0x05, 1, 59, 4, 4]).is_none());
+        assert!(apply_config_patch(&mut c, &[0x05, 1, 59, 0, 0]).is_some());
         // Flash sur F (2 octets) → inverse aussi [4, 11] en [11, 4]
         assert!(apply_config_patch(&mut c, &[0x06, 2]).is_some());
         assert_eq!(c.flash, Some(1));
@@ -1046,6 +1113,8 @@ mod tests {
         assert_eq!(Config::parse(&c.to_json()).hidden_modes, c.hidden_modes);
         assert!(apply_config_patch(&mut c, &[0x08, 0xD6, 0x0D, 0]).is_some());
         assert!(c.hidden_modes.is_empty());
-        assert!(apply_config_patch(&mut c, &[0x08, 0, 1]).is_none());
+        // Les parties personnalisées portent le numéro 0.
+        assert!(apply_config_patch(&mut c, &[0x08, 0, 1]).is_some());
+        assert!(Config::parse(&c.to_json()).hidden_modes.contains(&0));
     }
 }

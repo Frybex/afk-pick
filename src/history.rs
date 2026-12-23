@@ -179,6 +179,11 @@ impl Tracker {
         (self.pending.is_some() || self.grading.is_some()) && !self.in_game
     }
 
+    /// Numéro de la partie en cours, ou qui vient de finir.
+    pub fn game(&self) -> Option<i64> {
+        self.grading.as_ref().map(|g| g.game)
+    }
+
     /// À chaque tour du robot. Réutilise `session` déjà lue par le robot (évite un double appel LCU de ~30 Ko).
     pub fn tick(&mut self, api: &dyn Api, sh: &Shared, phase: &str, session: Option<&Value>) {
         let _ = self.step(api, sh, phase, session);
@@ -437,9 +442,17 @@ fn changed(sh: &Shared) {
 }
 
 /// Première partie de la prochaine page à lire : 0 rien n'a encore été lu, -1 tout est gardé.
+///
+/// Les parties gardées avant la 1.1.0 n'ont pas leurs objets : on les relit une fois.
 fn next_page(dir: &Path, puuid: &str) -> i64 {
     let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
-    read(&file(dir, puuid))["next"].as_i64().unwrap_or(0)
+    let acc = read(&file(dir, puuid));
+    if acc["items"] != true { 0 } else { acc["next"].as_i64().unwrap_or(0) }
+}
+
+/// Les six objets d'un joueur (0 : case vide).
+fn items(stats: &Value) -> Vec<i64> {
+    (0..6).map(|i| stats[format!("item{i}")].as_i64().unwrap_or(0)).collect()
 }
 
 /// Lit dans le client une page de parties (`older` : la suivante, sinon les plus récentes) et le rang
@@ -498,6 +511,7 @@ fn pull(api: &dyn Api, sh: &Shared, puuid: &str, older: bool) -> Result<bool, Ap
         if count == PAGE && asked {
             let done = (raw.len() as i64) < PAGE || (from + PAGE) as usize >= KEEP;
             acc["next"] = json!(if done { -1 } else { from + PAGE });
+            acc["items"] = json!(true);
         } else if count != PAGE && asked && !games.is_empty() && !games.iter().any(|g| old.iter().any(|o| o["id"] == g["id"])) {
             // Plus de 20 parties jouées sans AFK Pick : on reprend tout depuis le début.
             acc["next"] = json!(0);
@@ -592,17 +606,21 @@ fn latest(dir: &Path, puuid: &str) -> Option<i64> {
 
 /// Les joueurs d'une partie, vus depuis un compte. Le client répond vite pour la partie, mais met
 /// jusqu'à une seconde pour les dix rangs : la page demande d'abord sans (`ranks` faux), puis avec.
-/// Une fois complète, la partie est gardée sur le PC pour la revoir League fermé.
+/// La partie est gardée sur le PC pour la revoir League fermé.
 pub fn detail(sh: &Shared, api: Option<&(dyn Api + Sync)>, id: i64, wanted: Option<&str>, ranks: bool) -> Option<Value> {
     let account = wanted.filter(|p| valid_puuid(p)).map(String::from).unwrap_or_else(|| sh.lock().account.clone());
     let dir = dir(sh).join("games");
     let path = dir.join(format!("{id}.json"));
     let saved = read(&path);
-    if saved["players"].is_array() {
+    // Gardée avant la 1.1.0, sans les objets : relue si League est là, montrée telle quelle sinon.
+    let old = saved["players"].is_array();
+    if old && (api.is_none() || saved["players"][0]["items"].is_array()) {
         return Some(seen_by(saved, &account));
     }
     let api = api?;
-    let g = api.get(&format!("/lol-match-history/v1/games/{id}")).ok()??;
+    let Some(g) = api.get(&format!("/lol-match-history/v1/games/{id}")).ok().flatten() else {
+        return old.then(|| seen_by(saved, &account));
+    };
     let mut players = players(&g)?;
     if ranks {
         let queue = ranked_queue(g["queueId"].as_i64().unwrap_or(0)).unwrap_or("RANKED_SOLO_5x5");
@@ -616,9 +634,8 @@ pub fn detail(sh: &Shared, api: Option<&(dyn Api + Sync)>, id: i64, wanted: Opti
             }
         });
     }
-    let complete = players.iter().all(|p| !p["rank"].is_null());
     let game = json!({ "players": players });
-    if complete {
+    {
         let tmp = path.with_extension("json.tmp");
         let _ = std::fs::create_dir_all(&dir);
         let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
@@ -661,6 +678,7 @@ fn players(g: &Value) -> Option<Vec<Value>> {
                 "k": n("kills"), "d": n("deaths"), "a": n("assists"),
                 "cs": n("totalMinionsKilled") + n("neutralMinionsKilled"),
                 "dmg": n("totalDamageDealtToChampions"),
+                "level": n("champLevel"), "items": items(s),
                 "rank": null,
             })
         })
@@ -697,6 +715,7 @@ fn game(g: &Value, queues: &Value) -> Option<Value> {
         "remake": s["gameEndedInEarlySurrender"] == true,
         "k": n("kills"), "d": n("deaths"), "a": n("assists"),
         "cs": n("totalMinionsKilled") + n("neutralMinionsKilled"),
+        "items": items(s),
     }))
 }
 
@@ -894,11 +913,13 @@ mod tests {
         let sh = Shared::new(root.join("config.json"));
         let saved = root.join("history").join("games").join("7.json");
 
-        // Sans les rangs, ou si le client ne les donne pas : affichée, mais pas gardée.
+        // La page ne demande plus les rangs : la partie est quand même gardée, et relue League fermé.
         let first = detail(&sh, Some(&Fake { ranked: true }), 7, Some(ME), false).unwrap();
         assert!(first["players"][1]["rank"].is_null());
+        assert_eq!(detail(&sh, None, 7, Some(ME), false).unwrap()["players"][1]["me"], true);
+        std::fs::remove_file(&saved).unwrap();
         assert!(detail(&sh, Some(&Fake { ranked: false }), 7, Some(ME), true).unwrap()["players"][1]["rank"].is_null());
-        assert!(!saved.exists());
+        std::fs::remove_file(&saved).unwrap();
 
         detail(&sh, Some(&Fake { ranked: true }), 7, Some(ME), true).unwrap();
         // League fermé : relue sur le PC. Partie flex : c'est le rang flex.

@@ -8,7 +8,7 @@ use crate::http::Client;
 use crate::lcu::{league_alive, league_running, parse_lockfile, process_running};
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 const LEAGUE: &str = "/product-launcher/v1/products/league_of_legends/patchlines/live";
@@ -22,18 +22,76 @@ const TICK: Duration = Duration::from_secs(2);
 /// En changeant de compte, quelqu'un attend devant l'écran.
 const STEP: Duration = Duration::from_millis(500);
 const NOT_FOUND: &str = "Riot Client introuvable sur ce PC";
-/// Un appui sur « Jouer » qui n'a rien ouvert au bout d'une minute est refait.
+/// Un essai qui n'a rien ouvert au bout d'une minute est refait…
 const RETRY: Duration = Duration::from_secs(60);
+/// … et après ce nombre d'essais, on dit que ça ne marche pas.
+const TRIES: u32 = 2;
 /// League met une quinzaine de secondes à s'arrêter, le Riot Client quelques-unes à démarrer.
 const SWITCH_STEP: Duration = Duration::from_secs(40);
 /// Les réponses attendues sont minuscules.
 const MAX: usize = 1024 * 1024;
 
-/// Un seul guetteur à la fois : chaque action prend le numéro suivant, et le guetteur d'avant s'arrête.
-static TURN: AtomicU64 = AtomicU64::new(0);
+/// Où en est le lancement de League, affiché tant que son client ne répond pas.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Step {
+    Idle,
+    Opening,
+    SignIn,
+    Preparing,
+    Retrying,
+    Failed,
+}
 
-fn next_turn() -> u64 {
-    TURN.fetch_add(1, Ordering::SeqCst) + 1
+/// Texte de l'échec ; la page le reconnaît pour proposer de réessayer (voir `ui.html`).
+pub const FAILED: &str = "League ne s'ouvre pas";
+
+impl Step {
+    fn text(self) -> &'static str {
+        match self {
+            Step::Idle => "Jeu pas lancé",
+            Step::Opening => "League s'ouvre…",
+            Step::SignIn => "Connecte-toi dans le Riot Client",
+            Step::Preparing => "Le Riot Client prépare League…",
+            Step::Retrying => "Ça n'a pas marché, nouvel essai…",
+            Step::Failed => FAILED,
+        }
+    }
+}
+
+/// Un seul guetteur à la fois : chaque action prend le numéro suivant, et le guetteur d'avant s'arrête
+/// (il ne peut plus non plus changer l'étape affichée).
+static TURN: Mutex<(u64, Step)> = Mutex::new((0, Step::Idle));
+
+fn turn() -> MutexGuard<'static, (u64, Step)> {
+    TURN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn next_turn(step: Step) -> u64 {
+    let mut t = turn();
+    *t = (t.0 + 1, step);
+    t.0
+}
+
+fn set_step(mine: u64, step: Step) {
+    let mut t = turn();
+    if t.0 == mine && t.1 != step {
+        t.1 = step;
+        drop(t);
+        crate::live::wake();
+    }
+}
+
+/// Ce qu'on affiche tant que le client League ne répond pas.
+pub fn status() -> &'static str {
+    turn().1.text()
+}
+
+/// League a fini par s'ouvrir : l'échec d'avant ne doit pas revenir quand on le fermera.
+pub fn forget_failure() {
+    let mut t = turn();
+    if t.1 == Step::Failed {
+        t.1 = Step::Idle;
+    }
 }
 
 /// Ouvre League. Riot Client déjà ouvert et connecté : League part tout de suite, sans afficher le
@@ -41,13 +99,14 @@ fn next_turn() -> u64 {
 /// fil appuie sur « Jouer » dès que c'est possible. Dans les deux cas, la fenêtre du Riot Client est
 /// fermée (comme avec sa croix) une fois League ouvert.
 pub fn launch_league() -> Result<(), String> {
+    let turn = next_turn(Step::Opening);
     // League vient d'être fermé et finit de s'arrêter : il faudra appuyer sur « Jouer » juste après.
     let closing = league_alive() && !league_running();
     let launched = RiotClient::open().is_some_and(|rc| rc.play());
-    if !launched {
-        open_riot_client()?;
+    if !launched && let Err(e) = open_riot_client() {
+        set_step(turn, Step::Failed);
+        return Err(e);
     }
-    let turn = next_turn();
     std::thread::spawn(move || watch(turn, launched, closing));
     Ok(())
 }
@@ -56,7 +115,7 @@ pub fn launch_league() -> Result<(), String> {
 pub fn show_riot_client() -> Result<(), String> {
     // League vient de s'ouvrir : le guetteur refermerait cette fenêtre aussitôt.
     if league_running() {
-        next_turn();
+        next_turn(Step::Idle);
     }
     open_riot_client()
 }
@@ -70,7 +129,7 @@ pub fn switch_account(quit_league: impl Fn()) -> Result<(), String> {
     if RiotClient::open().and_then(|rc| rc.sessions()).is_some_and(|s| has_other_game(&s)) {
         return Err("Un autre jeu Riot est ouvert : ferme-le d'abord".into());
     }
-    let turn = next_turn();
+    let turn = next_turn(Step::Idle);
 
     let start = Instant::now();
     let mut asked: Option<Instant> = None;
@@ -111,6 +170,7 @@ pub fn switch_account(quit_league: impl Fn()) -> Result<(), String> {
         std::thread::sleep(STEP);
     }
     open_riot_client()?;
+    set_step(turn, Step::SignIn);
     std::thread::spawn(move || watch(turn, false, false));
     Ok(())
 }
@@ -125,23 +185,53 @@ fn open_riot_client() -> Result<(), String> {
         .map_err(|_| "Impossible d'ouvrir le Riot Client".to_string())
 }
 
-fn watch(turn: u64, launched: bool, mut closing: bool) {
-    let replaced = || TURN.load(Ordering::SeqCst) != turn;
+/// Vérifie que League s'ouvre vraiment, réessaie sinon, et tient à jour l'étape affichée.
+fn watch(mine: u64, launched: bool, mut closing: bool) {
+    let replaced = || turn().0 != mine;
     let start = Instant::now();
-    // Dernier appui sur « Jouer » : on recommence s'il n'a rien donné.
-    let mut pressed = launched.then(Instant::now);
+    // « Jouer » a-t-il été appuyé pour cet essai, commencé à `since` ?
+    let (mut pressed, mut since, mut tries, mut failed) = (launched, Instant::now(), 1, false);
     while !league_running() {
         std::thread::sleep(TICK);
-        if replaced() || start.elapsed() > PATIENCE {
+        if replaced() {
             return;
         }
+        if start.elapsed() > PATIENCE {
+            return set_step(mine, Step::Failed);
+        }
+        // Échec annoncé : on ne touche plus à rien, mais on ferme encore le Riot Client si League arrive.
+        if failed {
+            continue;
+        }
         if closing && !league_alive() {
-            closing = false;
-            pressed = None;
+            (closing, pressed, since) = (false, false, Instant::now());
         }
-        if pressed.is_none_or(|t| t.elapsed() > RETRY) && RiotClient::open().is_some_and(|rc| rc.play()) {
-            pressed = Some(Instant::now());
+        let late = since.elapsed() > RETRY;
+        if late {
+            if tries == TRIES {
+                failed = true;
+                set_step(mine, Step::Failed);
+                continue;
+            }
+            (tries, pressed, since) = (tries + 1, false, Instant::now());
         }
+        if pressed {
+            continue;
+        }
+        let seen = RiotClient::open().map_or(Step::Idle, |rc| rc.advance());
+        match seen {
+            Step::Opening => (pressed, since) = (true, Instant::now()),
+            // On attend quelqu'un ou une mise à jour : ce n'est pas un essai raté.
+            Step::SignIn | Step::Preparing => since = Instant::now(),
+            // Le Riot Client ne répond pas : on le rouvre à chaque nouvel essai.
+            _ if late => drop(open_riot_client()),
+            _ => {}
+        }
+        set_step(mine, match seen {
+            Step::SignIn | Step::Preparing => seen,
+            _ if tries > 1 => Step::Retrying,
+            _ => Step::Opening,
+        });
     }
     let opened = Instant::now();
     while opened.elapsed() < CLOSE_FOR && league_running() && !replaced() {
@@ -152,6 +242,7 @@ fn watch(turn: u64, launched: bool, mut closing: bool) {
         }
         std::thread::sleep(TICK);
     }
+    set_step(mine, Step::Idle);
 }
 
 /// L'API locale du Riot Client (https://127.0.0.1:<port>, port et mot de passe dans son lockfile).
@@ -186,6 +277,19 @@ impl RiotClient {
             || (self.signed_in()
                 && self.get(&format!("{LEAGUE}/eligibility")) == Some(Value::Bool(true))
                 && self.send("POST", LEAGUE))
+    }
+
+    /// Appuie sur « Jouer » si c'est possible (`Opening`), sinon dit ce qui bloque (`Idle` : on ne sait pas).
+    fn advance(&self) -> Step {
+        if self.play() {
+            Step::Opening
+        } else if self.asks_to_sign_in() {
+            Step::SignIn
+        } else if self.signed_in() && self.get(&format!("{LEAGUE}/eligibility")) == Some(Value::Bool(false)) {
+            Step::Preparing
+        } else {
+            Step::Idle
+        }
     }
 
     /// Le Riot Client a-t-il une session League en cours (en train de se lancer ou ouverte) ?
@@ -265,6 +369,24 @@ mod tests {
         assert!(!has_league_session(&json!({ "host_app": rc })));
         assert!(!has_league_session(&json!({ "host_app": rc, "abc": ended })));
         assert!(!has_league_session(&json!(null)));
+    }
+
+    #[test]
+    fn etape_du_lancement() {
+        let old = next_turn(Step::Opening);
+        assert_eq!(status(), "League s'ouvre…");
+        let new = next_turn(Step::Opening);
+        // Un guetteur remplacé ne change plus rien.
+        set_step(old, Step::Failed);
+        assert_eq!(status(), "League s'ouvre…");
+        forget_failure();
+        assert_eq!(status(), "League s'ouvre…");
+        set_step(new, Step::Failed);
+        assert_eq!(status(), FAILED);
+        forget_failure();
+        assert_eq!(status(), "Jeu pas lancé");
+        // La page reconnaît l'échec à ce texte.
+        assert!(include_str!("../ui.html").contains(&format!("\"{FAILED}\"")));
     }
 
     #[test]
