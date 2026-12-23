@@ -1,6 +1,6 @@
 [package]
 name = "afk-pick"
-version = "1.2.0"
+version = "1.2.1"
 edition = "2024"
 description = "Accepte la file et choisit ton champion tout seul dans League of Legends"
 license = "MIT"
