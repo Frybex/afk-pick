@@ -731,7 +731,8 @@ pub fn visit(sh: &Shared, api: Option<&dyn Api>, puuid: &str) -> Option<Value> {
     let path = format!("/lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19");
     let list = api.get_patient(&path).ok()??;
     let queues = cached_queues(sh, api);
-    let games: Vec<Value> = list["games"]["games"].as_array()?.iter().filter_map(|g| game(g, &queues)).collect();
+    let all = list["games"]["games"].as_array()?;
+    let games: Vec<Value> = all.iter().filter_map(|g| game(g, &queues)).collect();
     let stats = api.get(&format!("/lol-ranked/v1/ranked-stats/{puuid}")).ok().flatten().unwrap_or_default();
     let who = api.get(&format!("/lol-summoner/v2/summoners/puuid/{puuid}")).ok().flatten().unwrap_or_default();
     let rank = |queue: &str| {
@@ -740,7 +741,8 @@ pub fn visit(sh: &Shared, api: Option<&dyn Api>, puuid: &str) -> Option<Value> {
     };
     Some(json!({
         "live": false,
-        "loading": false,
+        // Il a sans doute d'autres parties : son jour le plus ancien peut être coupé, la page n'en fait pas d'image.
+        "loading": all.len() >= 20,
         "account": { "puuid": puuid, "name": who["gameName"].as_str().unwrap_or("") },
         "accounts": [],
         "ranks": { "solo": rank("RANKED_SOLO_5x5"), "flex": rank("RANKED_FLEX_SR") },
@@ -1189,6 +1191,7 @@ mod tests {
         let api = Pages { total: 230.into(), cache: None.into() };
         let v = visit(&sh, Some(&api), OTHER).unwrap();
         assert_eq!((v["games"].as_array().unwrap().len(), &v["games"][0]["id"]), (20, &json!(230)));
+        assert_eq!(v["loading"], json!(true), "le jour le plus ancien peut être coupé");
         assert_eq!((&v["account"]["puuid"], &v["ranks"]["solo"]), (&json!(OTHER), &json!(null)));
         assert!(!file(&dir(&sh), OTHER).exists());
         assert!(!known(&dir(&sh)).iter().any(|a| a.puuid == OTHER));

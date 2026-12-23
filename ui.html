@@ -449,16 +449,17 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 .cz{left:40px;top:76px;width:1520px;height:800px;padding:24px 32px;border-radius:20px;display:flex;align-items:flex-start;gap:18px;background:rgb(255 255 255/.035);box-shadow:inset 0 0 0 2px #d9b26a,inset 0 0 0 7px rgb(var(--k)),inset 0 0 0 8px rgb(217 178 106/.4)}
 .cz>*{height:56px;flex:none}.cz .b2{width:136px;padding-right:8px;display:flex;align-items:center;justify-content:center;gap:6px}.cz .b2:hover{background:linear-gradient(180deg,rgb(255 255 255/.32),rgb(255 255 255/.19))}
 .cz>img{width:56px;border-radius:14px}.cz h2{font:600 30px/56px Cinzel;color:#f1cf8c;white-space:nowrap;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.cz .stat{line-height:56px}
-.chez .list{top:160px;height:708px;bottom:auto}.chez .day:first-child{margin-top:18px}.chez .list>.seg{position:absolute;right:12px;top:18px}
+.chez .list{top:160px;height:708px;bottom:auto}.chez .day:first-child{margin-top:18px}.chez .list>.seg{position:absolute;right:12px;top:18px}.chez .list:has(>.day:first-child>button)>.seg{right:120px}
 .chez .g{grid-template-columns:78px 132px 190px 1fr 130px 90px}
 /* Rien pendant les 150 premières ms : une réponse immédiate ne fait pas clignoter le logo. */
-.chg{height:540px;display:grid;place-items:center;animation:chg .2s .15s both}.chg svg{width:168px;height:168px;overflow:visible}@keyframes chg{from{opacity:0}}
-.chg g{animation:2s cubic-bezier(.2,.8,.3,1) infinite both}.chg .cs{animation-name:cs}.chg .cg{animation-name:cg}.chg .cd{animation-name:cd}.chg .cj{animation-name:cj}
-@keyframes cs{0%,100%{opacity:0;transform:translateY(46px)}18%,80%{opacity:1;transform:none}}
-@keyframes cg{0%,10%,100%{opacity:0;transform:translate(-60px,-14px) rotate(-14deg)}30%,80%{opacity:1;transform:none}}
-@keyframes cd{0%,18%,100%{opacity:0;transform:translate(60px,-14px) rotate(14deg)}38%,80%{opacity:1;transform:none}}
-@keyframes cj{0%,28%,100%{opacity:0;transform:translateY(-64px)}48%,80%{opacity:1;transform:none}}
-@media(prefers-reduced-motion:reduce){.chg g{animation:none}}
+.chg{height:540px;display:grid;place-items:center;animation:chg .2s .15s both}.chg>div{position:relative;width:168px;height:168px}@keyframes chg{from{opacity:0}}
+/* Chaque morceau bouge avec tout son carré, vide autour : animé au ras du dessin, sa pointe laissait une traînée de pixels. */
+.chg svg{position:absolute;inset:0;width:168px;height:168px;animation:2s cubic-bezier(.2,.8,.3,1) infinite both}.chg .cs{animation-name:cs}.chg .cg{animation-name:cg}.chg .cd{animation-name:cd}.chg .cj{animation-name:cj}
+@keyframes cs{0%,100%{opacity:0;transform:translateY(40px)}18%,80%{opacity:1;transform:none}}
+@keyframes cg{0%,10%,100%{opacity:0;transform:translate(-52px,-12px) rotate(-14deg)}30%,80%{opacity:1;transform:none}}
+@keyframes cd{0%,18%,100%{opacity:0;transform:translate(52px,-12px) rotate(14deg)}38%,80%{opacity:1;transform:none}}
+@keyframes cj{0%,28%,100%{opacity:0;transform:translateY(-56px)}48%,80%{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.chg svg{animation:none}}
 
 /* ---------- Honneurs ---------- */
 .hon{left:0;right:0;top:76px;bottom:0;z-index:7;padding:18px 72px 0;background:radial-gradient(ellipse 980px 460px at 50% -136px,#26334d,#0000),rgb(var(--k));animation:gtin .16s ease-out}
@@ -1496,15 +1497,16 @@ PAGES.hist = () => {
   if (!count[S.hm]) S.hm = "all";
   // Un seul mode affiché (les autres éteints dans les réglages) : c'est comme si tu l'avais choisi.
   const only = ms.length === 1 ? ms[0] : S.hm, list = pickedGames(), games = list.slice(0, S.shown), jours = Map.groupBy(list, dayOf), a = hist.accounts, plus = a.length > 1;
-  // Tant que League envoie les anciennes parties, il peut en manquer au jour le plus ancien : pas de bilan, il serait faux.
+  // Tant que League envoie les anciennes parties (ou chez un autre, dont on ne lit que les 20 dernières), il peut en manquer
+  // au jour le plus ancien : ni bilan ni image, ils seraient faux.
   const partiel = hist.loading && hist.games.length ? dayOf(hist.games[hist.games.length - 1]) : "";
   const seg = ms.length ? `<div class="seg">${(ms.length > 1 ? ["all", ...ms] : ms).map(m => `<button data-hm="${esc(m)}" class="${m === only ? "on" : ""}">${m === "all" ? "Toutes" : m === "Normale (draft)" ? "Normale" : esc(m)}</button>`).join("")}</div>` : "";
-  const jourH = (d, g) => `<div class="day" data-key="j${d}"><h2>${dayName(g)}</h2><span>${d === partiel ? "" : dayLp(jours.get(d))}</span>${chez || d === partiel || !jours.get(d).some(g => !g.remake) ? "" : `<button data-share="${d}">Partager</button>`}</div>`;
+  const jourH = (d, g) => `<div class="day" data-key="j${d}"><h2>${dayName(g)}</h2><span>${d === partiel ? "" : dayLp(jours.get(d))}</span>${d === partiel || !jours.get(d).some(g => !g.remake) ? "" : `<button data-share="${d}">Partager</button>`}</div>`;
   const lignes = games.map((g, i) => { const d = dayOf(g); return (i && dayOf(games[i - 1]) === d ? "" : jourH(d, g)) + ligne(g); }).join(""), suite = list.length > S.shown ? `<button class="more" data-do="plus">Parties plus anciennes</button>` : "";
   if (chez) {
     const n = hist.account.name || chez.nom;
     return { c: "hist chez", k, h: h + `<div class="cz"><button class="b2" data-do="rentre"><svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>Retour</button>${por(chez.champ)}<h2>Historique ${/^[aeiouy]/.test(norm(n)) ? "d'" : "de "}${esc(n)}</h2><div class="stat">${bilan(list, only)}</div></div>
-  <div class="list" data-key="v${esc(hist.account.puuid)}">${chez.att ? COURONNE : lignes + suite || `<p class="o">${esc(chez.err || "League ne montre aucune partie de ce joueur.")}</p>`}${seg}</div>` + honneurs() };
+  <div class="list" data-key="v${esc(hist.account.puuid)}">${chez.att ? COURONNE : lignes + suite || `<p class="o">${esc(chez.err || "League ne montre aucune partie de ce joueur.")}</p>`}${seg}</div>` + (S.menu === "share" ? `<div class="veil" data-x></div>` + partage() : "") + honneurs() };
   }
   h += `<div class="pills">${plus ? `<button data-m="acc" aria-haspopup="true">${esc(hist.account.name || "Compte")}${V}</button>` : `<span class="un">${esc(hist.account.name)}</span>`}${seg}<div class="stat">${bilan(list, only)}</div></div>
   <div class="list">${lignes || `<p class="o">${hist.loading ? "Lecture des parties dans League…" : hist.games.length ? "Tous les modes de tes parties sont éteints dans les réglages." : "Aucune partie pour l'instant."}</p>`}${suite || (hist.loading && games.length ? `<p class="o">Tes autres parties arrivent dans quelques minutes.</p>` : "")}</div>`;
@@ -1514,7 +1516,8 @@ PAGES.hist = () => {
   return { c: "hist", k, h: h + whoM() + honneurs() };
 };
 // Le logo en morceaux : le socle, les deux pointes puis le joyau se posent, tiennent un instant et repartent.
-const COURONNE = `<div class="chg" role="status" aria-label="Lecture de son historique"><svg viewBox="0 0 192 192"><defs><linearGradient id="co" gradientUnits="userSpaceOnUse" x1="0" y1="39" x2="0" y2="172"><stop offset="0" stop-color="#f9e5ba"/><stop offset=".45" stop-color="#ecca88"/><stop offset="1" stop-color="#d2a255"/></linearGradient><linearGradient id="ct" gradientUnits="userSpaceOnUse" x1="0" y1="56" x2="0" y2="131"><stop offset="0" stop-color="#2cc4b4"/><stop offset="1" stop-color="#1ba698"/></linearGradient></defs>${[["s", "o", "M40 149H152V177H40Z", "M40 145H152V172.5H40Z"], ["g", "o", "M15 43 65.5 80 86 137.5H40.5Z", "M15 39 65.5 76 86 133.5H39.5Z"], ["d", "o", "M177 43 126.5 80 106 137.5H151.5Z", "M177 39 126.5 76 106 133.5H152.5Z"], ["j", "t", "M96 11 120 67 96 135.5 72 67Z", "M96 7 120 63 96 131.5 72 63Z"]].map(([c, f, o, d]) => `<g class="c${c}"><path fill="${f === "o" ? "#9c6d2e" : "#0a5f57"}" d="${o}"/><path fill="url(#c${f})" d="${d}"/></g>`).join("")}</svg></div>`;
+const DEGRADES = `<defs><linearGradient id="co" gradientUnits="userSpaceOnUse" x1="0" y1="39" x2="0" y2="172"><stop offset="0" stop-color="#f9e5ba"/><stop offset=".45" stop-color="#ecca88"/><stop offset="1" stop-color="#d2a255"/></linearGradient><linearGradient id="ct" gradientUnits="userSpaceOnUse" x1="0" y1="56" x2="0" y2="131"><stop offset="0" stop-color="#2cc4b4"/><stop offset="1" stop-color="#1ba698"/></linearGradient></defs>`;
+const COURONNE = `<div class="chg" role="status" aria-label="Lecture de son historique"><div>${[["s", "o", "M40 149H152V177H40Z", "M40 145H152V172.5H40Z"], ["g", "o", "M15 43 65.5 80 86 137.5H40.5Z", "M15 39 65.5 76 86 133.5H39.5Z"], ["d", "o", "M177 43 126.5 80 106 137.5H151.5Z", "M177 39 126.5 76 106 133.5H152.5Z"], ["j", "t", "M96 11 120 67 96 135.5 72 67Z", "M96 7 120 63 96 131.5 72 63Z"]].map(([c, f, o, d]) => `<svg class="c${c}" viewBox="0 0 192 192">${c === "s" ? DEGRADES : ""}<path fill="${f === "o" ? "#9c6d2e" : "#0a5f57"}" d="${o}"/><path fill="url(#c${f})" d="${d}"/></svg>`).join("")}</div></div>`;
 async function visite(id) {
   // Déjà ouvert plus bas (toi, ou un joueur d'où l'on vient) : on y retourne.
   const i = pile.findIndex(x => x.hist.account.puuid === id);
@@ -1524,7 +1527,7 @@ async function visite(id) {
   chez = v; joueurs = {}; hist = { account: { puuid: id, name: j.name }, accounts: [], ranks: {}, games: [] };
   S.game = 0; S.shown = 20; S.hm = "all"; fini = 0; calm = 0; cancelAnimationFrame(glis); draw();
   const r = await fetch("/api/v?p=" + encodeURIComponent(id)).catch(() => null), b = r && r.ok && await r.arrayBuffer().catch(() => null);
-  if (b) { if (chez === v) hist = { ...decHistory(b), loading: false }; }
+  if (b) { if (chez === v) hist = decHistory(b); }
   else v.err = ((r && await r.json().catch(() => null)) || {}).error || "AFK Pick ne répond pas";
   v.att = false;
   if (chez === v) draw();
@@ -1532,6 +1535,7 @@ async function visite(id) {
 // Un pas en arrière, ou directement chez toi : la partie d'où l'on vient est encore ouverte, au même endroit.
 function rentre(tout) {
   if (!pile.length) return;
+  if (S.menu === "share") S.menu = null;
   const b = tout ? pile[0] : pile.pop();
   if (tout) pile = [];
   ({ hist, joueurs, chez } = b); S.game = b.game; S.shown = b.shown; S.hm = b.hm;
@@ -1645,7 +1649,7 @@ function jour(l) {
   const lp = c.length && new Set(c.map(g => g.queue)).size === 1;
   const [nb, u] = lp ? [(t > 0 ? "+" : t < 0 ? "−" : "") + Math.abs(t), "LP"] : [v, (ok ? "victoire" : "défaite") + (v > 1 ? "s" : "")];
   const date = new Date(l[0].at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
-  return { p, n, ok, cl: c.length, tot: `<div class="xt ${ok ? "" : "bas"}"><b>${nb}</b><small>${u}</small></div>`, qui: `<div class="xq"><img src="/logo.png" alt=""><span>${esc(hist.account.name)}<small>${date}</small></span></div>` };
+  return { p, n, ok, cl: c.length, tot: `<div class="xt ${ok ? "" : "bas"}"><b>${nb}</b><small>${u}</small></div>`, qui: `<div class="xq"><img src="/logo.png" alt=""><span>${esc(hist.account.name || (chez ? chez.nom : ""))}<small>${date}</small></span></div>` };
 }
 const kda=g=>[g.k,g.d,g.a].join("<i>/</i>"),large=p=>Math.max(...p.map(g=>[g.k,g.d,g.a].join("").length*.45+1.05)); // largeur d'un KDA, en part de sa taille
 function lames(l){
