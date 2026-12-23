@@ -1,0 +1,40 @@
+name: Signaler un bug
+description: Quelque chose ne marche pas dans AFK Pick
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Merci de prendre le temps. Ce message sera public, n'y mets ni mot de passe ni information privée.
+  - type: input
+    id: version
+    attributes:
+      label: Version d'AFK Pick
+      description: "Dans AFK Pick : Réglages, puis Mises à jour."
+      placeholder: 1.2.3
+    validations:
+      required: true
+  - type: textarea
+    id: probleme
+    attributes:
+      label: Que se passe-t-il ?
+      description: Dis aussi ce que tu attendais à la place. Tu peux glisser une capture d'écran ici.
+    validations:
+      required: true
+  - type: textarea
+    id: etapes
+    attributes:
+      label: Comment le refaire ?
+      placeholder: |
+        1. Je lance une file en ARAM
+        2. J'ouvre les runes
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows
+      options:
+        - Windows 11
+        - Windows 10
+        - Je ne sais pas

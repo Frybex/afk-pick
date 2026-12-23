@@ -640,6 +640,11 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
             crate::app::show();
             send_json(out, rq, 200, &json!({ "ok": true }))
         }
+        // Formulaire de bug sur GitHub, avec la version déjà remplie.
+        ("POST", "/api/bug") => {
+            crate::tray::open_link(concat!("https://github.com/Frybex/afk-pick/issues/new?template=bug.yml&version=", env!("CARGO_PKG_VERSION")));
+            send_204(out, rq)
+        }
         // League tourne sans sa fenêtre (« Masquer le client League ») : on la lui rend.
         ("POST", "/api/launch") if crate::hide::show_league() => send_204(out, rq),
         ("POST", "/api/launch") => match crate::riot::launch_league() {

@@ -33,6 +33,13 @@ pub fn open_browser(url: &str) {
     unsafe { ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), params, null(), SW_SHOWNORMAL) };
 }
 
+/// Ouvre une page web dans le navigateur par défaut (celui où l'on est connecté à ses comptes).
+pub fn open_link(url: &str) {
+    let (verb, file) = (wide("open"), wide(url));
+    // SAFETY: chaînes terminées par zéro, valides pendant l'appel.
+    unsafe { ShellExecuteW(null_mut(), verb.as_ptr(), file.as_ptr(), null(), null(), SW_SHOWNORMAL) };
+}
+
 /// Retire l'icône (avant de quitter ou de redémarrer après une mise à jour).
 pub fn remove() {
     let hwnd = WINDOW.load(Ordering::SeqCst);

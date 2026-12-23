@@ -1707,13 +1707,14 @@ const MAJ = { checking: "Recherche en cours…", uptodate: "Tu as la dernière v
 let sonT = 0;
 const essai = again => { clearTimeout(sonT); sonT = 0; post("/api/son", bin(cfg.volume, again ? 1 : 0), true); };
 GESTES.ecoute = () => essai(1);
+GESTES.bug = () => post("/api/bug");
 PAGES.set = () => {
   const o = (k, t, on = !!cfg[k]) => `<button class="o" role="switch" aria-checked="${on}" data-b="${k}">${t}<i class="tg"></i></button>`, face1 = liste(cfg.roles[0])[0] || 103;
   const P = [
     () => {
       // Taille conseillée : la plus grande qui ne dépasse pas les trois quarts de la hauteur de l'écran (même règle que la fenêtre).
       const [sw, sh] = [screen.width, screen.height].map(x => Math.round(x * devicePixelRatio)), ok = SIZES.filter(s => s[0] <= sw && s[1] < sh), fits = ok.length ? ok : [SIZES[0]], best = [...fits].reverse().find(s => s[1] <= sh * .75) || fits[0], cur = SIZES[cfg.window - 1] || best;
-      return `<div class="big"><div class="o"><span>Taille de la fenêtre</span></div><div class="seg">${fits.map(s => `<button class="${cur === s ? "on" : ""}" data-z="${SIZES.indexOf(s) + 1}" title="${s === best ? "Conseillée pour ton écran" : ""}">${s[0]} × ${s[1]}</button>`).join("")}</div></div>${o("autostart", "Lancer AFK Pick au démarrage du PC", autostart)}${o("with_league", "Ouvrir AFK Pick quand League se lance")}${o("launch_league", "Ouvrir League quand AFK Pick se lance")}${o("hide_in_game", "Réduire AFK Pick pendant les parties")}`;
+      return `<div class="big"><div class="o"><span>Taille de la fenêtre</span></div><div class="seg">${fits.map(s => `<button class="${cur === s ? "on" : ""}" data-z="${SIZES.indexOf(s) + 1}" title="${s === best ? "Conseillée pour ton écran" : ""}">${s[0]} × ${s[1]}</button>`).join("")}</div></div>${o("autostart", "Lancer AFK Pick au démarrage du PC", autostart)}${o("with_league", "Ouvrir AFK Pick quand League se lance")}${o("launch_league", "Ouvrir League quand AFK Pick se lance")}${o("hide_in_game", "Réduire AFK Pick pendant les parties")}<div class="o"><span>Un problème dans AFK Pick ?</span><button class="bt2" data-do="bug">Signaler un bug</button></div>`;
     },
     () => `<div class="o"><span>Saut éclair pour tous les champions</span><div class="seg">${[0, 1].map(i => `<button data-fl="${i}" class="${cfg.flash === "DF"[i] ? "on" : ""}">${"DF"[i]}</button>`).join("")}</div></div>${o("runes_on", "Mettre mes runes automatiquement")}${o("runes_when_off", "Mettre mes sorts et runes même quand je choisis mon champion moi-même")}`,
     () => {

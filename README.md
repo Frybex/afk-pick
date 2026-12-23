@@ -58,6 +58,11 @@ qui ne vient pas de l'auteur.
 Tu préfères décider ? Éteins « Installer les mises à jour automatiquement » dans les réglages (la roue crantée) :
 AFK Pick ne cherche alors plus rien tout seul, et le bouton « Chercher une mise à jour » reste là.
 
+## Un bug, une idée ?
+
+[Signale un bug](https://github.com/Frybex/afk-pick/issues/new?template=bug.yml) ou [propose une idée](https://github.com/Frybex/afk-pick/issues/new/choose).
+Il faut un compte GitHub (gratuit). Pour une faille de sécurité, écris [en privé](https://github.com/Frybex/afk-pick/security/advisories/new).
+
 ## Comment ça marche
 
 AFK Pick parle au client League par son API locale (la même que Mimic, Porofessor ou Blitz).
