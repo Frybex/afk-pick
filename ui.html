@@ -2091,7 +2091,7 @@ async function drawDay(games, player) {
   // par 4 ou par 5, selon ce qui laisse le moins de trous (toujours par 5 au-dessus de 16 parties).
   const holes = k => (k - list.length % k) % k;
   const rows = list.length < 4, cols = rows ? 1 : list.length <= 16 && holes(4) <= holes(5) ? 4 : 5, gap = rows ? 18 : cols === 4 ? 24 : 18;
-  const tw = (IN - gap * (cols - 1)) / cols, side = rows ? 200 : tw, th = rows ? side : tw + (cols === 4 ? 64 : 56);
+  const tw = (IN - gap * (cols - 1)) / cols, side = rows ? 200 : tw, th = rows ? side : tw + (cols === 4 ? 64 : 56) + (list.some(g => g.lp) ? 48 : 0);
   const top = 270 + (placed.length ? 66 + fy : 0), foot = top + Math.ceil(list.length / cols) * (th + gap) - gap;
   c.width = W; c.height = Math.round(foot + 148);
   x.imageSmoothingQuality = "high";
@@ -2119,7 +2119,7 @@ async function drawDay(games, player) {
   const kda = g => `${g.k} / ${g.d} / ${g.a}`, bold = z => `700 ${z}px ${text}`;
   const label = g => g.remake ? "Remake" : kda(g), ks = fit(list.map(label), cols === 4 ? 34 : 30, tw - 16, bold);
   list.forEach((g, i) => {
-    const px = M + (i % cols) * (tw + gap), py = top + Math.floor(i / cols) * (th + gap), on = g.win && !g.remake;
+    const px = M + (i % cols) * (tw + gap), py = top + Math.floor(i / cols) * (th + gap), on = g.win && !g.remake, tint = g.remake ? MUTED : g.win ? WIN : LOSS;
     x.save();
     x.beginPath(); x.roundRect(px, py, tw, th, 8); x.clip();
     x.fillStyle = "#0a1428"; x.fillRect(px, py, tw, th);
@@ -2134,12 +2134,13 @@ async function drawDay(games, player) {
       x.filter = "none";
     } else put((byId[g.champ] || "?")[0], px + side / 2, py + side / 2 + side * .17, `700 ${Math.round(side * .5)}px ${title}`, GOLD, "center");
     if (rows) {
-      const lx = px + side + 32, room = tw - side - 32 - (g.grade ? 170 : 32), name = byId[g.champ] || "Champion";
+      const lx = px + side + 32, edge = list.some(g => g.grade) ? 190 : 32, room = tw - side - 64 - edge - (list.some(g => g.lp) ? 150 : 0), name = byId[g.champ] || "Champion";
       // Le mode est en haut de l'image quand il est le même partout : deux lignes à centrer au lieu de trois.
       const dy = mode ? 24 : 0;
       put(name, lx, py + 66 + dy, `700 ${fit([name], 40, room, z => `700 ${z}px ${title}`)}px ${title}`, CREAM);
-      put(label(g), lx, py + 118 + dy, bold(38), on ? WIN : g.remake ? MUTED : LOSS);
+      put(label(g), lx, py + 118 + dy, bold(38), g.remake ? MUTED : CREAM);
       if (!mode) put(modeOf(g), lx, py + 166, `600 ${fit([modeOf(g)], 32, room, z => `600 ${z}px ${text}`)}px ${text}`, MUTED);
+      if (g.lp) put(`${signed(g.lp.delta)} LP`, px + tw - edge, py + 114, bold(38), tint, "right");
       grade(g, px + tw - 32, py + 130, 88);
     } else {
       if (g.grade) {
@@ -2150,7 +2151,10 @@ async function drawDay(games, player) {
         grade(g, px + side - 12, py + side - 14, Math.round(side * .28));
         x.shadowBlur = 0;
       }
-      put(label(g), px + tw / 2, py + side + (th - side) / 2 + ks * .36, bold(ks), g.remake ? MUTED : CREAM, "center");
+      // Les LP de la partie sous le KDA ; sans LP connus, le KDA est seul au milieu.
+      const mid = py + side + (th - side) / 2 + ks * .36;
+      put(label(g), px + tw / 2, mid - (g.lp ? 21 : 0), bold(ks), g.remake ? MUTED : CREAM, "center");
+      if (g.lp) put(`${signed(g.lp.delta)} LP`, px + tw / 2, mid + 21, bold(ks), tint, "center");
     }
     x.restore();
   });
