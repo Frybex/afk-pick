@@ -536,18 +536,19 @@ pub fn get(sh: &Shared, wanted: Option<&str>) -> Value {
     let Some(puuid) = puuid else {
         return json!({ "live": false, "account": null, "accounts": [], "ranks": {}, "games": [] });
     };
-    let acc = {
+    let mut acc = {
         let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
         read(&file(&dir, &puuid))
     };
-    let lp = acc["lp"].as_object().cloned().unwrap_or_default();
-    let games: Vec<Value> = acc["games"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or(&[])
-        .iter()
-        .map(|g| {
-            let mut g = g.clone();
+    // Jusqu'à 3000 parties : on les déplace au lieu de les copier.
+    let list = match acc.get_mut("games").map(Value::take) {
+        Some(Value::Array(list)) => list,
+        _ => Vec::new(),
+    };
+    let lp = &acc["lp"];
+    let games: Vec<Value> = list
+        .into_iter()
+        .map(|mut g| {
             let id = g["id"].as_i64().unwrap_or(0).to_string();
             if let Some(change) = lp.get(&id) {
                 g["lp"] = change.clone();
@@ -558,15 +559,17 @@ pub fn get(sh: &Shared, wanted: Option<&str>) -> Value {
             g
         })
         .collect();
-    json!({
+    let mut out = json!({
         "live": connected && puuid == current,
         // Première lecture en cours : la page le dit au lieu d'afficher une liste vide.
         "loading": connected && acc["next"].as_i64().unwrap_or(0) == 0,
         "account": { "puuid": puuid, "name": acc["name"] },
         "accounts": accounts,
         "ranks": acc["ranks"],
-        "games": games,
-    })
+    });
+    // Ajouté à part : `json!` recopierait toute la liste.
+    out["games"] = Value::Array(games);
+    out
 }
 
 /// Files de jeu LCU mises en cache pour toute la session (~100 Ko économisés à chaque appel).
@@ -1022,6 +1025,48 @@ mod tests {
         let h = get(&sh, Some(ME));
         assert!(h["games"][2]["grade"].is_null());
         assert_eq!((&h["games"][0]["grade"], &h["games"][1]["grade"]), (&json!("S+"), &json!("A-")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn compte_sans_partie_garde_le_reste() {
+        const NEW: &str = "compte-sans-aucune-partie";
+        let root = std::env::temp_dir().join(format!("afk-pick-vide-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let sh = Shared::new(root.join("config.json"));
+        (sh.lock().connected, sh.lock().account) = (true, NEW.into());
+        let gold = json!({ "tier": "GOLD", "division": "II", "lp": 40 });
+        let seen = |games: Option<Value>, next: Option<i64>| {
+            with_account(&dir(&sh), NEW, |acc| {
+                *acc = json!({ "name": "Neuf", "seen": 1, "ranks": { "solo": gold, "flex": null } });
+                if let Some(g) = games {
+                    acc["games"] = g;
+                }
+                if let Some(n) = next {
+                    acc["next"] = json!(n);
+                }
+            });
+            let mut h = get(&sh, Some(NEW));
+            // Les autres tests ont leurs propres comptes dans la même liste.
+            h["accounts"].as_array_mut().unwrap().retain(|a| a["puuid"] == NEW);
+            h
+        };
+        let want = |loading: bool, games: Value| {
+            json!({ "live": true, "loading": loading, "account": { "puuid": NEW, "name": "Neuf" },
+                "accounts": [{ "puuid": NEW, "name": "Neuf", "rank": gold }],
+                "ranks": { "solo": gold, "flex": null }, "games": games })
+        };
+        // Pas encore lu, puis lu sans aucune partie, puis liste absente ou abîmée.
+        assert_eq!(seen(None, None), want(true, json!([])));
+        assert_eq!(seen(Some(json!([])), Some(-1)), want(false, json!([])));
+        assert_eq!(seen(Some(json!(null)), Some(-1)), want(false, json!([])));
+        // Une première partie : ses LP suivent.
+        with_account(&dir(&sh), NEW, |acc| {
+            acc["games"] = json!([{ "id": 5 }]);
+            acc["lp"] = json!({ "5": { "delta": 21 } });
+        });
+        assert_eq!(get(&sh, Some(NEW))["games"], json!([{ "id": 5, "lp": { "delta": 21 } }]));
         let _ = std::fs::remove_dir_all(&root);
     }
 

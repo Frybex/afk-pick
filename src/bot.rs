@@ -451,13 +451,30 @@ pub fn run(lcu: &Lcu, sh: &Shared, mut guard: Option<crate::watch::League>) -> !
     }
 }
 
+/// Temps jusqu'à la fin d'un délai commencé, au plus `max` (délai fini ou absent : `max`).
+fn soonest(delay: Option<(Instant, Duration)>, max: u64) -> u64 {
+    match delay.and_then(|(since, wait)| wait.checked_sub(since.elapsed())) {
+        Some(left) if !left.is_zero() => (left.as_millis() as u64 + 1).min(max),
+        _ => max,
+    }
+}
+
+/// Une lecture secondaire en panne ne doit pas arrêter le tour (seule la déconnexion compte).
+fn soft<T: Default>(r: Result<T, ApiError>) -> Result<T, ApiError> {
+    match r {
+        Err(ApiError::Http(_)) => Ok(T::default()),
+        r => r,
+    }
+}
+
 impl Bot {
     /// Temps avant le prochain tour (ms), si rien ne réveille le robot d'ici là. `live` : le client
     /// prévient des changements, on ne repasse que pour les délais du robot et par sécurité.
     fn pause(&self, live: bool) -> u64 {
         match self.last_phase.as_deref() {
-            Some("ReadyCheck") => 500,
-            Some("ChampSelect") => 1000,
+            // Réveil pile à la fin du délai voulu, au lieu du tour suivant.
+            Some("ReadyCheck") => soonest(self.found, 500),
+            Some("ChampSelect") => soonest(self.turn.map(|t| (t.1, t.2)), soonest(self.cs_start, 1000)),
             Some("Lobby" | "Matchmaking") if !live => 1000,
             // Une partie trouvée s'accepte en dix secondes : même une alerte perdue ne la fait pas rater.
             Some("Matchmaking") => 4000,
@@ -504,9 +521,9 @@ impl Bot {
         // Champion acheté pendant qu'AFK Pick tourne : on relit la liste régulièrement (jamais en partie).
         let every = if api.live() { CHAMPS_EVERY_LIVE } else { CHAMPS_EVERY };
         let stale = self.champs_at.is_none_or(|t| t.elapsed() >= every) || (!in_game_now && api.owned_changed());
-        if !sh.lock().champions_live || (!in_game_now && stale) {
+        if phase != "ReadyCheck" && (!sh.lock().champions_live || (!in_game_now && stale)) {
             self.champs_at = Some(Instant::now());
-            load_champions(api, sh)?;
+            soft(load_champions(api, sh))?;
         }
 
         let mut core_changed = false;
@@ -553,12 +570,20 @@ impl Bot {
             sh.wake();
         }
 
+        // Partie trouvée : on accepte d'abord, sans rien lire d'autre dans le client. Sans session ni salon,
+        // ces deux appels ne demandent rien : ils effacent juste le temps de file et le chef du groupe.
+        if phase == "ReadyCheck" {
+            self.queue_info(api, sh, &phase, None)?;
+            self.leader(api, sh, None)?;
+            return self.ready_check(api, sh, sh.config().0.enabled);
+        }
+
         // Lecture unique de /lol-gameflow/v1/session (partagée entre queue_info et history::Tracker,
         // et sautée pendant InProgress une fois lue → économise ~54 Mo par partie !).
-        let need_session = matches!(phase.as_str(), "Lobby" | "Matchmaking" | "ReadyCheck" | "ChampSelect")
+        let need_session = matches!(phase.as_str(), "Lobby" | "Matchmaking" | "ChampSelect")
             || (in_game_now && !self.in_game_session_done);
         let session = if need_session {
-            let s = api.get("/lol-gameflow/v1/session")?;
+            let s = soft(api.get("/lol-gameflow/v1/session"))?;
             if in_game_now && s.is_some() {
                 self.in_game_session_done = true;
             }
@@ -568,7 +593,7 @@ impl Bot {
         };
 
         self.history.tick(api, sh, &phase, session.as_ref());
-        self.queue_info(api, sh, &phase, session.as_ref())?;
+        soft(self.queue_info(api, sh, &phase, session.as_ref()))?;
 
         // Lecture unique de /lol-lobby/v2/lobby (partagée entre leader et sync_lobby_roles).
         let lobby = match phase.as_str() {
@@ -590,7 +615,6 @@ impl Bot {
                 self.sync_lobby_roles(api, sh, &cfg, lobby.as_ref())?;
             }
             "Matchmaking" => sh.set_status("En file"),
-            "ReadyCheck" => self.ready_check(api, sh, cfg.enabled)?,
             "ChampSelect" => self.champ_select(api, sh, &cfg)?,
             "GameStart" | "InProgress" | "Reconnect" => sh.set_status("En partie"),
             "WaitingForStats" | "PreEndOfGame" | "EndOfGame" => sh.set_status("Fin de partie"),
@@ -1934,6 +1958,97 @@ mod tests {
         let paused = Found(9.0, RefCell::new(0));
         Bot::default().ready_check(&paused, &sh, false).unwrap();
         assert_eq!(*paused.1.borrow(), 0);
+    }
+
+    /// Client où une partie est trouvée, et dont presque tout le reste répond par une erreur 500.
+    struct Broken {
+        phase: RefCell<&'static str>,
+        asked: RefCell<Vec<String>>,
+    }
+
+    impl Broken {
+        fn count(&self, what: &str) -> usize {
+            self.asked.borrow().iter().filter(|p| p.contains(what)).count()
+        }
+    }
+
+    impl Api for Broken {
+        fn call(&self, _: &str, path: &str, _: Option<&Value>) -> Result<Option<Value>, ApiError> {
+            self.asked.borrow_mut().push(path.into());
+            match path {
+                "/lol-gameflow/v1/gameflow-phase" => Ok(Some(json!(*self.phase.borrow()))),
+                "/lol-matchmaking/v1/ready-check" => {
+                    Ok(Some(json!({ "playerResponse": "None", "state": "InProgress", "timer": 0.0 })))
+                }
+                "/lol-matchmaking/v1/ready-check/accept" => Ok(None),
+                _ => Err(ApiError::Http(500)),
+            }
+        }
+    }
+
+    fn broken(phase: &'static str, enabled: bool) -> (Broken, Shared) {
+        let sh = shared(Config { enabled, ..config(&[]) });
+        sh.lock().connected = true;
+        (Broken { phase: RefCell::new(phase), asked: RefCell::default() }, sh)
+    }
+
+    #[test]
+    fn partie_acceptee_meme_si_la_session_repond_500() {
+        let (api, sh) = broken("ReadyCheck", true);
+        // Restes de la file : la page doit les voir disparaître.
+        (sh.lock().queue_time, sh.lock().leader) = (Some((12.0, 60.0)), Some("Ami".into()));
+        let mut bot = Bot::default();
+        bot.tick(&api, &sh).unwrap();
+        assert_eq!(api.count("/accept"), 1);
+        // Rien d'autre n'est lu avant d'accepter.
+        assert_eq!(api.asked.borrow().len(), 3);
+        let s = sh.lock();
+        assert_eq!((s.queue_time, &s.leader, s.core_rev), (None, &None, s.state_rev));
+        assert_eq!(s.status, "Partie acceptée, on attend les autres");
+        drop(s);
+        // Au tour suivant, pas de deuxième acceptation.
+        bot.tick(&api, &sh).unwrap();
+        assert_eq!(api.count("/accept"), 1);
+        // En pause : jamais acceptée.
+        let (api, sh) = broken("ReadyCheck", false);
+        Bot::default().tick(&api, &sh).unwrap();
+        assert_eq!(api.count("/accept"), 0);
+    }
+
+    #[test]
+    fn une_lecture_en_panne_n_arrete_pas_le_robot() {
+        // Champions, session et temps de file en erreur 500 : le tour va jusqu'au salon.
+        let (api, sh) = broken("Matchmaking", true);
+        assert_eq!(Bot::default().tick(&api, &sh), Err(ApiError::Http(500)));
+        assert_eq!(api.count("/lol-lobby/v2/lobby"), 1);
+        // Un client fermé reste une vraie erreur.
+        assert_eq!(soft::<()>(Err(ApiError::Disconnected)), Err(ApiError::Disconnected));
+    }
+
+    #[test]
+    fn reveil_a_la_fin_du_delai() {
+        let ago = |ms: u64| Instant::now().checked_sub(Duration::from_millis(ms)).unwrap();
+        let (api, sh) = broken("ReadyCheck", true);
+        let mut bot = Bot { human: true, ..Bot::default() };
+        bot.tick(&api, &sh).unwrap();
+        assert_eq!((api.count("/accept"), bot.pause(true)), (0, 500));
+        // Il reste 200 ms : on dort ça, pas 500, et le tour d'après accepte.
+        bot.found = Some((ago(1000), Duration::from_millis(1200)));
+        let nap = bot.pause(true);
+        assert!((1..=201).contains(&nap), "{nap}");
+        std::thread::sleep(Duration::from_millis(nap));
+        bot.tick(&api, &sh).unwrap();
+        assert_eq!((api.count("/accept"), bot.pause(true)), (1, 500));
+
+        // Sélection : le plus proche du pré-choix et de ton tour, une seconde au plus.
+        bot.last_phase = Some("ChampSelect".into());
+        assert_eq!(bot.pause(true), 1000);
+        bot.cs_start = Some((ago(0), Duration::from_millis(600)));
+        assert!((1..=601).contains(&bot.pause(true)));
+        bot.turn = Some((7, ago(2300), Duration::from_millis(2500)));
+        assert!((1..=201).contains(&bot.pause(true)));
+        (bot.cs_start, bot.turn) = (Some((ago(3000), Duration::ZERO)), Some((7, ago(3000), Duration::from_secs(1))));
+        assert_eq!(bot.pause(true), 1000);
     }
 
     #[test]

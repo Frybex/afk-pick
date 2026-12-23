@@ -48,7 +48,7 @@ Si tu es devant ton écran, tu gardes la main : un champion ou un ban que tu cho
 
 ## Mises à jour
 
-AFK Pick se met à jour tout seul (au lancement, quand tu rouvres sa fenêtre, et toutes les heures), jamais pendant
+AFK Pick se met à jour tout seul (au lancement, quand tu rouvres sa fenêtre, et toutes les quatre heures), jamais pendant
 une file ou une sélection. Chaque mise à jour est signée : le programme refuse tout fichier
 qui ne vient pas de l'auteur.
 
