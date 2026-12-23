@@ -1468,7 +1468,7 @@ function dayLp(games) {
 function bilan(list, only) {
   const rk = hist.ranks[{ "Classé flex": "flex", "Classé solo/duo": "solo", all: "solo" }[only]], season = only !== "all" && rk && rk.losses > 0, p = list.filter(g => !g.remake);
   const w = season ? rk.wins : p.filter(g => g.win).length, l = season ? rk.losses : p.length - w, c = w + l ? Math.round(100 * w / (w + l)) : 0, m = (v, t) => t + (v > 1 ? "s" : "");
-  return (rk ? `<b class="rg">${rankName(rk)}</b><em>${rk.lp} LP</em>` : "") + (w + l ? `${season ? "<span>Cette saison</span>" : chez ? `<span>Sur ${pls(w + l, "partie")}</span>` : ""}<span><b class="up">${w}</b> ${m(w, "victoire")}</span><span><b class="dn">${l}</b> ${m(l, "défaite")}</span><span>Winrate <b class="${c >= 50 ? "up" : "dn"}">${c} %</b></span>` : "");
+  return (rk ? `<b class="rg">${rankName(rk)}</b><em>${rk.lp} LP</em>` : "") + (w + l ? `<span><b class="up">${w}</b> ${m(w, "victoire")}</span><span><b class="dn">${l}</b> ${m(l, "défaite")}</span><span>Winrate <b class="${c >= 50 ? "up" : "dn"}">${c} %</b></span>` : "");
 }
 // Partie ouverte : chaque joueur face à celui de sa voie, ton équipe à gauche.
 function vs(g) {
