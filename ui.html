@@ -2044,8 +2044,8 @@ function dayHTML(games, day, partial) {
 }
 
 // ---------- L'image d'un jour ----------
-// Dessinée ici, sans internet : la date, le résultat, puis un portrait par partie dans l'ordre où elles ont
-// été jouées. Les victoires sont en couleur, les défaites éteintes. La hauteur suit le nombre de parties.
+// Dessinée ici, sans internet : la date, le résultat, puis un portrait par partie, de la plus récente à
+// la plus ancienne comme dans la liste. Les victoires sont en couleur, les défaites éteintes. La hauteur suit le nombre de parties.
 const loadIcon = src => new Promise(done => {
   const i = new Image();
   i.onload = () => done(i); i.onerror = () => done(null); setTimeout(done, 5000, null);
@@ -2065,7 +2065,7 @@ async function drawDay(games, player) {
   const fit = (texts, size, max, font) => Math.min(size, Math.floor(size * max / Math.max(1, ...texts.map(t => width(t, font(size))))));
   const put = (t, px, py, font, color, align = "left") => { x.font = font; x.fillStyle = color; x.textAlign = align; x.fillText(t, px, py); };
 
-  const s = dayStats(games), list = [...games].reverse(), names = [...new Set(games.map(modeOf))], mode = names.length === 1 ? names[0] : "";
+  const s = dayStats(games), list = games, names = [...new Set(games.map(modeOf))], mode = names.length === 1 ? names[0] : "";
   // Le résultat en grand
   const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
   const score = [s.won && [plural(s.won, "victoire"), WIN], s.lost && [plural(s.lost, "défaite"), LOSS]].filter(Boolean);
