@@ -211,13 +211,44 @@ pub fn item_names(lcu: &Lcu) -> Option<Value> {
 }
 
 /// Skins d'un champion et leurs chromas : `[{ "id", "n", "c": [{ "id", "n", "k": ["#…"] }] }]`.
-/// Pendant ta sélection (`mine`), seulement ceux que tu peux jouer, donnés par le client.
-pub fn skin_list(champ: i64, mine: bool, lcu: &Lcu) -> Option<Value> {
+/// Pendant ta sélection, seulement ceux que tu peux jouer, donnés par le client ; sur l'accueil, ceux de ton compte.
+pub fn skin_list(champ: i64, which: Skins, lcu: &Lcu) -> Option<Value> {
     let all = skins(champ, lcu)?;
-    let live = if mine { lcu.get("/lol-champ-select/v1/skin-carousel-skins").ok().flatten() } else { None };
+    let live = match which {
+        Skins::All => None,
+        Skins::Playable => lcu.get("/lol-champ-select/v1/skin-carousel-skins").ok().flatten(),
+        // Sans réponse du client, on ne montre pas des skins que tu n'as peut-être pas.
+        Skins::Owned => Some(owned(&lcu.get(&format!("/lol-champions/v1/inventories/{}/champions/{champ}/skins", summoner(lcu)?)).ok()??)),
+    };
     let list = playable(&all, live.as_ref().and_then(Value::as_array).map(Vec::as_slice), champ);
     // Vide juste après le verrouillage : le client montre encore le champion d'avant, la page redemande.
     (list.as_array().is_some_and(|l| !l.is_empty())).then_some(list)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Skins {
+    All,
+    Playable,
+    Owned,
+}
+
+fn summoner(lcu: &Lcu) -> Option<u64> {
+    lcu.get("/lol-summoner/v1/current-summoner").ok()??["summonerId"].as_u64().filter(|id| *id > 0)
+}
+
+/// L'inventaire du compte, dans la forme de la liste donnée pendant la sélection.
+fn owned(list: &Value) -> Value {
+    let has = |s: &Value| s["ownership"]["owned"] == true || s["ownership"]["rental"]["rented"] == true;
+    let one = |s: &Value| json!({ "id": s["id"], "unlocked": has(s), "disabled": s["disabled"] });
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .map(|s| {
+            let mut skin = one(s);
+            skin["childSkins"] = s["chromas"].as_array().into_iter().flatten().map(one).collect();
+            skin
+        })
+        .collect()
 }
 
 fn playable(all: &Value, live: Option<&[Value]>, champ: i64) -> Value {
@@ -378,6 +409,20 @@ mod tests {
         ]);
         let mine = playable(&all, live.as_array().map(Vec::as_slice), 64);
         assert_eq!(mine, json!([{ "id": 64000, "n": "Lee Sin", "c": [] }, { "id": 64004, "n": "Muay thaï", "c": [{ "id": 64060, "n": "rubis", "k": ["#D33528"] }] }]));
+    }
+
+    #[test]
+    fn skins_de_ton_compte() {
+        let own = |id: i64, owned: bool| json!({ "id": id, "disabled": false, "ownership": { "owned": owned, "rental": { "rented": false } } });
+        let mut dragon = own(131018, true);
+        dragon["chromas"] = json!([own(131019, false), own(131021, true)]);
+        let all = json!({ "skins": [
+            { "id": 131000, "name": "Diana" }, { "id": 131001, "name": "Pas à toi" },
+            { "id": 131018, "name": "Tueuse", "chromas": [{ "id": 131019, "name": "a", "colors": [] }, { "id": 131021, "name": "b", "colors": [] }] },
+        ] });
+        let live = owned(&json!([own(131000, true), own(131001, false), dragon]));
+        let mine = playable(&all, live.as_array().map(Vec::as_slice), 131);
+        assert_eq!(mine, json!([{ "id": 131000, "n": "Diana", "c": [] }, { "id": 131018, "n": "Tueuse", "c": [{ "id": 131021, "n": "b", "k": [] }] }]));
     }
 
     #[test]

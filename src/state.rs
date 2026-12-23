@@ -82,6 +82,8 @@ pub struct Config {
     /// Sorts d'invocateur choisis pour un champion dans une liste (« JUNGLE:254 » → [D, F]).
     /// Absent : ceux du client.
     pub spells: BTreeMap<String, [i64; 2]>,
+    /// Skin (ou chroma) choisi pour un champion. Absent : celui que League met.
+    pub skins: BTreeMap<i64, i64>,
     /// Touche de Saut éclair pour tous les champions : 0 = D, 1 = F. Absent : on n'y touche pas.
     pub flash: Option<usize>,
     /// Ouvre League quand AFK Pick se lance.
@@ -97,8 +99,10 @@ pub struct Config {
     /// AFK Pick cherche et installe ses mises à jour tout seul. Éteint : seulement au bouton
     /// « Chercher une mise à jour ».
     pub auto_update: bool,
-    /// Un son rappelle de revenir quand personne ne touche au PC (voir `alert`).
+    /// Les sons de League quand le launcher est caché, et le rappel quand la partie se charge (voir `alert`).
     pub sound: bool,
+    /// Leur volume (0 à 100).
+    pub volume: u8,
     /// Listes de champions où AFK Pick tire au hasard au lieu de suivre l'ordre (« JUNGLE »…).
     pub random: BTreeSet<String>,
     /// Modes de jeu (numéro de file) éteints dans l'historique. On garde ceux qui sont éteints,
@@ -110,6 +114,8 @@ pub struct Config {
     pub window: u8,
 }
 
+const VOLUME: u8 = 80;
+
 impl Default for Config {
     fn default() -> Self {
         let mut champs: BTreeMap<String, Vec<i64>> = ["JUNGLE", "MIDDLE"]
@@ -118,8 +124,8 @@ impl Default for Config {
             .collect();
         // Ban par défaut tant que la personne n'a rien mis : Maître Yi (11).
         champs.insert("BAN".into(), vec![11]);
-        Config { accept: true, ban: true, pick: true, window: 0, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true, spells: BTreeMap::new(), flash: None,
-            launch_league: false, with_league: false, hide_in_game: true, hide_league: false, runes_when_off: true, auto_update: true, sound: true, random: BTreeSet::new(), hidden_modes: BTreeSet::new(), hidden_lobby: BTreeSet::new() }
+        Config { accept: true, ban: true, pick: true, window: 0, roles: ["JUNGLE".into(), "MIDDLE".into()], champs, runes: BTreeMap::new(), runes_on: true, spells: BTreeMap::new(), skins: BTreeMap::new(), flash: None,
+            launch_league: false, with_league: false, hide_in_game: true, hide_league: false, runes_when_off: true, auto_update: true, sound: true, volume: VOLUME, random: BTreeSet::new(), hidden_modes: BTreeSet::new(), hidden_lobby: BTreeSet::new() }
     }
 }
 
@@ -193,6 +199,15 @@ impl Config {
                 spells.insert(champ.clone(), [d, f]);
             }
         }
+        // Skins : { "64": 64004 }. Un numéro qui n'est pas de ce champion est ignoré.
+        let skins = v
+            .get("skins")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(|(c, id)| Some((c.parse::<i64>().ok()?, id.as_i64()?)))
+            .filter(|(c, id)| *c > 0 && id / 1000 == *c)
+            .collect();
         let flash = match v.get("flash").and_then(Value::as_str) {
             Some("D") => Some(0),
             Some("F") => Some(1),
@@ -225,6 +240,7 @@ impl Config {
             runes,
             runes_on: switch("runes_on", true),
             spells,
+            skins,
             flash,
             launch_league: switch("launch_league", false),
             with_league: switch("with_league", false),
@@ -233,6 +249,7 @@ impl Config {
             runes_when_off: switch("runes_when_off", true),
             auto_update: switch("auto_update", true),
             sound: switch("sound", true),
+            volume: v["volume"].as_u64().filter(|n| *n <= 100).map_or(VOLUME, |n| n as u8),
             random,
             hidden_modes: modes("hidden_modes"),
             hidden_lobby: modes("hidden_lobby"),
@@ -286,10 +303,10 @@ impl Config {
                 (account.clone(), Value::Object(champs))
             })
             .collect();
-        json!({ "enabled": self.accept || self.ban || self.pick, "accept": self.accept, "ban": self.ban, "pick": self.pick, "window": self.window, "roles": self.roles, "champs": self.champs, "runes": runes, "runes_on": self.runes_on, "spells": self.spells,
+        json!({ "enabled": self.accept || self.ban || self.pick, "accept": self.accept, "ban": self.ban, "pick": self.pick, "window": self.window, "roles": self.roles, "champs": self.champs, "runes": runes, "runes_on": self.runes_on, "spells": self.spells, "skins": self.skins,
             "flash": self.flash.map(|i| if i == 0 { "D" } else { "F" }),
             "launch_league": self.launch_league, "with_league": self.with_league, "hide_in_game": self.hide_in_game, "hide_league": self.hide_league, "runes_when_off": self.runes_when_off,
-            "auto_update": self.auto_update, "sound": self.sound,
+            "auto_update": self.auto_update, "sound": self.sound, "volume": self.volume,
             "random": self.random, "hidden_modes": self.hidden_modes, "hidden_lobby": self.hidden_lobby })
     }
 
@@ -705,6 +722,10 @@ mod tests {
         let c = Config::parse(&v);
         assert!(c.launch_league && c.with_league && c.hide_league && !c.hide_in_game && !c.runes_when_off && !c.auto_update && !c.sound);
         assert_eq!(Config::parse(&c.to_json()), c);
+        // Volume : gardé (même coupé), et un volume impossible reprend celui d'origine.
+        let quiet = Config { volume: 0, ..Config::default() };
+        assert_eq!(Config::parse(&quiet.to_json()).volume, 0);
+        assert_eq!(Config::parse(&json!({"volume": 300})).volume, VOLUME);
         // Autre chose qu'un oui/non : la valeur par défaut.
         assert!(!Config::parse(&json!({"roles": ["JUNGLE", "BOTTOM"], "champs": {}, "launch_league": 1})).launch_league);
     }

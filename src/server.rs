@@ -172,7 +172,7 @@ fn read_req(r: &mut BufReader<TcpStream>) -> Option<Req> {
     }
     let mut req = Req { method, url, if_none_match, host, origin, close, body: Vec::new() };
     // La grande limite ne vaut que pour l'image, et seulement si elle vient de notre page.
-    let image = req.method == "POST" && matches!(req.path(), "/api/image" | "/api/son") && req.is_local();
+    let image = req.method == "POST" && req.path() == "/api/image" && req.is_local();
     if clen > if image { MAX_IMAGE } else { MAX_BODY } {
         return None;
     }
@@ -374,6 +374,15 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                 None => send_json(out, rq, 503, &json!({ "error": "League n'a pas donné cette partie" })),
             }
         }
+        // L'historique d'un autre joueur, ouvert depuis une partie.
+        ("GET", "/api/v") => {
+            let api = sh.connected().then_some(lcu as &dyn Api);
+            match rq.query("p").and_then(|p| crate::history::visit(sh, api, p)) {
+                Some(v) => send_bin(out, rq, &crate::wire::encode_history(&v), None),
+                None if api.is_none() => send_json(out, rq, 503, &json!({ "error": "Lance League pour voir son historique" })),
+                None => send_json(out, rq, 503, &json!({ "error": "League n'a pas donné son historique" })),
+            }
+        }
         // Runes en binaire (table d'icônes dédupliquée + UUID 16 octets).
         ("GET", "/api/r") => match fetch_runes(sh, lcu) {
             Some(runes) => {
@@ -434,10 +443,14 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                 if rq.body.first() == Some(&0x0A) {
                     crate::app::resize(sh.config().0.window);
                 }
-                // Son de rappel : l'allumer le fait entendre, l'éteindre le coupe.
+                // Les sons : les allumer en fait entendre un, les éteindre coupe ceux en cours.
                 match rq.body[..] {
-                    [1, 7, 0, ..] => crate::alert::stop(),
-                    [1, 7, ..] => crate::alert::preview(&sh.file(crate::alert::FILE)),
+                    [1, 7, 0, ..] => (0..3).for_each(crate::alert::stop),
+                    [1, 7, ..] => {
+                        crate::alert::prepare();
+                        crate::alert::test(sh.config().0.volume, true);
+                    }
+                    [12, volume, ..] => crate::alert::set_volume(volume),
                     _ => {}
                 }
                 send_204(out, rq)
@@ -502,10 +515,29 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                 Err(e) => send_json(out, rq, 409, &json!({ "error": e })),
             }
         }
-        // Skins d'un champion (m=1 : ceux que tu peux jouer dans la sélection en cours).
+        // Honneurs de fin de partie : le vote ouvert (204 : aucun), puis chaque geste.
+        ("GET", "/api/hn") => match crate::honor::view(lcu, |id| crate::history::detail(sh, Some(lcu), id, None, false)) {
+            Some(v) => send_json(out, rq, 200, &v),
+            None => send_204(out, rq),
+        },
+        ("POST", "/api/hn") => {
+            let v = serde_json::from_slice::<Value>(&rq.body).unwrap_or(Value::Null);
+            let done = crate::honor::act(lcu, sh, &v, crate::hide::on());
+            crate::live::wake();
+            match done {
+                Ok(()) => send_204(out, rq),
+                Err(e) => send_json(out, rq, 409, &json!({ "error": e })),
+            }
+        }
+        // Skins d'un champion (m=1 : ceux que tu peux jouer dans la sélection en cours ; m=2 : ceux de ton compte).
         ("GET", "/api/k") => {
             let champ = rq.query("c").and_then(|v| v.parse::<i64>().ok()).filter(|c| (1..10000).contains(c));
-            match champ.and_then(|c| crate::images::skin_list(c, rq.query("m") == Some("1"), lcu)) {
+            let which = match rq.query("m") {
+                Some("1") => crate::images::Skins::Playable,
+                Some("2") => crate::images::Skins::Owned,
+                _ => crate::images::Skins::All,
+            };
+            match champ.and_then(|c| crate::images::skin_list(c, which, lcu)) {
                 Some(v) => send_json(out, rq, 200, &v),
                 None => send_json(out, rq, 503, &json!({ "error": "Skins indisponibles" })),
             }
@@ -519,15 +551,13 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
             Some(v) => send_json(out, rq, 200, &v),
             None => send_json(out, rq, 503, &json!({ "error": "Lance League" })),
         },
-        // Son de rappel : la page le convertit une fois (204 : déjà là).
-        ("GET", "/api/son") if sh.file(crate::alert::FILE).exists() => send_204(out, rq),
-        ("GET", "/api/son") => match crate::http::get_url(crate::alert::SOURCE, "audio/ogg", 1024 * 1024) {
-            Some(b) => send_bin(out, rq, &b, None),
-            None => send_json(out, rq, 503, &json!({ "error": "Son indisponible" })),
-        },
-        ("POST", "/api/son") if rq.body.starts_with(b"RIFF") => match save_sound(sh, &rq.body) {
-            Ok(()) => send_204(out, rq),
-            Err(_) => send_json(out, rq, 500, &json!({ "error": "Écriture impossible" })),
+        // Essai d'un son dans les réglages : [volume, recommencer] → 204.
+        ("POST", "/api/son") => match rq.body[..] {
+            [volume @ 0..=100, again] => {
+                crate::alert::test(volume, again != 0);
+                send_204(out, rq)
+            }
+            _ => send_json(out, rq, 400, &json!({ "error": "volume invalide" })),
         },
         // Ouvrir un salon en binaire (u16 LE → 204).
         ("POST", "/api/l") => {
@@ -777,13 +807,6 @@ fn fetch_runes(sh: &Shared, lcu: &Lcu) -> Option<Value> {
             _ => None,
         },
     }
-}
-
-/// Écrit à côté puis renommé : un fichier coupé en route ne reste jamais.
-fn save_sound(sh: &Shared, wav: &[u8]) -> std::io::Result<()> {
-    let tmp = sh.file("rappel.wav.tmp");
-    std::fs::write(&tmp, wav)?;
-    std::fs::rename(tmp, sh.file(crate::alert::FILE))
 }
 
 /// Sorts d'invocateur déjà encodés pour la page (ne changent pas pendant une session).

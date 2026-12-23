@@ -28,6 +28,9 @@ const SETTLE: Duration = Duration::from_secs(20);
 /// Le client garde 5 minutes sa réponse pour un compte et la redonne telle quelle, même si on demande
 /// d'autres parties (mesuré ; redemander ne prolonge pas) : la page suivante attend ce délai, pas plus.
 const CLIENT_CACHE: Duration = Duration::from_secs(301);
+/// La partie qui vient de finir, demandée seule par son numéro : le client la donne tout de suite, sans
+/// passer par sa liste. Un essai par seconde, puis on s'en remet à la liste.
+const FRESH_TRIES: u32 = 30;
 /// Réponse trop vieille reçue quand même : on redemande vite, ça ne coûte presque rien au client.
 const PAGE_RETRY: Duration = Duration::from_secs(15);
 /// Un autre compte consulté n'est relu dans le client que toutes les 5 minutes.
@@ -146,12 +149,27 @@ fn grades(v: &Value, account: &str) -> Vec<(i64, String)> {
         .filter_map(|g| {
             let grade = g["grade"].as_str().or(g["playerGrade"].as_str())?;
             let id = g["gameId"].as_i64().filter(|id| *id > 0)?;
-            // Une lettre, puis + ou - : tout le reste n'est pas une note.
-            let mut c = grade.chars();
-            let ok = matches!(c.next(), Some('S' | 'A' | 'B' | 'C' | 'D')) && matches!(c.as_str(), "" | "+" | "-");
-            ok.then(|| (id, grade.to_string()))
+            is_grade(grade).then(|| (id, grade.to_string()))
         })
         .collect()
+}
+
+/// Une lettre, puis + ou - : tout le reste n'est pas une note.
+fn is_grade(grade: &str) -> bool {
+    let mut c = grade.chars();
+    matches!(c.next(), Some('S' | 'A' | 'B' | 'C' | 'D')) && matches!(c.as_str(), "" | "+" | "-")
+}
+
+/// Notes de tes alliés pour cette partie (joueur, note), données avec la tienne. Riot n'envoie que les S.
+pub fn ally_grades(api: &dyn Api, game: i64) -> Vec<(String, String)> {
+    let read = |path: &&str| {
+        let v = api.get(path).ok()??;
+        let one = v.as_array().map_or(std::slice::from_ref(&v), Vec::as_slice).iter().find(|g| g["gameId"] == game)?;
+        let text = |m: &Value, k: &str| m[k].as_str().map(String::from);
+        let list = one["memberGrades"].as_array()?.iter().filter_map(|m| Some((text(m, "puuid")?, text(m, "grade").filter(|g| is_grade(g))?)));
+        Some(list.collect())
+    };
+    GRADES.iter().find_map(read).unwrap_or_default()
 }
 
 /// Garde une chose de plus sur une partie (`grades`, `skins`).
@@ -397,6 +415,8 @@ struct Keeper {
     due: Option<Instant>,
     tries: u32,
     in_game: bool,
+    /// Partie qui vient de finir, pas encore reçue, et essais faits.
+    fresh: Option<(i64, u32)>,
     /// Partie la plus récente avant celle qui vient de finir : on relit jusqu'à en voir une autre.
     before: Option<i64>,
     /// Pour chaque compte, quand demander sa prochaine page d'anciennes parties.
@@ -411,6 +431,9 @@ impl Keeper {
     /// Temps avant la prochaine lecture prévue.
     fn rest(&self) -> Duration {
         if !self.blocked && ASKED.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            return Duration::from_secs(1);
+        }
+        if self.fresh.is_some() && !self.blocked {
             return Duration::from_secs(1);
         }
         let next = self.due.iter().chain(self.page_at.values()).min().filter(|_| !self.blocked);
@@ -459,9 +482,17 @@ impl Keeper {
         }
         if std::mem::take(&mut self.in_game) {
             (self.due, self.tries) = (Some(now + SETTLE), 0);
+            self.fresh = game_id(api).map(|id| (id, 0));
             // Partie relancée ou reprise après un plantage : elle a plusieurs journaux.
             if let Some(league) = crate::lcu::league_dir() {
                 read_skins(sh, &league, 5);
+            }
+        }
+        if let Some((id, tries)) = self.fresh {
+            let done = one(api, sh, &account, id);
+            self.fresh = (!done && tries + 1 < FRESH_TRIES).then_some((id, tries + 1));
+            if done {
+                return;
             }
         }
         if self.due.is_some_and(|t| now >= t) {
@@ -590,6 +621,34 @@ fn pull(api: &dyn Api, sh: &Shared, puuid: &str, older: bool) -> Result<bool, Ap
     Ok(asked)
 }
 
+/// Partie en cours, ou qui vient de finir, d'après le client.
+pub fn game_id(api: &dyn Api) -> Option<i64> {
+    let session = api.get("/lol-gameflow/v1/session").ok()??;
+    session["gameData"]["gameId"].as_i64().filter(|id| *id > 0)
+}
+
+/// Ajoute une seule partie à l'historique d'un compte. Faux si le client ne l'a pas encore.
+fn one(api: &dyn Api, sh: &Shared, puuid: &str, id: i64) -> bool {
+    let Some(mut g) = api.get(&format!("/lol-match-history/v1/games/{id}")).ok().flatten() else { return false };
+    // Demandée seule, elle contient tous les joueurs : on ne garde que celui du compte.
+    let who = |i: &&Value| i["player"]["puuid"] == puuid;
+    let Some(n) = g["participantIdentities"].as_array().and_then(|l| l.iter().find(who)).map(|i| i["participantId"].clone()) else {
+        return false;
+    };
+    if let Some(l) = g["participants"].as_array_mut() {
+        l.retain(|p| p["participantId"] == n);
+    }
+    let Some(new) = game(&g, &cached_queues(sh, api)) else { return false };
+    let saved = with_account(&dir(sh), puuid, |acc| {
+        let old = acc["games"].as_array().cloned().unwrap_or_default();
+        acc["games"] = Value::Array(merge(old, vec![new]));
+    });
+    if saved {
+        changed(sh);
+    }
+    saved
+}
+
 /// L'historique à afficher, gardé sur le PC : celui du compte demandé, sinon du compte connecté,
 /// sinon du dernier compte vu.
 pub fn get(sh: &Shared, wanted: Option<&str>) -> Value {
@@ -658,6 +717,37 @@ pub fn get(sh: &Shared, wanted: Option<&str>) -> Value {
     out
 }
 
+/// Les dernières parties d'un autre joueur, lues dans le client et jamais gardées sur le PC. Vingt suffisent :
+/// elles arrivent en 2 s (200 en prennent 17), et le client redonne ensuite cette même réponse pendant 5 minutes.
+/// Un de tes comptes est déjà sur le PC : il s'affiche tel quel.
+pub fn visit(sh: &Shared, api: Option<&dyn Api>, puuid: &str) -> Option<Value> {
+    if !visible(puuid) {
+        return None;
+    }
+    if known(&dir(sh)).iter().any(|a| a.puuid == puuid) {
+        return Some(get(sh, Some(puuid)));
+    }
+    let api = api?;
+    let path = format!("/lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19");
+    let list = api.get_patient(&path).ok()??;
+    let queues = cached_queues(sh, api);
+    let games: Vec<Value> = list["games"]["games"].as_array()?.iter().filter_map(|g| game(g, &queues)).collect();
+    let stats = api.get(&format!("/lol-ranked/v1/ranked-stats/{puuid}")).ok().flatten().unwrap_or_default();
+    let who = api.get(&format!("/lol-summoner/v2/summoners/puuid/{puuid}")).ok().flatten().unwrap_or_default();
+    let rank = |queue: &str| {
+        let r = Rank::from(&stats["queueMap"][queue]);
+        if r.tier.is_empty() { Value::Null } else { r.to_json() }
+    };
+    Some(json!({
+        "live": false,
+        "loading": false,
+        "account": { "puuid": puuid, "name": who["gameName"].as_str().unwrap_or("") },
+        "accounts": [],
+        "ranks": { "solo": rank("RANKED_SOLO_5x5"), "flex": rank("RANKED_FLEX_SR") },
+        "games": games,
+    }))
+}
+
 /// Files de jeu LCU mises en cache pour toute la session (~100 Ko économisés à chaque appel).
 pub fn cached_queues(sh: &Shared, api: &dyn Api) -> std::sync::Arc<Value> {
     if let Some(q) = sh.lock().queues_cache.clone() {
@@ -721,8 +811,7 @@ pub fn detail(sh: &Shared, api: Option<&(dyn Api + Sync)>, id: i64, wanted: Opti
 /// Rang actuel d'un joueur (le client ne garde pas celui du jour de la partie). `{}` : non classé ;
 /// rien : le client n'a pas répondu.
 fn player_rank(api: &dyn Api, puuid: &str, queue: &str) -> Option<Value> {
-    // Bot, ou joueur caché par Riot.
-    if !valid_puuid(puuid) || puuid.bytes().all(|c| c == b'0' || c == b'-') {
+    if !visible(puuid) {
         return Some(json!({}));
     }
     let stats = api.get(&format!("/lol-ranked/v1/ranked-stats/{puuid}")).ok()?.unwrap_or_default();
@@ -896,6 +985,11 @@ fn valid_puuid(p: &str) -> bool {
     (8..=100).contains(&p.len()) && p.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
 
+/// Un vrai joueur : ni un bot, ni quelqu'un que Riot cache.
+pub fn visible(puuid: &str) -> bool {
+    valid_puuid(puuid) && !puuid.bytes().all(|c| c == b'0' || c == b'-')
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
@@ -962,7 +1056,7 @@ mod tests {
                 "stats": { "kills": id, "deaths": 2, "assists": 3, "totalMinionsKilled": 100, "neutralMinionsKilled": 20,
                     "totalDamageDealtToChampions": 28576 } });
             Ok(match path {
-                "/lol-match-history/v1/games/7" => Some(json!({ "queueId": 440,
+                "/lol-match-history/v1/games/7" => Some(json!({ "gameId": 7, "queueId": 440,
                     "participants": [player(1, 100, 875), player(2, 200, 59), player(3, 200, 122)],
                     "participantIdentities": [
                         { "participantId": 2, "player": { "puuid": ME, "gameName": "Moi", "tagLine": "EUW" } },
@@ -1004,6 +1098,23 @@ mod tests {
         // Vue depuis l'autre compte, les équipes s'inversent.
         assert_eq!(detail(&sh, None, 7, Some(FOE), true).unwrap()["players"][0]["me"], true);
         assert!(detail(&sh, None, 8, Some(ME), true).is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn partie_finie_ajoutee_seule_tout_de_suite() {
+        let root = std::env::temp_dir().join(format!("afk-pick-seule-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let sh = Shared::new(root.join("config.json"));
+        with_account(&dir(&sh), ME, |acc| acc["games"] = json!([{ "id": 6, "at": -1 }]));
+        // Pas encore dans le client.
+        assert!(!one(&Fake { ranked: true }, &sh, ME, 8));
+        assert!(one(&Fake { ranked: true }, &sh, ME, 7));
+        let games = read(&file(&dir(&sh), ME))["games"].clone();
+        // Mon champion et mes chiffres, pas ceux du premier joueur de la partie.
+        assert_eq!((&games[0]["id"], &games[1]["id"]), (&json!(7), &json!(6)));
+        assert_eq!((&games[0]["champ"], &games[0]["k"]), (&json!(59), &json!(2)));
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1064,6 +1175,29 @@ mod tests {
         assert_eq!((pull(&api, &sh, ME, false), next()), (Ok(true), 0));
         forget();
         assert_eq!((pull(&api, &sh, ME, true), count(), next()), (Ok(true), 281, 200));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn parties_d_un_autre_joueur_sans_rien_garder() {
+        const OTHER: &str = "1f2e3d4c-5b6a-5978-8a9b-0c1d2e3f4a5b";
+        const MINE: &str = "un-autre-de-mes-comptes";
+        let root = std::env::temp_dir().join(format!("afk-pick-visite-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let sh = Shared::new(root.join("config.json"));
+        let api = Pages { total: 230.into(), cache: None.into() };
+        let v = visit(&sh, Some(&api), OTHER).unwrap();
+        assert_eq!((v["games"].as_array().unwrap().len(), &v["games"][0]["id"]), (20, &json!(230)));
+        assert_eq!((&v["account"]["puuid"], &v["ranks"]["solo"]), (&json!(OTHER), &json!(null)));
+        assert!(!file(&dir(&sh), OTHER).exists());
+        assert!(!known(&dir(&sh)).iter().any(|a| a.puuid == OTHER));
+        // League fermé, bot ou joueur caché : rien. Un de mes comptes : ce qui est gardé.
+        assert!(visit(&sh, None, OTHER).is_none());
+        assert!(visit(&sh, Some(&api), "00000000-0000-0000-0000-000000000000").is_none());
+        assert!(visit(&sh, Some(&api), "../../config").is_none());
+        with_account(&dir(&sh), MINE, |acc| acc["games"] = json!([{ "id": 5 }]));
+        assert_eq!(visit(&sh, None, MINE).unwrap()["games"], json!([{ "id": 5 }]));
         let _ = std::fs::remove_dir_all(&root);
     }
 

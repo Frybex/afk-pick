@@ -22,6 +22,7 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
 - Pour chaque rôle, tes champions **du préféré au moins préféré** : glisse les portraits pour changer l'ordre. S'il est banni ou pris, on passe au suivant.
   Le bouton **+** en ajoute un, la croix sur un portrait le retire.
 - Si le jeu te met à un autre rôle (autofill), AFK Pick prend dans tes champions du rôle 1, puis du rôle 2.
+- **Skin** : clique sur le portrait du champion affiché, ou clic droit sur n'importe lequel. AFK Pick met ce skin une fois le champion verrouillé.
 - **Sorts et runes** : sous le nom du champion. Clique pour les changer. Sans choix de ta part, les runes sont les premières
   recommandées par le jeu et les sorts restent ceux du client.
 - **Bans** : dans l'ordre. Si le premier est déjà banni ou qu'un allié veut le jouer, il passe au suivant : mets-en 2 ou 3.
@@ -31,9 +32,12 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
 - **Amis** : invite, rejoins un groupe, range tes amis dans des dossiers.
 
 Quand la sélection commence, AFK Pick l'affiche en entier : bans, champions, échanges, skins, chromas, sorts et runes, et le banc en ARAM.
-À la fin de la partie, l'historique s'ouvre sur la partie que tu viens de jouer.
+À la fin de la partie, AFK Pick te propose de rendre honneur aux joueurs, puis l'historique s'ouvre sur la partie que tu viens de jouer.
+Dans une partie ouverte, clique sur un joueur pour voir ses 20 dernières parties ; **Retour** te ramène à la tienne.
 
 **Cacher le launcher LoL** ferme la fenêtre de League, qui continue de tourner derrière. **Ouvrir League** la rouvre et éteint l'interrupteur : rallume-le pour la recacher.
+Launcher caché, AFK Pick joue lui-même les sons de League : partie trouvée, ton tour de bannir, bans, choix, voix du champion verrouillé, échanges.
+Dans les réglages, **Sons** les coupe ou règle leur volume. Quand la partie se charge et que tu n'es plus devant ton PC, un son te rappelle aussi.
 
 **Changer de compte** (clique sur ton nom) : AFK Pick ferme League, te déconnecte et affiche le
 Riot Client ; dès que tu es connecté à l'autre compte, League s'ouvre tout seul.
@@ -75,4 +79,4 @@ cargo test --release
 cargo build --release          # target\release\afk-pick.exe (lance-le avec --here pour sauter l'installation)
 ```
 
-Les polices Inter, Cinzel et Barlow Condensed (`assets/*.woff2`) sont sous licence SIL Open Font License 1.1, voir `assets/INTER-OFL.txt`, `assets/CINZEL-OFL.txt` et `assets/BARLOW-OFL.txt`. Les logos des rôles sont ceux du jeu (copie publique de CommunityDragon), rangés dans le programme. Aucun son n'est fourni : celui du rappel est téléchargé une fois depuis cette même copie publique des fichiers du jeu, et appartient à Riot Games.
+Les polices Inter, Cinzel et Barlow Condensed (`assets/*.woff2`) sont sous licence SIL Open Font License 1.1, voir `assets/INTER-OFL.txt`, `assets/CINZEL-OFL.txt` et `assets/BARLOW-OFL.txt`. Les logos des rôles sont ceux du jeu (copie publique de CommunityDragon), rangés dans le programme. Aucun son n'est fourni : ils sont téléchargés une fois depuis cette même copie publique des fichiers du jeu, et appartiennent à Riot Games.

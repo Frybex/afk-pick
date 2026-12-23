@@ -5,7 +5,7 @@ use serde_core::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAc
 use serde_json::{Map, Value};
 
 /// Champs gardés pour chaque grosse réponse du client (début de l'adresse, champs à tous les niveaux).
-const KEEP: [(&str, &[&str]); 10] = [
+const KEEP: [(&str, &[&str]); 11] = [
     (
         "/lol-match-history/",
         &[
@@ -29,6 +29,7 @@ const KEEP: [(&str, &[&str]); 10] = [
         "/lol-game-data/assets/v1/champions/",
         &["id", "name", "skins", "splashPath", "tilePath", "chromas", "chromaPath", "colors"],
     ),
+    ("/lol-champions/v1/inventories/", &["id", "disabled", "ownership", "owned", "rental", "rented", "chromas"]),
     (
         "/lol-champ-select/v1/skin-carousel-skins",
         &["id", "name", "unlocked", "disabled", "childSkins", "colors"],

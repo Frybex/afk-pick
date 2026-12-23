@@ -6,6 +6,7 @@ description = "Accepte la file et choisit ton champion tout seul dans League of 
 license = "MIT"
 
 [dependencies]
+lewton = "0.10.2"
 serde_core = "1"
 serde_json = "1"
 tao = "0.38"

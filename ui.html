@@ -66,6 +66,10 @@ img[src^="/icon/"]{object-view-box:inset(7%)}
 .row .n{position:absolute;left:0;bottom:0;min-width:24px;height:24px;border-radius:0 9px 0 14px;background:rgb(var(--k)/.9);font:700 15px/24px Inter;text-align:center}
 .row .rm{display:none;position:absolute;right:-8px;top:-8px;width:28px;height:28px;border-radius:50%;background:linear-gradient(#fdf0cf,#d9b26a);color:#2c1908;box-shadow:0 3px 8px rgb(0 0 0/.6);place-items:center;cursor:pointer}
 .row .rm svg{width:16px;height:16px;stroke-width:2.6}.row button:hover .rm{display:grid}.row .drop{box-shadow:0 0 0 3px #14b8aa}
+/* Le portrait du champion affiché s'assombrit au survol, un crayon au milieu : un clic ouvre ses skins. */
+.row .ed{position:absolute;inset:0;border-radius:14px;display:grid;place-items:center;color:#fff;background:rgb(0 0 0/.58);opacity:0;transition:opacity .12s}.row .ed svg{width:28px;height:28px}.row button:hover .ed,.row button:focus-visible .ed{opacity:1}
+.row .n{transition:opacity .12s}.row button:hover:has(.ed) .n,.row button:focus-visible:has(.ed) .n{opacity:0}
+.row img[src^="/tile/"]{object-view-box:inset(6% 20% 34% 20%)}
 .row .add{background:linear-gradient(180deg,rgb(255 255 255/.17),rgb(255 255 255/.07));box-shadow:inset 0 1px 0 rgb(255 255 255/.24),0 8px 18px rgb(0 0 0/.35);display:grid;place-items:center}
 .row .add svg{width:28px;height:28px}
 /* Au hasard : l'image se partage entre les champions de la liste, sans numéros ni préféré. */
@@ -209,8 +213,14 @@ button.mode{color:#d3c7bd}button.mode:hover,button.mode.op{color:#fff}
 .pan.tall{top:104px}
 .o{width:100%;min-height:60px;display:flex;align-items:center;justify-content:space-between;gap:20px;font-weight:600;font-size:19px;text-align:left}
 .o[aria-checked=false],.o.dim{color:#bdb2a9}
-.o .bt2{height:44px;padding:0 18px;border-radius:11px;font-weight:600;font-size:18px;color:#fbf3ea;background:linear-gradient(180deg,rgb(255 255 255/.2),rgb(255 255 255/.1));box-shadow:inset 0 1px 0 rgb(255 255 255/.25)}
+.bt2{height:44px;padding:0 18px;border-radius:11px;font-weight:600;font-size:18px;color:#fbf3ea;background:linear-gradient(180deg,rgb(255 255 255/.2),rgb(255 255 255/.1));box-shadow:inset 0 1px 0 rgb(255 255 255/.25)}
 .big{padding:6px 0 14px}.big .o{min-height:50px}.big .seg{width:100%}.big .seg button{flex:1;padding:0;height:42px}
+.vol{display:grid;grid-template-columns:1fr 110px;align-items:center;gap:8px 20px;padding:12px 0 14px;font-weight:600;font-size:19px}.vol b{font-weight:600;color:#f1cf8c;text-align:right;font-variant-numeric:tabular-nums}.vol .bt2{padding:0}
+.vol.no{color:#bdb2a9}.vol.no b,.vol.no input,.vol :disabled{opacity:.45;cursor:default}
+.vol input{appearance:none;width:100%;height:44px;margin:0;background:none;outline:0;cursor:pointer}
+.vol input::-webkit-slider-runnable-track{height:12px;border-radius:6px;background:linear-gradient(180deg,#fdf0cf,#d9b26a) 0/calc(13px + (100% - 26px)*var(--v)) 100% no-repeat,linear-gradient(#0b0b0e,#2b2a2f);box-shadow:inset 0 2px 5px rgb(0 0 0/.35),0 1px 0 rgb(255 255 255/.14)}
+.vol input::-webkit-slider-thumb{appearance:none;width:26px;height:26px;margin-top:-7px;border-radius:50%;background:linear-gradient(#fffdf5,#dfd2b2);box-shadow:0 2px 5px rgb(0 0 0/.55)}
+.vol input:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px rgb(255 255 255/.4)}
 .mo{display:grid;grid-template-columns:1fr 116px 116px;align-items:center;height:48px;font-weight:600;font-size:18px}
 .mo.h{color:#f1cf8c;font:600 17px Cinzel;height:46px}.mo.h span+span{text-align:center}
 .ck{width:44px;height:44px;margin:auto;display:grid;place-items:center}
@@ -222,19 +232,25 @@ button.mode{color:#d3c7bd}button.mode:hover,button.mode.op{color:#fff}
 #w.sel .sh{inset:0;width:auto;height:auto;transform:none;background:linear-gradient(0deg,rgb(var(--k)) 90px,rgb(var(--k)/.85) 260px,rgb(var(--k)/0) 520px),linear-gradient(180deg,rgb(var(--k)/.92) 60px,rgb(var(--k)/.5) 130px,rgb(var(--k)/0) 230px),linear-gradient(90deg,rgb(var(--k)/.94) 180px,rgb(var(--k)/.5) 400px,rgb(var(--k)/0) 620px),linear-gradient(270deg,rgb(var(--k)/.94) 120px,rgb(var(--k)/.5) 330px,rgb(var(--k)/0) 540px)}
 .haut{left:0;right:0;top:0;height:54px;display:flex;align-items:center;padding:0 18px 0 28px;gap:6px;z-index:6}
 .haut .logo{width:28px;height:28px;margin-right:20px}.haut i{flex:1}.haut .ic{width:40px;height:44px;display:grid;place-items:center;opacity:.8}.haut .ic:hover{opacity:1}.haut .sep{flex:none;width:12px}
-.bn{width:38px;height:38px;border-radius:8px;flex:none;background:rgb(255 255 255/.07);box-shadow:inset 0 2px 5px rgb(0 0 0/.45);overflow:hidden}.bn img{width:38px;height:38px;filter:grayscale(1) brightness(1.05)}
+/* Les bans de chaque équipe, au-dessus de son premier joueur, du début à la fin */
+.bans{left:28px;top:76px;max-width:460px;display:flex;gap:8px;z-index:3}.bans.en{left:auto;right:28px}
+.bn{width:54px;height:54px;border-radius:10px;flex:0 1 54px;background:rgb(255 255 255/.07);box-shadow:inset 0 2px 5px rgb(0 0 0/.45);overflow:hidden}.bn img{width:54px;height:54px;filter:grayscale(1) brightness(1.05)}
+.bn.x{animation:bnin .28s cubic-bezier(.22,1,.36,1) backwards}@keyframes bnin{from{opacity:0;transform:scale(1.35)}}
+/* Le moment : rouge pendant les bans, doré à ton tour. Trois battements quand c'est à toi, puis la lueur reste. */
+.aura{inset:0;pointer-events:none;z-index:2;--a:229 50 58;box-shadow:inset 0 0 130px rgb(var(--a)/.24)}.aura.moi{box-shadow:inset 0 0 0 3px rgb(var(--a)/.75),inset 0 0 180px rgb(var(--a)/.42);animation:bat .7s ease-in-out 3}.aura.or{--a:241 190 100}.aura.or.moi{box-shadow:inset 0 0 0 3px rgb(var(--a)/.7),inset 0 0 170px rgb(var(--a)/.34)}
+@keyframes bat{50%{opacity:.15}}
 /* Ton équipe à gauche, les adversaires à droite, comme dans League */
-.lm{left:0;width:390px;height:96px;text-align:left;border-radius:0 14px 14px 0!important;background:linear-gradient(90deg,color-mix(in srgb,rgb(var(--k)) 86%,#fff),color-mix(in srgb,rgb(var(--k)) 93%,#fff) 70%,rgb(var(--k)/.7));z-index:3}
-.lm.en{left:auto;right:0;width:290px;border-radius:14px 0 0 14px!important;background:linear-gradient(270deg,color-mix(in srgb,rgb(var(--k)) 86%,#fff),color-mix(in srgb,rgb(var(--k)) 93%,#fff) 70%,rgb(var(--k)/.7))}
+.lm{left:0;width:430px;height:96px;text-align:left;border-radius:0 14px 14px 0!important;background:linear-gradient(90deg,color-mix(in srgb,rgb(var(--k)) 86%,#fff),color-mix(in srgb,rgb(var(--k)) 93%,#fff) 70%,rgb(var(--k)/.7));z-index:3}
+.lm.en{left:auto;right:0;border-radius:14px 0 0 14px!important;background:linear-gradient(270deg,color-mix(in srgb,rgb(var(--k)) 86%,#fff),color-mix(in srgb,rgb(var(--k)) 93%,#fff) 70%,rgb(var(--k)/.7))}
 .fd{position:absolute;inset:0;overflow:hidden;border-radius:inherit}.lm .fa{position:absolute;max-width:none;height:250px;top:-28px;left:-138px;-webkit-mask:linear-gradient(90deg,#000 63%,#0000 73%);mask:linear-gradient(90deg,#000 63%,#0000 73%)}
 .lm.en .fa{left:auto;right:-138px;-webkit-mask:linear-gradient(270deg,#000 63%,#0000 73%);mask:linear-gradient(270deg,#000 63%,#0000 73%)}
 /* Trois états : verrouillé en couleur, en train de choisir en doré et plus large, pas encore son tour en gris */
 .lm.vid,.lm.pre{background:linear-gradient(90deg,color-mix(in srgb,rgb(var(--k)) 92%,#fff),color-mix(in srgb,rgb(var(--k)) 96%,#fff) 70%,rgb(var(--k)/.6))}.lm.en.vid{background:linear-gradient(270deg,color-mix(in srgb,rgb(var(--k)) 92%,#fff),rgb(var(--k)/.6))}
 .lm.pre .fa{filter:grayscale(1) brightness(.42)}.lm.pre b,.lm.vid b{color:#b9aea4}.lm.pre small,.lm.vid small{color:#a89d94}.lm.pre .tx2 .ri,.lm.vid .tx2 .ri{opacity:.65}.tx2 b i{font-style:normal;font-weight:500}
-.lm.tour{width:420px;z-index:4;background:linear-gradient(90deg,color-mix(in srgb,rgb(var(--k)) 52%,#d9a94e),color-mix(in srgb,rgb(var(--k)) 74%,#d9a94e))!important;box-shadow:0 0 0 2px #f1cf8c,0 10px 26px rgb(0 0 0/.5)}.lm.en.tour{width:320px}
+.lm.tour{width:460px;z-index:4;background:linear-gradient(90deg,color-mix(in srgb,rgb(var(--k)) 52%,#d9a94e),color-mix(in srgb,rgb(var(--k)) 74%,#d9a94e))!important;box-shadow:0 0 0 2px #f1cf8c,0 10px 26px rgb(0 0 0/.5)}#w.bans-on .lm.tour{background:linear-gradient(90deg,color-mix(in srgb,rgb(var(--k)) 58%,#e5484d),color-mix(in srgb,rgb(var(--k)) 80%,#e5484d))!important;box-shadow:0 0 0 2px #ff7a7d,0 10px 26px rgb(0 0 0/.5)}#w.bans-on .lm.tour b{color:#ffd9d6}
 .lm.tour .fa{filter:none}.lm.tour b{color:#ffe3a6;font-weight:700}.lm.tour small{color:#fbf3ea}.lm.tour .tx2 .ri{opacity:1}
 .lm.me:not(.tour) b,.lm.me:not(.tour) small{color:#f1cf8c}
-.tx2{position:absolute;left:186px;right:64px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;gap:5px;text-shadow:0 1px 6px rgb(0 0 0/.7)}.lm.me .tx2{right:14px}.lm.tour:not(.me):not(.en) .tx2{right:78px}.lm.en .tx2{left:14px;right:186px;text-align:right}
+.tx2{position:absolute;left:194px;right:62px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;gap:5px;text-shadow:0 1px 6px rgb(0 0 0/.7)}.lm.me .tx2{right:14px}.lm.en .tx2{left:14px;right:200px;align-items:flex-end}.tx2>*{max-width:100%}.tx2 b.lg{font-size:16px}
 .tx2 b{font:600 19px/24px Inter;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tx2 small{display:flex;align-items:center;gap:7px;font:500 16px/20px Inter;color:#d3c7bd}.tx2 small span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tx2 .ri{width:20px;height:20px;flex:none}
 .lm .ex{position:absolute;top:31px;right:16px;width:38px;height:34px;border-radius:10px;display:grid;place-items:center;background:linear-gradient(180deg,rgb(255 255 255/.26),rgb(255 255 255/.13));box-shadow:inset 0 1px 0 rgb(255 255 255/.3),0 3px 8px rgb(0 0 0/.4)}.lm .ex svg{width:21px;height:21px;stroke-width:2}
 button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#fdf0cf,#d9b26a)}button.lm:hover .fa{filter:brightness(1.12)}button.lm:focus-visible{outline-offset:-3px}
@@ -245,7 +261,7 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 .et{left:500px;width:600px;top:22px;text-align:center;z-index:5;display:flex;flex-direction:column;align-items:center}
 .et span{font:600 21px/28px Inter;white-space:nowrap;text-shadow:0 1px 8px rgb(0 0 0/.7)}
 .et b{font:800 66px/62px Barlow;font-variant-numeric:tabular-nums;color:transparent;background:linear-gradient(#fff8e6 16%,#f0d090 60%,#d19e4b 86%);-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 3px 0 rgb(0 0 0/.5));margin-top:2px}
-.et.app b{background-image:linear-gradient(#e2fffb 16%,#5fe0d2 60%,#14a89b 86%)}
+.et.app b{background-image:linear-gradient(#e2fffb 16%,#5fe0d2 60%,#14a89b 86%)}#w.bans-on .et b{background-image:linear-gradient(#ffe9e6 16%,#ff8a86 60%,#d9363e 86%)}
 /* Tous les champions */
 /* La file, sur l'accueil : le champion s'assombrit, le temps prend le dessus */
 #w.file .bg{filter:brightness(.45) saturate(.8)}#w.file.ban .bg{filter:grayscale(1) brightness(.35)}
@@ -274,11 +290,16 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 #w.sel .kit{top:812px;height:50px;gap:10px}#w.sel .kit>button{height:50px}#w.sel .bar{height:50px}#w.sel .bar .sp img,#w.sel .bar .vide{width:36px;height:36px}#w.sel .bar .sp:first-child{padding-left:7px}#w.sel .kit .ru{font-size:17px}#w.sel .kit .ru img{width:32px;height:32px}#w.sel .kit .tx{font-size:17px}
 #w.sel p.hint{top:822px;width:auto;white-space:nowrap}
 .go:disabled{cursor:default;color:#d8cdc3;background:color-mix(in srgb,rgb(var(--k)) 84%,#fff);box-shadow:inset 0 2px 5px rgb(0 0 0/.45);filter:none;transform:none}
+#w.sel.ban .go:not(:disabled){--or:#ff9c98;color:#fff;background:linear-gradient(180deg,#f0686b,#d23c44 60%,#b52a34)}#w.sel.ban .go:not(:disabled):hover{background:linear-gradient(180deg,#f67d7f,#de4a51 60%,#c2343e)}#w.sel.ban .row .on{box-shadow:0 0 0 3px #ff7a7d,0 8px 18px rgb(0 0 0/.45)}
+/* Seul en bas à droite, comme « Automatique » sur l'accueil : AFK Pick agit à ta place, ou pas */
+.vr{right:44px;bottom:48px;height:44px;display:flex;align-items:center;gap:16px;white-space:nowrap;font-weight:600;font-size:18px;text-shadow:0 1px 8px rgb(0 0 0/.7);z-index:3}.vr[aria-checked=false]{color:#c5b8ad}.vr:hover{color:#fff}
+/* Avant de verrouiller : sorts et runes sous ta liste, puis un seul bouton */
+#w.sel:not(.fin) .kit{top:726px}#w.sel:not(.fin):not(.ban) .agir{top:800px}#w.sel:not(.fin) :is(.spells,.runes){bottom:186px}#w.sel.ban p.hint{top:804px}
 .b9{min-width:0;padding:0 22px;border-radius:12px;font-weight:700;font-size:18px;background:linear-gradient(180deg,rgb(255 255 255/.26),rgb(255 255 255/.13));box-shadow:inset 0 1px 0 rgb(255 255 255/.25),0 8px 20px rgb(0 0 0/.35)}.b9:hover{background:linear-gradient(180deg,rgb(255 255 255/.34),rgb(255 255 255/.2))}
 /* Champion verrouillé et chromas */
 #w.sel.fin .nom{top:492px}
 .skn{left:500px;width:600px;top:566px;text-align:center;font:600 20px/28px Inter;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 8px rgb(0 0 0/.7)}
-.chrs{left:50%;transform:translateX(-50%);top:600px;max-width:800px;height:46px;display:flex;align-items:center;gap:9px;padding:4px;overflow:auto hidden;scrollbar-width:none}
+.chrs{left:50%;transform:translateX(-50%);top:600px;max-width:700px;height:46px;display:flex;align-items:center;gap:9px;padding:4px;overflow:auto hidden;scrollbar-width:none}
 .chr{flex:none;width:34px;height:34px;border-radius:50%;padding:0}.chr i{display:block;width:34px;height:34px;border-radius:50%;box-shadow:inset 0 0 0 2px rgb(255 255 255/.28),0 5px 12px rgb(0 0 0/.45)}
 .chr:hover{box-shadow:0 0 0 3px rgb(255 255 255/.75)}.chr.on,.chr.on:hover{box-shadow:0 0 0 3px #f1cf8c}
 .chv{left:664px;top:184px;width:272px;height:304px;pointer-events:none;z-index:2}.chv img{width:272px;height:304px}
@@ -286,8 +307,17 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 .sk{position:absolute;bottom:0;height:116px;filter:drop-shadow(0 0 0 #000)}.sk>span{position:absolute;inset:0;overflow:hidden}.sk>span>span{position:absolute;inset:0;overflow:hidden}
 .sk img{position:absolute;max-width:none;filter:brightness(.72);transition:filter .12s}.sk:hover img{filter:none}
 .sk.on{height:140px;z-index:2}.sk.on img{filter:none}.sk.on>span{background:linear-gradient(180deg,#fdf0cf,#d9b26a)}.sk.on>span>span{inset:3px 3px 0}
+/* Choisir un skin sur l'accueil : l'illustration en grand, les skins en bas */
+#w.skm .sh{background:radial-gradient(ellipse 560px 170px at 100% 0,rgb(var(--k)/.85) 25%,rgb(var(--k)/0)),linear-gradient(90deg,rgb(var(--k)) 160px,rgb(var(--k)/.6) 300px,rgb(var(--k)/0) 560px),linear-gradient(0deg,rgb(var(--k)) 60px,rgb(var(--k)/.8) 200px,rgb(var(--k)/0) 420px)}
+#w.skm .bg{transition:filter .18s}#w.skm.ch-on .bg{filter:brightness(.3) saturate(.7) blur(6px)}
+#w.skm h1{top:482px}#w.skm .hint{top:640px;width:700px}
+#w.skm .skn{left:72px;width:900px;top:584px;text-align:left;font-size:22px}
+#w.skm .chrs{left:68px;transform:none;top:624px;max-width:1100px}
+#w.skm .sks{left:72px;transform:none;bottom:56px;max-width:1196px}
+.fini{right:72px;bottom:56px;width:220px}
+@media(prefers-reduced-motion:reduce){#w.skm .bg{transition:none}}
 /* Échange : les boutons s'ouvrent à côté de l'allié touché */
-.ech{left:434px;width:max-content;min-width:284px;height:96px;display:flex;flex-direction:column;justify-content:center;gap:8px;z-index:7}
+.ech{left:474px;width:max-content;min-width:284px;height:96px;display:flex;flex-direction:column;justify-content:center;gap:8px;z-index:7}
 .eb{width:100%;height:44px;padding:0 16px 0 7px;border-radius:12px;display:flex;align-items:center;gap:12px;font-weight:600;font-size:17px;white-space:nowrap;background:linear-gradient(180deg,color-mix(in srgb,rgb(var(--k)) 70%,#fff),color-mix(in srgb,rgb(var(--k)) 80%,#fff));box-shadow:inset 0 1px 0 rgb(255 255 255/.28),0 6px 16px rgb(0 0 0/.5)}button.eb:hover{background:color-mix(in srgb,rgb(var(--k)) 62%,#fff)}
 .eb.c{justify-content:center;padding:0}.eb.ev{color:#f1cf8c;background:color-mix(in srgb,rgb(var(--k)) 92%,#fff)}
 .ech .duo{gap:6px}.ech .duo svg{width:16px;height:16px}.ech .duo .tk{width:30px;height:30px;border-radius:8px}.ech .duo .tk .ri{width:18px;height:18px}.ech .duo .tk b{font-size:17px}
@@ -306,7 +336,7 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 /* ARAM */
 .banc{left:50%;transform:translateX(-50%);top:126px;display:flex;gap:10px}.banc button{border-radius:14px;box-shadow:0 8px 18px rgb(0 0 0/.45)}.banc img{width:52px;height:52px;border-radius:14px}.banc button:hover img{box-shadow:0 0 0 3px #f1cf8c}
 .kit .tx:disabled{color:#b9aea4;cursor:default}
-@media(prefers-reduced-motion:reduce){.lm,.lm *,#w.sel .bg{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){.lm,.lm *,.bn,.aura,#w.sel .bg{animation:none!important;transition:none!important}}
 /* ---------- Amis et groupe ---------- */
 .av{width:44px;height:44px;border-radius:50%;flex:none}
 .grp{left:72px;bottom:154px;display:flex;align-items:flex-start;gap:12px}
@@ -323,54 +353,61 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 .amh h2{font:600 19px/1 Cinzel;color:#f1cf8c}.amh .acnt{font:600 17px/1 Inter;font-variant-numeric:tabular-nums;color:#d3c7bd;padding-top:1px}
 .amh svg.i{margin-left:auto;color:#d3c7bd;flex:none;transition:transform .16s ease-out}.amcol.open .amh svg.i{transform:rotate(180deg)}
 .amp{padding:0 18px 8px 20px}.amp2{display:grid;grid-template-rows:0fr;transition:grid-template-rows .16s ease-out}.amcol.tall .amp2{grid-template-rows:1fr}.amp2>div{overflow:hidden;min-height:0}
-.am.sm{height:48px;gap:11px;padding-right:0;font-size:17px}.am.sm .av{width:36px;height:36px}.am.sm button{height:34px;padding:0 12px;border-radius:10px;font-size:17px}
+.am.sm{height:48px;gap:11px;padding-right:0;font-size:17px}.am.sm .av{width:36px;height:36px}.am.sm button:not(.qui){height:34px;padding:0 12px;border-radius:10px;font-size:17px}
 .videA{padding:2px 20px 16px;font:500 17px/22px Inter;color:#d3c7bd}
 .amb{flex:1;min-height:0;display:flex;flex-direction:column;padding:4px 8px 0 20px}
 .amcol .inv{position:static;width:auto;margin:12px 14px 2px;padding:12px;border-radius:13px;box-shadow:inset 0 1px 0 rgb(255 255 255/.2);background:rgb(255 255 255/.1);flex:none}
 .amcol .inv>div:first-child{gap:11px;font-size:18px;line-height:23px;margin-bottom:10px}.amcol .inv .av{width:44px;height:44px}.amcol .inv .ouin{gap:8px}.amcol .inv .ouin button{height:42px;font-size:17px}
 .amcol.open .tg1{margin:0 10px 10px 0}.amcol.open .tg1 .am{height:50px}.amcol.open .tg1 .av{width:40px;height:40px}
-.amhd{position:relative;flex:none}.amhd .bd{position:absolute;right:50px;top:7px;width:auto;height:36px;padding:0 13px;border-radius:10px}
-.amcol.open .amb{padding-left:18px}.amcol.open .lis .am{height:52px;gap:10px}.amcol.open .lis .av{width:38px;height:38px}.amcol.open .lis .am button{padding:0 12px}.amcol.open .df{max-width:116px}
+.amhd{flex:none}
+.amcol.open .amb{padding-left:18px}.amcol.open .lis .am{height:52px;gap:10px}.amcol.open .lis .av{width:38px;height:38px}.amcol.open .lis .am button:not(.qui){padding:0 12px}.amcol.open .lis .qui{gap:10px}
 /* Panneau flottant (Historique et Réglages) */
 .amis{right:24px;top:70px;bottom:24px;width:400px;padding:18px 8px 0 18px;display:flex;flex-direction:column;z-index:9}
 .amis .top,.amcol .top{display:flex;gap:8px;margin:0 10px 0 0;height:50px;flex:none}
 .amis .top input,.amcol .top input{flex:1;min-width:0;height:50px;border:0;border-radius:12px;padding:0 14px;font:500 17px Inter;color:#fff;background:rgb(0 0 0/.3);box-shadow:inset 0 2px 5px rgb(0 0 0/.45);outline-offset:0}.amis .top input::placeholder,.amcol .top input::placeholder{color:#c5b8ad}
-.bd,.bnw{height:50px;border-radius:12px;font-weight:600;font-size:17px;background:linear-gradient(180deg,rgb(255 255 255/.22),rgb(255 255 255/.1));box-shadow:inset 0 1px 0 rgb(255 255 255/.25),0 3px 8px rgb(0 0 0/.25)}.bd:hover,.bnw:hover{background:linear-gradient(180deg,rgb(255 255 255/.34),rgb(255 255 255/.2))}
-.bd{width:108px;flex:none}.bnw{flex:1;min-width:0}
-.bd.oui{font-weight:700;color:#2c1908;background:linear-gradient(180deg,#fdf0cf,#d9b26a);box-shadow:inset 0 1px 0 #fffaf0,0 4px 10px rgb(0 0 0/.35)}.bd.oui:hover{filter:brightness(1.06)}
-.am{height:58px;display:flex;align-items:center;gap:12px;padding-right:10px;font-weight:600;font-size:18px}.am>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.am em{font:500 17px Inter;color:#d3c7bd;flex:none}
-.am button,.bq{height:40px;padding:0 14px;border-radius:11px;font-weight:600;font-size:17px;flex:none;background:linear-gradient(180deg,rgb(255 255 255/.22),rgb(255 255 255/.1));box-shadow:inset 0 1px 0 rgb(255 255 255/.25),0 3px 8px rgb(0 0 0/.25)}.am button:hover,.bq:hover{background:linear-gradient(180deg,rgb(255 255 255/.34),rgb(255 255 255/.2))}
-.am.hl .av{filter:grayscale(1) brightness(.6)}.am.hl>span{color:#bdb2a9}
-.am[draggable=true]{cursor:grab}.am.drag{opacity:.42}
+.am{height:58px;display:flex;align-items:center;gap:12px;padding-right:10px;font-weight:600;font-size:18px}.am>span,.qui>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.am em{font:500 17px Inter;color:#d3c7bd;flex:none}
+.am button:not(.qui),.bq{height:40px;padding:0 14px;border-radius:11px;font-weight:600;font-size:17px;flex:none;background:linear-gradient(180deg,rgb(255 255 255/.22),rgb(255 255 255/.1));box-shadow:inset 0 1px 0 rgb(255 255 255/.25),0 3px 8px rgb(0 0 0/.25)}.am button:not(.qui):hover,.bq:hover{background:linear-gradient(180deg,rgb(255 255 255/.34),rgb(255 255 255/.2))}
+.am.hl .av{filter:grayscale(1) brightness(.6)}.am.hl .qui>span{color:#bdb2a9}
+/* Un ami de la liste : le portrait et le nom ouvrent le menu, toute la ligne se glisse vers un dossier. */
+.qui{flex:1;min-width:0;height:100%;display:flex;align-items:center;gap:12px;text-align:left;font:inherit;color:inherit}
+.lis .db .am{padding:0 6px;border-radius:12px}.lis .db .am:hover,.lis .am.op{background:rgb(255 255 255/.08)}
+.am.drag{opacity:.42}
 .lis{flex:1;overflow:auto;scrollbar-width:none;padding:10px 0 24px 6px;margin:0 0 0 -6px;-webkit-mask:linear-gradient(#0000,#000 10px,#000 calc(100% - 40px),#0000);mask:linear-gradient(#0000,#000 10px,#000 calc(100% - 40px),#0000)}
 .lis h3{margin:18px 0 4px;font-size:19px;font-family:Cinzel;color:#f1cf8c}.lis p{margin:22px 10px 0 0;color:#e2d6cb}
-.dh{width:calc(100% - 4px);height:40px;margin:14px 4px 2px -6px;padding:0 6px;border-radius:10px;display:flex;align-items:center;gap:8px;text-align:left}.dh:first-child{margin-top:2px}.dh:hover{background:rgb(255 255 255/.08)}
+.dh{width:100%;height:40px;padding:0 6px;border-radius:10px;display:flex;align-items:center;gap:8px;text-align:left}.dh:hover,.dh.op{background:rgb(255 255 255/.08)}
 .dh .dn{font:600 19px/1 Cinzel;color:#f1cf8c;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dh .dc{font:600 17px/1 Inter;font-variant-numeric:tabular-nums;color:#d3c7bd;flex:none;padding-top:1px}
 .dh svg.i{margin-left:auto;color:#d3c7bd;flex:none;transition:transform .14s}.dh.cl svg.i{transform:rotate(-90deg)}
-.db{margin:10px 4px 4px -6px;padding:4px 6px;border-radius:12px;transition:background .12s,box-shadow .12s}.db:first-child{margin-top:0}.db .am{padding-right:0}
-.db.ddrop{background:rgb(20 184 170/.14);box-shadow:inset 0 0 0 2px #14b8aa}
-.dr{display:flex;gap:8px;align-items:center;margin:4px 0 6px}
+.db{margin:12px 4px 0 -6px;border-radius:12px;transition:background .12s,box-shadow .12s}.db:first-child{margin-top:2px}
+.dhd{position:relative}.dhd.m .dc{margin-right:46px}
+.plusd{position:absolute;right:30px;top:2px;width:40px;height:36px;border-radius:10px;display:grid;place-items:center;color:#d3c7bd}.plusd:hover,.plusd.op{color:#fff;background:rgb(255 255 255/.14)}.plusd svg{width:20px;height:20px;fill:currentColor}
+/* Pendant qu'on glisse un ami, tous les dossiers se montrent. */
+.gl .db[data-drop]{background:rgb(255 255 255/.06);box-shadow:inset 0 0 0 1px rgb(241 207 140/.45)}
+.gl .db.ddrop{background:rgb(20 184 170/.14);box-shadow:inset 0 0 0 2px #14b8aa}
 .di{flex:1;min-width:0;height:40px;border:0;border-radius:10px;padding:0 12px;font:600 17px Inter;color:#f1cf8c;background:rgb(0 0 0/.3);box-shadow:inset 0 2px 5px rgb(0 0 0/.45);outline-offset:0}.di::placeholder{color:#c5b8ad;font-weight:500}.di:focus{color:#fbf3ea}
 .di.ko{box-shadow:inset 0 0 0 2px #e56b78,inset 0 2px 5px rgb(0 0 0/.45)}
-.dfix{margin:8px 0 6px!important;line-height:32px}
-.df{max-width:154px;padding:0 10px 0 12px!important;display:flex;align-items:center;gap:4px}.df span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.df svg.i{flex:none;opacity:.85}.df.op{box-shadow:0 0 0 2px #f1cf8c}
-.newd,.delb{margin:2px 10px 8px 0;padding:12px;border-radius:13px;background:rgb(255 255 255/.09);box-shadow:inset 0 1px 0 rgb(255 255 255/.18)}
-.delb{margin:4px 0 8px}.newd .di{width:100%}.delb p{margin:0!important;font:600 17px/23px Inter;color:#fbf3ea}
-.newd .ouin,.delb .ouin{margin-top:10px;gap:8px}.newd .ouin button,.delb .ouin button{height:42px;font-size:17px}
+/* Mêmes bords que la recherche, les portraits et les boutons ; le contour doré reste dedans. */
+.dhd .di{display:block;width:calc(100% - 12px);margin:0 6px;padding:0 14px;border-radius:12px}.dhd .di,.amis .top input,.amcol .top input{outline-offset:-3px}
+.delb{margin:0 6px 4px;padding:12px;border-radius:13px;background:rgb(255 255 255/.09);box-shadow:inset 0 1px 0 rgb(255 255 255/.18)}
+.delb p{margin:0!important;font:600 17px/23px Inter;color:#fbf3ea}
+.delb .ouin{margin-top:10px;gap:8px}.delb .ouin button{height:42px;font-size:17px}
 .sup{color:#fff!important;background:linear-gradient(180deg,#c94a5a,#9e3140)!important;box-shadow:inset 0 1px 0 rgb(255 255 255/.22),0 4px 10px rgb(0 0 0/.35)!important}.sup:hover{filter:brightness(1.08)}
-.lis .err{margin:6px 4px 2px 2px!important;font:600 17px/22px Inter;color:#ffadb5}
+.lis .err{margin:6px 6px 2px!important;font:600 17px/22px Inter;color:#ffadb5}
 .dveil{position:absolute;inset:0;z-index:9;border-radius:18px}
 .dpop{position:absolute;right:18px;width:228px;max-height:360px;overflow:auto;scrollbar-width:none;padding:8px!important;z-index:10;box-shadow:inset 0 1px 0 rgb(255 255 255/.26),0 18px 42px rgb(0 0 0/.78)!important}
 .dpop .li{height:44px;font-size:17px;padding:0 12px}.dpop .li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dpop .newf{margin-top:6px;color:#f1cf8c}
+.dpop .newf{margin-top:6px;color:#f1cf8c}.dpop .supd{color:#ffadb5}
+.dpop p{margin:0;padding:8px 12px 10px;font:600 17px/22px Inter;color:#d3c7bd}
+.nvd{width:50px;height:50px;border-radius:12px;flex:none;display:grid;place-items:center;color:#e2d6cb;background:linear-gradient(180deg,rgb(255 255 255/.22),rgb(255 255 255/.1));box-shadow:inset 0 1px 0 rgb(255 255 255/.25),0 3px 8px rgb(0 0 0/.25)}.nvd:hover{color:#fff;background:linear-gradient(180deg,rgb(255 255 255/.34),rgb(255 255 255/.2))}.nvd svg{width:23px;height:23px}
+/* Pendant qu'on glisse un ami, la recherche laisse sa place : déposer ici crée un dossier avec lui dedans. */
+.zn{flex:1;margin:0 -6px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:600;font-size:17px;color:#f1cf8c;background:rgb(255 255 255/.06);box-shadow:inset 0 0 0 1px rgb(241 207 140/.45);transition:background .12s,box-shadow .12s}.zn *{pointer-events:none}.zn svg{width:23px;height:23px}.zn.ddrop{color:#fff;background:rgb(20 184 170/.14);box-shadow:inset 0 0 0 2px #14b8aa}
 .tg1{margin:0 10px 16px 0;padding-bottom:2px;flex:none}.tg1 h3{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;height:40px;font:600 19px Cinzel;color:#f1cf8c}.tg1 .am{padding-right:0}.tg1 .bq{font-family:Inter;color:#fbf3ea}
 .inv{right:44px;top:76px;width:350px;padding:16px;z-index:7}.inv>div:first-child{display:flex;align-items:center;gap:14px;font-weight:700;font-size:19px;line-height:26px;margin-bottom:14px}.inv small{display:block;font:500 17px/24px Inter;color:#e2d6cb}.inv .av{width:52px;height:52px}
 .amis .inv{position:static;width:auto;margin:0 10px 16px 0;padding:14px;box-shadow:inset 0 1px 0 rgb(255 255 255/.2);background:rgb(255 255 255/.1);flex:none}
 @media(prefers-reduced-motion:reduce){.auto,.auto *,.amcol,.amcol *{transition:none!important}}
 /* Survol : toujours plus clair, jamais transparent */
 .ech .ouin button:hover{background:color-mix(in srgb,rgb(var(--k)) 58%,#fff)}
-.ouin .oui:hover,.add1:hover,.bd.oui:hover{filter:none;background:linear-gradient(180deg,#fffdf6,#f6d99c)!important}
+.ouin .oui:hover,.add1:hover{filter:none;background:linear-gradient(180deg,#fffdf6,#f6d99c)!important}
 .ouin button:active,.eb:active,.b9:active,.b2:active{transform:translateY(1px)}
 /* ---------- Propre à l'application ---------- */
 .nav,.haut{cursor:default}
@@ -390,8 +427,8 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 .list{scroll-behavior:auto}
 .pills .seg{min-width:0;flex:0 1 auto;overflow:auto hidden;scrollbar-width:none}.pills .seg button{flex:none}.pills .stat{flex:none;padding-left:10px}.pills .un{height:46px;display:flex;align-items:center;font-weight:600;font-size:20px}
 /* Un seul mode : rien à comparer, donc pas de fond sombre autour du bouton. */
-.pills .seg:has(>:only-child){padding:0;background:none;box-shadow:none;overflow:visible}/* 45 px contre 46 à côté : à taille égale, le doré paraît plus grand que le gris. */
-.pills .seg>:only-child{height:45px;border-radius:12px;cursor:default}
+:is(.pills,.chez) .seg:has(>:only-child){padding:0;background:none;box-shadow:none;overflow:visible}/* 45 px contre 46 à côté : à taille égale, le doré paraît plus grand que le gris. */
+:is(.pills,.chez) .seg>:only-child{height:45px;border-radius:12px;cursor:default}
 .day .sm{color:#bdb2a9}
 .vs.att{min-height:372px;display:flex;align-items:center;justify-content:center;font-size:18px;color:#d9cdc2}
 .arn{padding:32px 28px 18px;display:grid;grid-template-columns:1fr 1fr;gap:2px 40px}.arn .pl{grid-template-columns:44px minmax(0,1fr) 200px 104px 130px}
@@ -405,6 +442,40 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 .row.cut{clip-path:inset(-14px calc(100% - 508px) -14px -14px)}.adds .fx{position:absolute;right:0;top:-10px;width:44px;height:44px;display:grid;place-items:center;border-radius:11px;color:#d3c7bd}.adds .fx:hover{color:#fff;background:rgb(255 255 255/.12)}.adds .fx svg{width:20px;height:20px}
 .pan .o{min-height:72px}.pan .big .o{min-height:50px}
 .pan .o span i{display:block;font:500 17px/22px Inter;color:#d3c7bd}
+
+/* ---------- L'historique d'un autre joueur ---------- */
+/* Le même que le tien, mais dans un cadre doré : on voit tout de suite qu'on n'est plus chez soi. */
+.pl{position:relative;width:100%;text-align:left}button.pl::before{content:"";position:absolute;inset:0 -8px;border-radius:12px}button.pl:hover::before,button.pl:focus-visible::before{background:rgb(255 255 255/.12)}button.pl:focus-visible{outline:0}button.pl:hover .pn{color:#fff}
+.cz{left:40px;top:76px;width:1520px;height:800px;padding:24px 32px;border-radius:20px;display:flex;align-items:flex-start;gap:18px;background:rgb(255 255 255/.035);box-shadow:inset 0 0 0 2px #d9b26a,inset 0 0 0 7px rgb(var(--k)),inset 0 0 0 8px rgb(217 178 106/.4)}
+.cz>*{height:56px;flex:none}.cz .b2{width:136px;padding-right:8px;display:flex;align-items:center;justify-content:center;gap:6px}.cz .b2:hover{background:linear-gradient(180deg,rgb(255 255 255/.32),rgb(255 255 255/.19))}
+.cz>img{width:56px;border-radius:14px}.cz h2{font:600 30px/56px Cinzel;color:#f1cf8c;white-space:nowrap;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.cz .stat{line-height:56px}
+.chez .list{top:160px;height:708px;bottom:auto}.chez .day:first-child{margin-top:18px}.chez .list>.seg{position:absolute;right:12px;top:18px}
+.chez .g{grid-template-columns:78px 132px 190px 1fr 130px 90px}
+/* Rien pendant les 150 premières ms : une réponse immédiate ne fait pas clignoter le logo. */
+.chg{height:540px;display:grid;place-items:center;animation:chg .2s .15s both}.chg svg{width:168px;height:168px;overflow:visible}@keyframes chg{from{opacity:0}}
+.chg g{animation:2s cubic-bezier(.2,.8,.3,1) infinite both}.chg .cs{animation-name:cs}.chg .cg{animation-name:cg}.chg .cd{animation-name:cd}.chg .cj{animation-name:cj}
+@keyframes cs{0%,100%{opacity:0;transform:translateY(46px)}18%,80%{opacity:1;transform:none}}
+@keyframes cg{0%,10%,100%{opacity:0;transform:translate(-60px,-14px) rotate(-14deg)}30%,80%{opacity:1;transform:none}}
+@keyframes cd{0%,18%,100%{opacity:0;transform:translate(60px,-14px) rotate(14deg)}38%,80%{opacity:1;transform:none}}
+@keyframes cj{0%,28%,100%{opacity:0;transform:translateY(-64px)}48%,80%{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.chg g{animation:none}}
+
+/* ---------- Honneurs ---------- */
+.hon{left:0;right:0;top:76px;bottom:0;z-index:7;padding:18px 72px 0;background:radial-gradient(ellipse 980px 460px at 50% -136px,#26334d,#0000),rgb(var(--k));animation:gtin .16s ease-out}
+.hon h1{position:static;font:600 42px/56px Cinzel;color:#fbf3ea}.hon h1+p{height:28px;font:500 20px/28px Inter;color:#e2d6cb}
+.hon h3{font:600 20px/28px Cinzel;color:#9bdcff;margin:16px 0 8px}.hon h3.en{color:#ffa9b4}
+.hon .hr{display:grid;grid-template-columns:repeat(5,278px);gap:16.5px}
+.hon .hc{position:relative;height:226px;border-radius:16px;overflow:hidden;text-align:left;box-shadow:0 8px 20px rgb(0 0 0/.45)}
+.hon .hc img{width:100%;height:100%;object-fit:cover;object-position:50% 22%;filter:brightness(.86);transition:filter .12s}
+.hon .hc::after{content:"";position:absolute;inset:0;border-radius:16px;box-shadow:inset 0 1px 0 rgb(255 255 255/.28);transition:box-shadow .12s}
+.hon .hc>span{position:absolute;left:0;right:0;bottom:0;padding:44px 16px 12px;display:flex;align-items:baseline;gap:12px;background:linear-gradient(#0000,rgb(var(--k)/.94) 62%)}
+.hon .hc b{flex:1;min-width:0;font:600 19px/26px Inter;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hon .hc em{font:600 18px/26px Inter;font-variant-numeric:tabular-nums;white-space:nowrap;color:#e2d6cb}
+.hon .hc:not(:disabled):hover img{filter:none}.hon .hc:not(:disabled):hover::after{box-shadow:inset 0 0 0 3px #f1cf8c}
+.hon .hc:disabled{cursor:default}.hon .hc:disabled:not(.on) img{filter:grayscale(.7) brightness(.45)}
+.hon .hc.on img{filter:none}.hon .hc.on::after{box-shadow:inset 0 0 0 4px #f1cf8c}
+.hon .hc svg{position:absolute;z-index:1;right:14px;top:14px;width:40px;height:40px;fill:#f1cf8c;stroke:rgb(var(--k));stroke-width:1.2;opacity:0;transform:scale(.6);transition:opacity .16s,transform .16s}.hon .hc.on svg{opacity:1;transform:none}
+.hon .hc i{position:absolute;left:0;top:0;width:150px;height:110px;padding:8px 0 0 16px;background:radial-gradient(ellipse 100% 100% at 0 0,rgb(var(--k)/.92) 25%,rgb(var(--k)/0))}
+.hon .hf{display:flex;align-items:center;gap:22px;margin-top:20px;font:500 18px/26px Inter;color:#e2d6cb}.hon .hf .b2{width:180px;color:#fbf3ea}.hon .hf .b2:hover{background:linear-gradient(180deg,rgb(255 255 255/.32),rgb(255 255 255/.19))}
 
 </style>
 </head>
@@ -477,15 +548,17 @@ function decConfig(r) {
     runes[acct] = m;
   }
   const [hidden_modes, hidden_lobby] = [0, 0].map(() => { const a = []; for (let i = r.uleb(); i > 0; i--) a.push(r.uleb()); return a; });
+  const skins = {};
+  for (let i = r.uleb(); i > 0; i--) { const id = r.uleb(); skins[Math.floor(id / 1000)] = id; }
   const random = [];
   for (let i = 0; i < 6; i++) if (rm & (1 << i)) random.push(LIST_KEYS[i]);
   const fbits = (fl >> 5) & 3;
   return {
     accept: !!(fl & 1), ban: !!(xm & 2), pick: !!(xm & 4), window: xm >> 3, runes_on: !!(fl & 2), launch_league: !!(fl & 4),
     hide_in_game: !!(fl & 8), runes_when_off: !!(fl & 16), auto_update: !!(fl & 128),
-    with_league: !!(rm & 128), sound: !!(rm & 64), hide_league: !!(xm & 1),
+    volume: r.u8(), with_league: !!(rm & 128), sound: !!(rm & 64), hide_league: !!(xm & 1),
     flash: fbits === 1 ? "D" : fbits === 2 ? "F" : null,
-    roles: [LIST_KEYS[rb >> 4], LIST_KEYS[rb & 15]], champs, spells, runes, random, hidden_modes, hidden_lobby,
+    roles: [LIST_KEYS[rb >> 4], LIST_KEYS[rb & 15]], champs, spells, skins, runes, random, hidden_modes, hidden_lobby,
   };
 }
 function decCS(r) {
@@ -507,7 +580,7 @@ function decCS(r) {
     swaps.push({ kind: SK[b >> 4], state: SS[b & 15], id: r.uleb(), cell: r.u8() });
   }
   const readBench = () => { let n = r.u8(); if (!n) return null; const a = []; while (--n) a.push(r.uleb()); return a; };
-  return { phase, step: step === 1 ? "ban" : step === 2 ? "pick" : "", ends, ally, enemy, bans: { ally: ba, enemy: be, slots: [sa, se] }, swaps,
+  return { phase, step: ["", "ban", "pick", "reveal"][step], ends, ally, enemy, bans: { ally: ba, enemy: be, slots: [sa, se] }, swaps,
     act: [r.uleb(), r.uleb()], bench: readBench(), hover: r.uleb(), rerolls: r.uleb(), skin: r.uleb(), spells: [r.uleb(), r.uleb()] };
 }
 function decChamps(buf) {
@@ -570,7 +643,7 @@ function decGame(buf) {
   const r = new BinR(buf), n = r.uleb(), out = new Array(n);
   for (let i = 0; i < n; i++) {
     const fl = r.u8();
-    const p = { ally: !!(fl & 1), me: !!(fl & 2), known: !!(fl & 4), name: r.str(), tag: r.str(), champ: r.uleb(),
+    const p = { ally: !!(fl & 1), me: !!(fl & 2), known: !!(fl & 4), id: r.uuid(), name: r.str(), tag: r.str(), champ: r.uleb(),
                 k: r.uleb(), d: r.uleb(), a: r.uleb(), cs: r.uleb(), dmg: r.uleb(), rank: null };
     if (fl & 8) { const b = r.u8(); p.rank = { tier: TIERS_ARR[b >> 3], division: DIVS_ARR[b & 7], lp: r.uleb() }; }
     if (fl & 16) { p.level = r.u8(); p.items = sixItems(r); }
@@ -678,6 +751,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) { ti
 const V = '<svg class="i" style="width:18px;height:18px" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>';
 const GEAR = '<svg class="i" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>';
 const XX = '<svg class="i" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>', PL = '<svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>', MOINS = '<svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>';
+const CRAYON = '<svg class="i" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19z"/></svg>';
 const X2 = '<svg class="i" viewBox="0 0 24 24"><path d="M4 9h15l-4-4M20 15H5l4 4"/></svg>', CK = '<i><svg class="i" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></i>';
 const nom = id => (CH[id] || ["Champion"])[0], face = id => `/icon/${id}`, por = (id, c = "") => `<img${c} src="${face(id)}" alt="${esc(nom(id))}" loading="lazy" draggable="false">`;
 const ri = (k, c = "ri") => ROLES[k] ? `<img class="${c}" src="/role/${ROLES[k][1]}.svg" alt="">` : "";
@@ -687,8 +761,17 @@ function teinte(id) {
   if (!id) return NOIR;
   const c = CH[id] ||= ["Champion"];
   if (c[1]) return c[1];
-  moyenne(face(id)).then(m => { if (!m) return; const f = 17 / Math.max(1, (m[0] + m[1] + m[2]) / 3); c[1] = m.map(x => Math.round(Math.min(30, x * f))).join(" "); draw(); });
+  moyenne(face(id)).then(m => { if (!m) return; c[1] = sombre(m); draw(); });
   return c[1] = NOIR;
+}
+const sombre = m => { const f = 17 / Math.max(1, (m[0] + m[1] + m[2]) / 3); return m.map(x => Math.round(Math.min(30, x * f))).join(" "); };
+// Le skin choisi pour un champion, son portrait et sa couleur. Sans choix : ceux d'origine.
+const monSkin = id => cfg.skins[id] || id * 1000, faceS = id => monSkin(id) % 1000 ? tuile(monSkin(id)) : face(id), TEINTES_S = {};
+function teinteS(id) {
+  const s = monSkin(id);
+  if (!(s % 1000)) return teinte(id);
+  if (!TEINTES_S[s]) { TEINTES_S[s] = teinte(id); moyenne(tuile(s)).then(m => { if (m) { TEINTES_S[s] = sombre(m); draw(); } }); }
+  return TEINTES_S[s];
 }
 const moyenne = src => new Promise(done => {
   const i = new Image();
@@ -864,16 +947,18 @@ const DE = '<svg viewBox="0 0 48 48"><path fill="#fdf0cf" d="M24 4 41 13.5 24 23
 function bandes(l) {
   const eus = l.filter(c => !notOwned.has(c)), v = (eus.length ? eus : l).slice(0, 5), x0 = 540, w = (1250 - x0) / v.length, p = 45;
   return `<div class="bg hz">${v.map((c, i) => {
-    const a = i ? x0 + i * w + 3 : 380, b = i < v.length - 1 ? x0 + (i + 1) * w - 3 : 1700, m = x0 + (i + .5) * w;
-    const L = 1840, g = Math.min(a - p, Math.max(Math.min(b + p, 1600) - L, m - (YX[c] || [.5])[0] * L));
-    return `<i style="clip-path:polygon(${a + p}px 0,${b + p}px 0,${b - p}px 100%,${a - p}px 100%)"><img src="/splash/${c * 1000}" alt="" draggable="false" style="left:${Math.round(g)}px;width:${L}px"></i>`;
+    const a = i ? x0 + i * w + 3 : 380, b = i < v.length - 1 ? x0 + (i + 1) * w - 3 : 1700, m = x0 + (i + .5) * w, s = monSkin(c);
+    const L = 1840, g = Math.min(a - p, Math.max(Math.min(b + p, 1600) - L, m - (YX[s % 1000 ? c + "-" + s % 1000 : c] || [.5])[0] * L));
+    return `<i style="clip-path:polygon(${a + p}px 0,${b + p}px 0,${b - p}px 100%,${a - p}px 100%)"><img src="/splash/${s}" alt="" draggable="false" style="left:${Math.round(g)}px;width:${L}px"></i>`;
   }).join("")}</div>`;
 }
 PAGES.play = () => {
   const ban = S.tab === 2, auto = ban ? cfg.ban : cfg.pick, k = cle(), l = liste(k), hz = auHasard();
   S.sel = Math.max(hz ? -1 : 0, Math.min(S.sel, l.length - 1));
   const tous = hz && S.sel < 0, id = auto && !tous ? l[S.sel] : 0, face1 = id || (tous && l[0]) || liste(cfg.roles[0])[0] || 103, no = notOwned.has(id), sp = id && pair(k, id), up = S.menu === "sp" || S.menu === "ru" ? "up" : "", n = id ? nom(id) : "";
-  let h = `${tous ? bandes(l) : `<img class="bg" src="/splash/${face1 * 1000}" alt="" draggable="false">`}<div class="sh"></div>${nav()}
+  const image = `<img class="bg" src="/splash/${ban ? face1 * 1000 : monSkin(face1)}" alt="" draggable="false">`, fond = ban ? teinte(face1) : teinteS(face1);
+  if (S.menu === "sk" && id && !ban) return choixSkin(id, image, fond);
+  let h = `${tous ? bandes(l) : image}<div class="sh"></div>${nav()}
   <div class="tabs ${S.menu === "role" ? "up" : ""}">${cfg.roles.map((r, i) => `<button class="${S.tab === i ? "on" : ""}" data-t="${i}" ${S.tab === i ? `aria-haspopup="true" title="Changer de rôle"` : ""}>${ri(r)}${ROLES[r][0]}</button>`).join("")}<button class="ban ${ban ? "on" : ""}" data-t="2">Bans</button></div>`;
   if (id) h += `<h1 class="${n.length > 9 ? "m" : ""}">${esc(n)}</h1>` + (ban ? `<p class="hint">${S.sel ? "Banni si les précédents le sont déjà." : "Banni en premier."}</p>`
     : no ? `<div class="kit"><p>Tu ne l'as pas sur ce compte.</p><button class="tx" data-do="own">Revérifier</button></div>`
@@ -881,7 +966,7 @@ PAGES.play = () => {
   else if (tous) h += `<h1 class="m">Au hasard</h1><p class="hint">Tiré au sort dans ta liste à chaque partie.</p>`;
   else if (auto) h += `<h1 class="m">${ban ? "Aucun ban" : "Aucun champion"}</h1><p class="hint">Ajoute ceux que tu veux, du préféré au moins préféré.</p>`;
   else h += `<h1 class="m">${ban ? "À toi de bannir" : "À toi de choisir"}</h1><p class="hint">${ban ? "AFK Pick ne bannit personne à ta place." : cfg.runes_when_off ? "Tes sorts et tes runes se mettent quand même tout seuls." : "AFK Pick ne choisit personne à ta place."}</p>`;
-  if (auto) h += `<div class="row ${hz ? "hz" : ""} ${S.menu === "add" && l.length + hz > 5 ? "cut" : ""}">${hz ? `<button class="de ${tous ? "on" : ""}" data-c="-1" aria-label="Au hasard" title="Au hasard">${DE}</button>` : ""}${l.map((c, i) => `<button draggable="${!hz}" data-c="${i}" class="${i === S.sel ? "on" : ""} ${!ban && notOwned.has(c) ? "no" : ""}" title="${esc(nom(c))}"><img src="${face(c)}" alt="${esc(nom(c))}" draggable="false">${hz ? "" : `<span class="n">${i + 1}</span>`}<span class="rm" data-rm="${i}" title="Retirer">${XX}</span></button>`).join("")}${l.length < 12 ? `<button class="add ${S.menu === "add" ? "op" : ""}" data-m="add" aria-label="Ajouter un champion" title="${S.menu === "add" ? "Fermer" : "Ajouter un champion"}">${PL}</button>` : ""}</div>`;
+  if (auto) h += `<div class="row ${hz ? "hz" : ""} ${S.menu === "add" && l.length + hz > 5 ? "cut" : ""}">${hz ? `<button class="de ${tous ? "on" : ""}" data-c="-1" aria-label="Au hasard" title="Au hasard">${DE}</button>` : ""}${l.map((c, i) => `<button draggable="${!hz}" data-c="${i}" class="${i === S.sel ? "on" : ""} ${!ban && notOwned.has(c) ? "no" : ""}" title="${i === S.sel && !ban && !notOwned.has(c) ? "Changer de skin" : esc(nom(c))}"><img src="${ban ? face(c) : faceS(c)}" alt="${esc(nom(c))}" draggable="false">${hz ? "" : `<span class="n">${i + 1}</span>`}${i !== S.sel || ban || notOwned.has(c) ? "" : `<span class="ed">${CRAYON}</span>`}<span class="rm" data-rm="${i}" title="Retirer">${XX}</span></button>`).join("")}${l.length < 12 ? `<button class="add ${S.menu === "add" ? "op" : ""}" data-m="add" aria-label="Ajouter un champion" title="${S.menu === "add" ? "Fermer" : "Ajouter un champion"}">${PL}</button>` : ""}</div>`;
   const am = S.amin || S.aopen && !S.deux, an = ["accept", "ban", "pick", "hide_league"].filter(x => cfg[x]).length;
   h += lancer() + groupe() + amisCol() + `<section class="auto ${am ? "min" : ""}"><button class="ah" data-sx="amin" aria-expanded="${!am}"><h2>Automatique</h2><em class="ac ${an ? "on" : ""}">${an} sur 4</em>${V}</button><div class="ab" ${am ? "inert" : ""}><div>${sw("accept", "Accepter la partie")}${sw("ban", "Bannir")}${sw("pick", "Choisir mon champion")}${sw("hide_league", "Cacher le launcher LoL")}</div></div></section>`;
   if (S.menu && S.menu !== "add") h += `<div class="veil" data-x></div>`;
@@ -890,8 +975,33 @@ PAGES.play = () => {
   if (S.menu === "ru" && id) h += runeMenu(id);
   if (S.menu === "mode") { const m = modesOuverts(), cur = modeActuel(); h += `<div class="pop modes">${m.map(x => `<button class="li ${cur === x.id ? "on" : ""}" data-mo="${x.id}"><span>${esc(modeNom(x.id) || x.name)}</span></button>`).join("") || `<p class="vm">Tous les modes sont éteints dans les réglages.</p>`}</div>`; }
   if (S.menu === "add") h += `<div class="adds"><h3>${ban ? "Ajouter un ban" : "Ajouter un champion"}</h3>${l.length + hz > 5 ? `<button class="fx" data-x aria-label="Fermer" title="Fermer">${XX}</button>` : ""}<input placeholder="Chercher un champion" aria-label="Chercher un champion" value="${esc(S.find)}"><div class="gr">${aAjouter().map(i => `<button data-add="${i}" data-key="a${i}" title="${esc(nom(i))}">${por(i)}<span>${esc(nom(i))}</span></button>`).join("")}</div></div>`;
-  return { c: (!auto ? "off" : "") + (ban && auto ? " ban" : "") + (S.menu === "add" ? " gt-on" : "") + (enFile() ? " file" : ""), k: teinte(face1), h: h + file() + whoM() };
+  return { c: (!auto ? "off" : "") + (ban && auto ? " ban" : "") + (S.menu === "add" ? " gt-on" : "") + (enFile() ? " file" : ""), k: fond, h: h + file() + whoM() };
 };
+// ---------- Skin choisi sur l'accueil ----------
+// Seulement ceux de ton compte, relus à chaque ouverture. AFK Pick met le skin choisi une fois le champion verrouillé.
+let mesSkins = {};
+async function loadMesSkins(id) {
+  const all = mesSkins, r = await fetch(`/api/k?c=${id}&m=2`).catch(() => null);
+  if (r && r.ok) { all[id] = await r.json(); draw(); vaAuSkin(); }
+  else if (S.menu === "sk" && all === mesSkins && G.connected && liste(cle())[S.sel] === id) setTimeout(() => loadMesSkins(id), 3000);
+}
+const vaAuSkin = () => $("#w.skm .sk.on")?.scrollIntoView({ block: "nearest", inline: "center" });
+function ouvreSkins(i) {
+  const id = liste(cle())[i];
+  if (!id || S.tab === 2 || !cfg.pick || notOwned.has(id)) return;
+  S.sel = i; S.menu = "sk"; S.survol = null; draw(); vaAuSkin(); loadMesSkins(id);
+}
+function choixSkin(id, image, fond) {
+  const L = mesSkins[id], sk = L ? skinsHTML(id, L, monSkin(id), S.survol) : { h: "" }, seul = L && L.length === 1 && !L[0].c.length;
+  const mot = !L ? G.connected ? "Lecture de tes skins…" : "Ouvre League pour voir tes skins." : seul ? "Tu n'as que le skin d'origine sur ce compte." : "";
+  return { c: "skm" + (sk.chroma ? " ch-on" : ""), k: fond, h: `${image}<div class="sh"></div>${nav()}<h1 class="${nom(id).length > 9 ? "m" : ""}">${esc(nom(id))}</h1>${seul ? "" : sk.h}${mot ? `<p class="hint">${mot}</p>` : ""}<button class="b1 fini" data-x>Terminé</button>` + file() + whoM() };
+}
+async function choisitSkin(id) {
+  const c = Math.floor(id / 1000), was = cfg.skins[c], a = [11];
+  if (was === id) return;
+  putUleb(a, id); cfg.skins[c] = id; S.survol = null; draw();
+  if (!await patchCfg(a)) { if (was) cfg.skins[c] = was; else delete cfg.skins[c]; draw(); }
+}
 const parNom = (a, b) => nom(a).localeCompare(nom(b), "fr");
 function aAjouter() {
   const f = lettres(S.find), l = liste(cle());
@@ -916,6 +1026,8 @@ const GESTES = {
   async oui() { repondu = 1; draw(); if (!await post("/api/rc", bin(1))) { repondu = 0; draw(); } },
   async non() { repondu = 2; draw(); if (!await post("/api/rc", bin(0))) { repondu = 0; draw(); } },
   retour() { return post("/api/rc", bin(2)); },
+  honfin() { return finHonneurs(); },
+  rentre() { rentre(); },
   sur() { if (!["", "None", "Lobby", "EndOfGame"].includes(phase())) { S.menu = null; return toast("Pas maintenant : tu es en file ou en partie"); } S.sur = true; draw(); },
   async compte() {
     S.menu = null; S.sur = false; S.page = "play"; launchT = Date.now() + 180000; launchTxt = "Fermeture de League…"; draw();
@@ -956,41 +1068,40 @@ const tri = l => l.sort((a, b) => a.s - b.s || a.n.localeCompare(b.n, "fr"));
 const VIDE = { dos: [], amis: [], gr: [], inv: [], rec: [], chef: true, peut: true };
 const carte = () => { const r = F && G.connected && F.rec[0]; return r ? `<div class="pop inv"><div>${av(r.i)}<span>${esc(r.n || "Un joueur")} t'invite<small>${esc(modeNom(r.q))}</small></span></div><div class="ouin"><button class="oui" data-sx="rec:1">Rejoindre</button><button data-sx="rec:0">Refuser</button></div></div>` : ""; };
 const act = a => a.s ? `<em>${["", "En partie", "En sélection", "Absent", "Pas sur LoL"][a.s]}</em>` : F.inv.includes(a.p) || envoyes.has(a.p) ? "<em>Invité</em>" : peutInviter() ? `<button data-sx="inv:${esc(a.p)}" aria-label="Inviter ${esc(a.n)}">Inviter</button>` : "";
+// Trois points : le menu d'un dossier.
+const PTS = '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>';
 const nomA = a => `<span title="${esc(a.n + (a.t ? "#" + a.t : ""))}">${esc(a.n)}</span>`;
 function listeA() {
   const cherche = fa.trim(), f = norm(cherche), l = F.amis.filter(a => !dansGroupe(a) && norm(a.n).includes(f.split("#")[0]));
   const ajout = /^[^#]{3,16}#[^#\s]{3,5}$/.test(cherche) ? `<div class="am"><span>${esc(cherche)}</span>${ajoutes.has(cherche) ? "<em>Demande envoyée</em>" : `<button class="add1" data-sx="aj">Ajouter</button>`}</div>` : "";
   if (f && !l.length) return ajout || `<p>Personne à ce nom. Pour ajouter quelqu'un, écris son nom complet, comme Nono#EUW.</p>`;
   if (!F.amis.length) return `<p>Pour ajouter un ami, écris son nom complet au-dessus, comme Nono#EUW.</p>`;
-  const plie = ls.get("plie") || {}, bloc = (id, n, l, hl) => {
-    const cl = !f && !!plie[id];
-    return !l.length ? "" : `<button class="dh ${cl ? "cl" : ""}" data-sx="fold:${id}" data-key="dh${id}" aria-expanded="${!cl}" title="${esc(n)}"><span class="dn">${esc(n)}</span><span class="dc">${l.length}</span>${V}</button>`
-      + (cl ? "" : l.map(a => `<div class="am ${hl ? "hl" : ""}" data-key="${esc(a.p)}">${av(a.i)}${nomA(a)}${hl ? "" : act(a)}</div>`).join(""));
+  const plie = ls.get("plie") || {};
+  const ami = (a, hl) => `<div class="am ${hl ? "hl" : ""} ${S.dm === a.id ? "op" : ""} ${tiree === a.id ? "drag" : ""}" draggable="true" data-da="${esc(a.id)}" data-key="${esc(a.p)}"><button class="qui" data-sx="dm:${esc(a.id)}" aria-haspopup="true" aria-expanded="${S.dm === a.id}">${av(a.i)}${nomA(a)}${!hl && a.s ? act(a) : ""}</button>${hl || a.s ? "" : act(a)}</div>`;
+  const titre = (id, n, nb, cl, menu) => `<div class="dhd ${menu ? "m" : ""}"><button class="dh ${S.dg === id ? "op" : ""}" data-sx="fold:${id}" aria-expanded="${!cl}" title="${esc(n)}"><span class="dn">${esc(n)}</span><span class="dc">${nb}</span>${V}</button>${menu ? `<button class="plusd ${S.dg === id ? "op" : ""}" data-sx="dg:${id}" aria-haspopup="true" aria-expanded="${S.dg === id}" title="Renommer ou supprimer" aria-label="Renommer ou supprimer ${esc(n)}">${PTS}</button>` : ""}</div>`;
+  const dossier = d => {
+    const l1 = tri(l.filter(a => a.s < 5 && a.d === d.id)), cl = !f && !!plie[d.id], nb = F.amis.filter(a => a.d === d.id).length, er = S.err?.k === d.id ? S.err.m : "";
+    if (f && !l1.length && !tiree) return "";
+    const haut = S.del === d.id ? `<div class="delb"><p>Supprimer « ${esc(d.n)} » ? ${nb === 1 ? "Son ami ira" : `Ses ${nb} amis iront`} dans Général.</p><div class="ouin"><button class="sup" data-sx="delok:${d.id}">Supprimer</button><button data-sx="delno">Annuler</button></div></div>`
+      : S.rn === d.id ? `<div class="dhd"><input class="di ${er ? "ko" : ""}" data-rn="${d.id}" data-key="rn${d.id}" maxlength="24" aria-label="Nom du dossier ${esc(d.n)}" value="${esc(S.rnv)}">${er ? `<p class="err">${er}</p>` : ""}</div>`
+      : titre(d.id, d.n, l1.length, cl, !d.fix);
+    return `<div class="db" data-drop="${d.id}" data-key="db${d.id}">${haut}${cl ? "" : l1.map(a => ami(a)).join("")}</div>`;
   };
-  return ajout + F.dos.map(d => bloc(d.id, d.n, tri(l.filter(a => a.s < 5 && a.d === d.id)))).join("") + bloc("hl", "Hors ligne", tri(l.filter(a => a.s === 5)), 1);
+  const hl = tri(l.filter(a => a.s === 5)), clh = !f && !!plie.hl;
+  // Comme dans l'Explorateur : le nouveau dossier apparaît en haut, son nom est à écrire.
+  const nouveau = S.newd ? `<div class="db" data-key="dbnew"><div class="dhd"><input class="di ${S.err?.k === "new" ? "ko" : ""}" data-new data-key="new" placeholder="Nom du dossier" aria-label="Nom du nouveau dossier" maxlength="24" value="${esc(S.newv)}">${S.err?.k === "new" ? `<p class="err">${S.err.m}</p>` : ""}</div></div>` : "";
+  return ajout + nouveau + F.dos.map(dossier).join("") + (hl.length ? `<div class="db" data-key="dbhl">${titre("hl", "Hors ligne", hl.length, clh)}${clh ? "" : hl.map(a => ami(a, 1)).join("")}</div>` : "");
 }
-function listeD() {
-  let h = "";
-  if (S.newd) h += `<div class="newd"><input class="di ${S.err?.k === "new" ? "ko" : ""}" data-new data-key="new" placeholder="Nom du dossier" aria-label="Nom du nouveau dossier" maxlength="24" value="${esc(S.newv)}">${S.err?.k === "new" ? `<p class="err">${S.err.m}</p>` : ""}<div class="ouin"><button class="oui" data-sx="newok">Créer</button><button data-sx="newno">Annuler</button></div></div>`;
-  for (const d of F.dos) {
-    const l = tri(F.amis.filter(a => a.d === d.id)), er = S.err?.k === d.id ? S.err.m : "";
-    h += `<div class="db" data-drop="${d.id}" data-key="db${d.id}">`;
-    if (d.fix) h += `<h3 class="dfix">${esc(d.n)}</h3>`;
-    else if (S.del === d.id) h += `<div class="delb"><p>Supprimer « ${esc(d.n)} » ? ${l.length ? l.length === 1 ? "Son ami ira dans Général." : `Ses ${l.length} amis iront dans Général.` : "Ce dossier est vide."}</p><div class="ouin"><button class="sup" data-sx="delok:${d.id}">Supprimer</button><button data-sx="delno">Annuler</button></div></div>`;
-    else h += `<div class="dr"><input class="di ${er ? "ko" : ""}" data-rn="${d.id}" data-key="rn${d.id}" maxlength="24" aria-label="Nom du dossier ${esc(d.n)}" value="${esc(S.drf[d.id] ?? d.n)}"><button class="bq" data-sx="del:${d.id}" aria-label="Supprimer ${esc(d.n)}">Supprimer</button></div>${er ? `<p class="err">${er}</p>` : ""}`;
-    h += l.map(a => `<div class="am ${a.s === 5 ? "hl" : ""}" draggable="true" data-da="${esc(a.id)}" data-key="${esc(a.p)}">${av(a.i)}${nomA(a)}<button class="df ${S.dm === a.id ? "op" : ""}" data-sx="dm:${esc(a.id)}" aria-haspopup="true" aria-expanded="${S.dm === a.id}" title="${esc(d.n)}"><span>${esc(d.n)}</span>${V}</button></div>`).join("") + `</div>`;
-  }
-  return h;
-}
+// Le menu d'un ami (le changer de dossier) ou d'un dossier (le renommer, le supprimer).
 function menuDos() {
-  const a = S.rng && S.dm && F.amis.find(x => x.id === S.dm);
-  return a ? `<div class="dveil" data-sx="dmc"></div><div class="pop dpop" style="top:${S.dmy || 60}px">${F.dos.map(d => `<button class="li ${a.d === d.id ? "on" : ""}" data-sx="mv:${esc(a.id)}:${d.id}" title="${esc(d.n)}"><span>${esc(d.n)}</span></button>`).join("")}<button class="li newf" data-sx="newf:${esc(a.id)}">Nouveau dossier</button></div>` : "";
+  const a = S.dm && F.amis.find(x => x.id === S.dm), g = S.dg != null && F.dos.find(d => d.id === S.dg);
+  const m = a ? `<p>Ranger dans</p>${F.dos.map(d => `<button class="li ${a.d === d.id ? "on" : ""}" data-sx="mv:${esc(a.id)}:${d.id}" title="${esc(d.n)}"><span>${esc(d.n)}</span></button>`).join("")}<button class="li newf" data-sx="newf:${esc(a.id)}">Nouveau dossier</button>`
+    : g ? `<button class="li" data-sx="rn:${g.id}">Renommer</button><button class="li supd" data-sx="del:${g.id}">Supprimer</button>` : "";
+  return m && `<div class="dveil" data-sx="dmc"></div><div class="pop dpop" style="top:${S.dmy || 60}px">${m}</div>`;
 }
 const blocGroupe = () => F.gr.length ? `<div class="tg1"><h3>Ton groupe<button class="bq" data-sx="quit">Quitter</button></h3>${F.gr.map((m, i) => `<div class="am">${av(m.i)}<span title="${esc(m.n)}">${esc(m.n)}</span>${i === 0 ? "<em>Chef</em>" : F.chef ? `<button data-sx="ret:${esc(m.p)}" aria-label="Retirer ${esc(m.n)}">Retirer</button>` : ""}</div>`).join("")}</div>` : "";
-const bdos = () => `<button class="bd ${S.rng ? "oui" : ""}" data-sx="rng">${S.rng ? "Terminé" : "Dossiers"}</button>`;
-const blocTop = col => S.rng ? `<div class="top"><button class="bnw" data-sx="new">Nouveau dossier</button>${col ? "" : bdos()}</div>`
-  : `<div class="top"><input data-key="fa" data-fa placeholder="Chercher ou ajouter" aria-label="Chercher ou ajouter un ami" value="${esc(fa)}">${col ? "" : bdos()}</div>`;
-const corps = col => blocGroupe() + blocTop(col) + `<div class="lis">${S.rng ? listeD() : listeA()}</div>`;
+const DP = '<svg class="i" viewBox="0 0 24 24"><path d="M12 10v6M9 13h6M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/></svg>';
+const corps = () => blocGroupe() + `<div class="top">${tiree ? `<div class="zn" data-drop="new">${DP}Nouveau dossier</div>` : `<input data-key="fa" data-fa placeholder="Chercher ou ajouter" aria-label="Chercher ou ajouter un ami" value="${esc(fa)}"><button class="nvd" data-sx="new" title="Nouveau dossier" aria-label="Nouveau dossier">${DP}</button>`}</div><div class="lis ${tiree ? "gl" : ""}">${listeA()}</div>`;
 function apercu() {
   if (!G.connected) return `<p class="videA">Ouvre League pour voir tes amis.</p>`;
   if (!F) return `<p class="videA"></p>`;
@@ -1002,48 +1113,68 @@ function apercu() {
 function amisCol() {
   const ok = F && G.connected, open = S.aopen && ok;
   const hd = `<button class="amh" data-sx="aopen" aria-expanded="${!!open}" ${ok ? "" : "disabled"}><h2>Amis</h2><span class="acnt">${ok ? F.amis.filter(a => a.s < 5).length : ""}</span>${ok ? V : ""}</button>`;
-  return `<section class="amcol ${open ? S.deux ? "open court" : "open" : S.amin ? "tall" : ""} ${open && S.dm ? "up" : ""}">${carte()}<div class="amhd">${hd}${open ? bdos() : ""}</div>${open ? `<div class="amb">${corps(1)}</div>${menuDos()}` : apercu()}</section>`;
+  return `<section class="amcol ${open ? S.deux ? "open court" : "open" : S.amin ? "tall" : ""} ${open && (S.dm || S.dg != null) ? "up" : ""}">${carte()}<div class="amhd">${hd}</div>${open ? `<div class="amb">${corps()}</div>${menuDos()}` : apercu()}</section>`;
 }
 const panneau = () => `<div class="pop amis">${F && G.connected ? carte() + corps() + menuDos() : `<p class="vm">Ouvre League pour voir tes amis.</p>`}</div>`;
 // Sur l'accueil : le groupe au-dessus du bouton qui lance, avec les pseudos, seulement quand on n'est pas seul.
 const groupe = () => F && G.connected && F.gr.length ? `<div class="grp">${F.gr.map(m => `<button class="gm" data-sx="aopen" title="${esc(m.n)}" aria-label="${esc(m.n)}">${av(m.i)}<span>${esc(m.n)}</span></button>`).join("")}${peutInviter() ? `<button class="plus" data-sx="aopen" title="Inviter un ami" aria-label="Inviter un ami">${PL}</button>` : ""}</div>` : "";
 
-const range = () => { S.rng = false; S.dm = S.del = S.newFor = S.err = null; S.newd = false; S.newv = ""; S.drf = {}; };
+const range = () => { S.dm = S.dg = S.del = S.rn = S.newFor = S.err = null; S.newd = false; S.newv = S.rnv = ""; };
 range();
 const nomDossier = (t, skip) => !t.trim() ? "Écris un nom pour ce dossier." : F.dos.some(d => d.id !== skip && norm(d.n) === norm(t.trim())) ? "Un dossier porte déjà ce nom." : "";
-async function renomme(id, t) {
-  const d = F.dos.find(x => x.id === id);
-  if (!d || d.n === t.trim()) { delete S.drf[id]; if (S.err?.k === id) S.err = null; return draw(); }
-  const er = nomDossier(t, id);
-  if (er) { S.drf[id] = t; S.err = { k: id, m: er }; return draw(); }
-  const was = d.n;
-  d.n = t.trim(); delete S.drf[id]; S.err = null; draw();
-  if (!await fAct({ do: "renommer", d: id, n: d.n })) { d.n = was; draw(); }
+// Entrée : un nom refusé reste à corriger. Clic ailleurs (`loin`) : l'ancien nom revient.
+async function renomme(id, t, loin) {
+  if (S.rn !== id) return;
+  const d = F?.dos.find(x => x.id === id), was = d?.n, n = t.trim(), er = d && n && n !== was && nomDossier(n, id);
+  if (er && !loin) { S.rnv = t; S.err = { k: id, m: er }; return draw(); }
+  S.rn = S.err = null;
+  if (!d || !n || er || n === was) return draw();
+  d.n = n; draw();
+  if (!await fAct({ do: "renommer", d: id, n })) { d.n = was; draw(); }
 }
-async function cree() {
-  const er = nomDossier(S.newv, -1) || (await fAct({ do: "nouveau", n: S.newv.trim(), ...(S.newFor ? { id: S.newFor } : {}) }, 1)).error;
+// Entrée : un nom refusé reste à corriger. Clic ailleurs (`loin`) : un nom correct est gardé, sinon rien n'est créé.
+async function cree(loin) {
+  if (!S.newd || S.newb) return;
+  const n = S.newv.trim(), id = S.newFor;
+  let er = nomDossier(n, -1);
+  if (er && loin) { range(); return draw(); }
+  if (!er) { S.newb = true; er = (await fAct({ do: "nouveau", n, ...(id ? { id } : {}) }, 1)).error; S.newb = false; }
+  if (er && !S.newd) return toast(er);
   if (er) { S.err = { k: "new", m: esc(er) }; draw(); $("[data-new]")?.focus(); return; }
-  S.newd = false; S.newv = ""; S.newFor = S.err = null; draw();
+  // Montré tout de suite ; la prochaine lecture de League donne le vrai.
+  if (F && !F.dos.some(d => d.n === n)) { F.dos.unshift({ id: -1, n, fix: true }); const a = F.amis.find(x => x.id === id); if (a) a.d = -1; }
+  if (S.newd) range();
+  draw();
 }
 async function deplaceAmi(id, d) {
   const a = F.amis.find(x => x.id === id);
   if (!a || a.d === d) return;
   const was = a.d; a.d = d; draw();
-  if (!await fAct({ do: "ranger", id, d })) { a.d = was; draw(); }
+  if (!await fAct({ do: "ranger", id, d })) { a.d = was; return draw(); }
+  // Hors ligne ou dossier replié : rien ne bouge à l'écran, on le dit.
+  if (a.s === 5 || (ls.get("plie") || {})[d]) toast(`${a.n} est rangé dans ${F?.dos.find(x => x.id === d)?.n || "son dossier"}`);
 }
 // Ouvrir, fermer ou réduire la colonne : même mouvement dans les deux sens.
 // deux : Amis et Automatique ouverts ensemble, la liste d'amis raccourcit juste de la place prise.
 function colonne(open, min, deux = false) {
   const c = $(".amcol"), h0 = c?.offsetHeight, was = S.aopen;
   S.aopen = open; S.amin = min; S.deux = deux; ls.set("amin", min);
-  // La liste reste ouverte : on garde la recherche et le rangement en cours.
-  if (was && open) S.dm = null; else { fa = ""; range(); }
+  // La liste reste ouverte : on garde la recherche et ce qui est en cours.
+  if (was && open) S.dm = S.dg = null; else { fa = ""; range(); }
   draw();
   if (!c || was === open || matchMedia("(prefers-reduced-motion:reduce)").matches) return;
   c.style.transition = "none"; const h1 = c.offsetHeight;
   c.style.height = h0 + "px"; c.offsetHeight; c.style.transition = ""; c.style.height = h1 + "px";
   calm = performance.now() + 190; last = "";
   setTimeout(() => c.style.height = "", 180);
+}
+// Le menu s'ouvre juste sous la ligne cliquée, ou au-dessus s'il n'y a pas la place.
+function pose(b) {
+  draw();
+  const m = $(".dpop"), p = $(".amcol,.amis"); if (!m) return;
+  const z = W.getBoundingClientRect().height / 900, pr = p.getBoundingClientRect(), br = b.closest(".am,.dhd").getBoundingClientRect(), mh = m.offsetHeight, ph = p.offsetHeight;
+  let top = (br.bottom - pr.top) / z + 4; if (top + mh > ph - 10) top = (br.top - pr.top) / z - mh - 4;
+  S.dmy = Math.round(Math.max(10, Math.min(ph - mh - 10, top))); draw();
 }
 const AMIS = {
   aopen() { colonne(!S.aopen, S.amin); },
@@ -1054,23 +1185,16 @@ const AMIS = {
   async rec(v) { const r = F.rec.shift(); S.menu = null; draw(); if (r) await fAct({ do: +v ? "rejoindre" : "refuser", id: r.id }); if (+v) aller("play"); },
   async aj() { const n = fa.trim(); ajoutes.add(n); draw(); if (!await fAct({ do: "ajouter", n })) { ajoutes.delete(n); draw(); } },
   fold(v) { const p = ls.get("plie") || {}; p[v] = !p[v]; ls.set("plie", p); draw(); },
-  rng() { const on = !S.rng; range(); S.rng = on; fa = ""; draw(); $(".lis").scrollTop = 0; },
-  new() { S.newd = true; S.newv = ""; S.newFor = S.err = S.dm = S.del = null; draw(); $(".lis").scrollTop = 0; $("[data-new]").focus(); },
+  new() { range(); fa = ""; S.newd = true; draw(); $(".lis").scrollTop = 0; $("[data-new]").focus(); },
   newf(id) { AMIS.new(); S.newFor = id; },
-  newok: () => cree(),
-  newno() { S.newd = false; S.newv = ""; S.newFor = S.err = null; draw(); },
-  del(v) { S.del = +v; S.dm = S.err = null; draw(); },
+  dg(v, b) { const g = +v; range(); S.dg = g; pose(b); },
+  rn(v) { range(); S.rn = +v; S.rnv = F.dos.find(d => d.id === S.rn)?.n || ""; draw(); $("[data-rn]")?.select(); },
+  // Un dossier vide part sans question.
+  del(v) { range(); if (!F.amis.some(a => a.d === +v)) return AMIS.delok(v); S.del = +v; draw(); },
   delno() { S.del = null; draw(); },
   async delok(v) { const d = +v; S.del = S.err = null; if (await fAct({ do: "supprimer", d })) { F.amis.forEach(a => { if (a.d === d) a.d = 0; }); F.dos = F.dos.filter(x => x.id !== d); } draw(); },
-  dm(id, b) {
-    S.dm = S.dm === id ? null : id; S.del = null; draw();
-    const m = $(".dpop"), p = $(".amcol,.amis"); if (!m) return;
-    // Juste sous le bouton, ou au-dessus s'il n'y a pas la place.
-    const z = W.getBoundingClientRect().height / 900, pr = p.getBoundingClientRect(), br = b.getBoundingClientRect(), mh = m.offsetHeight, ph = p.offsetHeight;
-    let top = (br.bottom - pr.top) / z + 6; if (top + mh > ph - 10) top = (br.top - pr.top) / z - mh - 6;
-    S.dmy = Math.round(Math.max(10, Math.min(ph - mh - 10, top))); draw();
-  },
-  dmc() { S.dm = null; draw(); },
+  dm(id, b) { range(); S.dm = id; pose(b); },
+  dmc() { S.dm = S.dg = null; draw(); },
   mv(id, d) { S.dm = null; deplaceAmi(id, +d); draw(); },
 };
 
@@ -1078,7 +1202,7 @@ const AMIS = {
 // C : ce qui est ouvert et choisi à l'écran. Le reste vient de League (G.cs).
 // choix : le champion cliqué, montré tout de suite ; « ici » : montré sans être envoyé (déjà pris, banni ou pas à toi).
 let C = null;
-const nouvelle = () => ({ choix: null, skin: null, survol: null, role: undefined, fc: "", skins: {}, rel: false, spells: null });
+const nouvelle = () => ({ choix: null, auto: 0, envoi: "", vise: 0, banni: 0, skin: null, survol: null, role: undefined, fc: "", skins: {}, rel: false, spells: null });
 const moi = () => G.cs.ally.find(p => p.me) || { champ: 0, pos: "", cell: -1 };
 function etape() {
   const cs = G.cs, m = moi();
@@ -1095,14 +1219,15 @@ function affiche() {
   return G.cs.act[0] || (ph === "ban" ? G.cs.hover : m.champ || G.cs.hover);
 }
 // L'heure que le chrono vise : celle où AFK Pick agit, sinon la fin de l'étape.
-const cible = () => agit() && G.cs.act[1] && ["ban", "choix"].includes(etape()) ? G.cs.act[1] : G.cs.ends && G.cs.ends - Date.now() < 6e5 ? G.cs.ends : 0;
+const cible = () => G.cs.step === "reveal" ? 0 : agit() && G.cs.act[1] && ["ban", "choix"].includes(etape()) ? G.cs.act[1] : G.cs.ends && G.cs.ends - Date.now() < 6e5 ? G.cs.ends : 0;
 function phrase(ph, n) {
   const cs = G.cs, a = agit() && cs.act[1];
   if (ph === "ban") return a ? `AFK Pick bannit ${n} dans` : "À toi de bannir";
   if (ph === "choix") return a ? `AFK Pick verrouille ${n} dans` : "À toi de choisir";
   if (["FINALIZATION", "GAME_STARTING"].includes(cs.phase)) return "La partie se lance dans";
   if (cs.phase === "PLANNING") return "Les bans commencent dans";
-  if (cs.step === "ban") return "Les autres bannissent";
+  if (cs.step === "ban") return C.banni ? `Tu as banni ${nom(C.banni)}, les autres finissent` : "Les autres bannissent";
+  if (cs.step === "reveal") return "Les bans sont tombés";
   return cs.enemy.some(p => p.acting) ? "Les adversaires choisissent" : cs.ally.some(p => p.acting && !p.me) ? "Ton équipe choisit" : "La sélection continue";
 }
 // Pourquoi un champion ne peut pas être pris. Le bouton le dit, à la place de l'action.
@@ -1122,10 +1247,17 @@ function duo(kind, p) {
 function lame(p, k, en) {
   const ban = G.cs.step === "ban", tour = p.acting && !p.locked, me = p.me, n = p.champ ? esc(nom(p.champ)) : "", r = en ? "" : p.pos;
   const w = en || me ? [] : G.cs.swaps.filter(w => w.cell === p.cell), sw = w.length > 0, open = S.menu === "ech" + p.cell;
-  const t1 = tour ? ban ? me ? "À toi de bannir" : "Bannit…" : me ? "À ton tour" : "Choisit…" : !n ? "" : p.locked || me ? n : `<i>Veut</i> ${n}`;
-  const su = en ? "" : me ? esc(p.name || G.summoner) : p.name ? esc(p.name) : r ? ROLES[r]?.[0] || "" : "";
+  // Le nom du champion reste toujours lisible ; qui joue se voit à la couleur de la ligne.
+  const t1 = n ? p.locked || me || en ? n : `<i>Veut</i> ${n}` : tour ? ban ? me ? "À toi de bannir" : en ? "Bannit…" : "" : me ? "À ton tour" : "Choisit…" : "";
+  // Sous le champion, la même chose pour tous : les pseudos si League les donne tous, sinon les rôles.
+  const noms = !ROLES[r] || G.cs.ally.every(q => q.me || q.name);
+  const su = en ? n || tour || !["pick", "reveal"].includes(G.cs.step) ? "" : "Pas encore choisi" : noms ? esc(p.name || (me ? G.summoner : "")) : ROLES[r][0];
   const on = open || w.some(x => x.state !== "AVAILABLE"), tag = sw ? "button" : "div";
-  return `<${tag} data-key="${en ? "e" : "a"}${p.cell}" class="lm ${en ? "en" : ""} ${p.champ ? p.locked ? "" : "pre" : "vid"} ${me ? "me" : ""} ${tour && !(ban && !me) ? "tour" : ""}" style="top:${LY(k)}px" ${sw ? `data-ech="${p.cell}" aria-expanded="${open}"` : ""} title="${sw ? `Échanger avec ${esc(qui(p))}` : n + (n && !p.locked ? " (pas verrouillé)" : "")}"><span class="fd">${p.champ ? `<img class="fa" src="${tuile(me && p.locked && G.cs.skin ? G.cs.skin : p.champ * 1000)}" alt="">` : ""}</span><span class="tx2">${t1 ? `<b>${t1}</b>` : ""}${su ? `<small>${ri(r)}<span>${su}</span></small>` : ""}</span>${sw ? `<i class="ex ${on ? "on" : ""}">${X2}</i>` : ""}</${tag}>`;
+  return `<${tag} data-key="${en ? "e" : "a"}${p.cell}" class="lm ${en ? "en" : ""} ${p.champ ? p.locked ? "" : "pre" : "vid"} ${me ? "me" : ""} ${tour && !(ban && !me) ? "tour" : ""}" style="top:${LY(k)}px" ${sw ? `data-ech="${p.cell}" aria-expanded="${open}"` : ""} title="${sw ? `Échanger avec ${esc(qui(p))}` : n + (n && !p.locked ? " (pas verrouillé)" : "")}"><span class="fd">${p.champ ? `<img class="fa" src="${tuile(me && p.locked && G.cs.skin ? G.cs.skin : p.champ * 1000)}" alt="">` : ""}</span><span class="tx2">${t1 ? `<b${t1.length > 26 ? ` class="lg"` : ""}>${t1}</b>` : ""}${su ? `<small>${ri(r)}<span>${su}</span></small>` : ""}</span>${sw ? `<i class="ex ${on ? "on" : ""}">${X2}</i>` : ""}</${tag}>`;
+}
+function bansHTML(k) {
+  const b = G.cs.bans, l = b[k ? "enemy" : "ally"];
+  return Array.from({ length: Math.max(l.length, b.slots[k]) }, (_, i) => `<span class="bn ${l[i] ? "x" : ""}" data-key="bn${k}${i}-${l[i] || 0}" style="animation-delay:${i * 60}ms" ${l[i] ? `title="${esc(nom(l[i]))}, banni"` : ""}>${l[i] ? por(l[i]) : ""}</span>`).join("");
 }
 // Les échanges possibles avec un allié, à côté de sa ligne ; et celui qu'il te demande.
 function echange(p, k) {
@@ -1164,10 +1296,10 @@ function rond(s, c) {
 }
 const skinNom = (s, id) => s.id === id * 1000 ? nom(id) + " d'origine" : s.n;
 const chromaNom = (s, c) => { const m = /\(([^)]+)\)\s*$/.exec(c.n); return m ? m[1] : c.n.replace(s.n, "").trim() || c.n; };
-function skinsHTML(id) {
-  const L = skinsDe(id), cur = C.skin || G.cs.skin || id * 1000, s = L.find(s => s.id === cur || s.c.some(c => c.id === cur)) || L[0];
+function skinsHTML(id, L, cur, vu) {
+  const s = L.find(s => s.id === cur || s.c.some(c => c.id === cur)) || L[0];
   if (!s) return { h: "", s: null };
-  const cl = s.c.length ? [null, ...s.c] : [], ci = Math.max(0, cl.findIndex(c => c && c.id === cur)), vi = C.survol ?? ci, v = cl[vi], t = i => esc(skinNom(s, id) + (cl[i] ? ", " + chromaNom(s, cl[i]) : ""));
+  const cl = s.c.length ? [null, ...s.c] : [], ci = Math.max(0, cl.findIndex(c => c && c.id === cur)), vi = vu ?? ci, v = cl[vi], t = i => esc(skinNom(s, id) + (cl[i] ? ", " + chromaNom(s, cl[i]) : ""));
   let h = `<div class="skn" title="${t(vi)}">${t(vi)}</div>`;
   if (cl.length) h += `<div class="chrs">${cl.map((c, i) => `<button class="chr ${ci === i ? "on" : ""}" data-skin="${c ? c.id : s.id}" data-ci="${i}" aria-label="${t(i)}" title="${t(i)}"><i style="background:${rond(s, c)}"></i></button>`).join("")}</div>` + (v ? `<div class="chv"><img src="/chroma/${v.id}" alt="${t(vi)}" draggable="false"></div>` : "");
   if (L.length > 1) {
@@ -1191,10 +1323,11 @@ function pairSel(id) {
 }
 PAGES.sel = () => {
   const cs = G.cs, ph = etape(), id = affiche(), n = id ? nom(id) : "", ar = ph === "aram", ban = ph === "ban", fin = ph === "fin" || ar, m = moi(), no = id && !fin ? non(id) : "", long = n.length > 9;
+  if (ban) C.vise = id;
   if (fin) loadSkins(id);
-  const sk = fin && id ? skinsHTML(id) : { h: "" }, at = cible(), bans = (l, k) => ban || cs.step === "ban" ? Array.from({ length: Math.max(l.length, cs.bans.slots[k]) }, (_, i) => `<span class="bn">${l[i] ? por(l[i]) : ""}</span>`).join("") : "";
-  let h = (id ? `<img class="bg" src="/splash/${sk.s ? sk.s.id : id * 1000}" alt="" draggable="false">` : "") + `<div class="sh"></div>
-  <div class="haut"><img class="logo" src="/logo.png" alt="">${bans(cs.bans.ally, 0)}<i></i>${rouvrir()}${bans(cs.bans.enemy, 1)}<span class="sep"></span>${fenetre}</div>
+  const sk = fin && id ? skinsHTML(id, skinsDe(id), C.skin || cs.skin || id * 1000, C.survol) : { h: "" }, at = cible(), rouge = ban || cs.step === "ban", tour = ban || ph === "choix";
+  let h = (id ? `<img class="bg" src="/splash/${sk.s ? sk.s.id : ban ? id * 1000 : monSkin(id)}" alt="" draggable="false">` : "") + `<div class="sh"></div>${rouge || tour ? `<div class="aura ${rouge ? "" : "or"} ${tour ? "moi" : ""}" data-key="au${rouge}${tour}"></div>` : ""}<div class="bans" data-key="bans0">${bansHTML(0)}</div><div class="bans en" data-key="bans1">${bansHTML(1)}</div>
+  <div class="haut"><img class="logo" src="/logo.png" alt=""><i></i>${rouvrir()}<span class="sep"></span>${fenetre}</div>
   ${cs.ally.slice(0, 7).map((p, k) => lame(p, k)).join("")}${cs.enemy.slice(0, 7).map((p, k) => lame(p, k, 1)).join("")}
   <div class="et ${agit() && cs.act[1] && !fin ? "app" : ""}"><span>${esc(phrase(ph, n))}</span><b>${at ? reste(at) : ""}</b></div>`;
   if (cs.rerolls) C.rel = true;
@@ -1206,8 +1339,10 @@ PAGES.sel = () => {
   } else {
     const mine = ban ? liste("BAN") : cfg.champs[m.pos] || [], li = id && !mine.includes(id) ? [...mine, id] : mine, ag = agit();
     h += ban ? id && pre(id) ? `<p class="hint">Un allié veut le jouer.</p>` : "" : kit;
-    h += `<div class="row">${li.map(i => { const x = non(i); return `<button data-c="${i}" class="${i === id ? "on" : ""} ${x ? "no" : ""}" title="${esc(nom(i))}${x ? ", " + x.toLowerCase() : ""}"><img src="${face(i)}" alt="${esc(nom(i))}" draggable="false"></button>`; }).join("")}<button class="add ${S.menu === "tous" ? "op" : ""}" data-do="tous" title="${S.menu === "tous" ? "Fermer" : "Tous les champions"}" aria-label="Tous les champions" aria-expanded="${S.menu === "tous"}">${PL}</button></div>`;
-    h += `<div class="agir">${!id ? "" : no ? `<button class="go" disabled>${no}</button>` : ph === "attend" ? `<button class="go" disabled>${ag ? "Verrouillé à ton tour" : "Attends ton tour"}</button>` : `<button class="go" data-do="valide">${ag ? (ban ? "Bannir" : "Verrouiller") + " maintenant" : esc((ban ? "Bannir " : "Verrouiller ") + n)}</button>`}${ag && ph !== "attend" ? `<button class="b9" data-do="main">Choisir moi-même</button>` : ""}</div>`;
+    h += `<div class="row">${li.map(i => { const x = non(i); return `<button data-c="${i}" class="${i === id ? "on" : ""} ${x ? "no" : ""}" title="${esc(nom(i))}${x ? ", " + x.toLowerCase() : ""}"><img src="${ban ? face(i) : faceS(i)}" alt="${esc(nom(i))}" draggable="false"></button>`; }).join("")}<button class="add ${S.menu === "tous" ? "op" : ""}" data-do="tous" title="${S.menu === "tous" ? "Fermer" : "Tous les champions"}" aria-label="Tous les champions" aria-expanded="${S.menu === "tous"}">${PL}</button></div>`;
+    // Un seul bouton, qui dit ce qu'il fait. Avant ton tour il n'y a rien à valider.
+    h += `<div class="agir">${!id ? "" : no ? `<button class="go" disabled>${no}</button>` : ph === "attend" ? "" : `<button class="go" data-do="valide" ${C.envoi ? "disabled" : ""}>${C.envoi ? ban ? "Bannissement…" : "Verrouillage…" : esc((ban ? "Bannir " : "Verrouiller ") + n)}</button>`}</div>`;
+    if (id && (ban ? cfg.ban && liste("BAN").length : cfg.pick)) h += `<button class="vr" role="switch" aria-checked="${ag || Date.now() < C.auto}" data-do="auto">${ban ? "Bannir" : "Verrouiller"} automatiquement<i class="tg"></i></button>`;
   }
   if (S.menu === "sp" || S.menu === "ru") h += `<div class="veil" data-x></div>`;
   if (S.menu === "sp" && id) h += `<div class="pop spells">${grilleSorts(cleSel(), pairSel(id), etape() === "aram")}</div>`;
@@ -1216,7 +1351,7 @@ PAGES.sel = () => {
   const ek = /^ech/.test(S.menu || "") ? cs.ally.findIndex(p => "ech" + p.cell === S.menu) : -1;
   if (ek >= 0) h += echange(cs.ally[ek], ek);
   if (!S.menu) h += cs.swaps.filter(w => w.state === "RECEIVED").map(demande).join("");
-  return { c: "sel" + (fin ? " fin" : "") + (ar ? " ar" : "") + (ban ? " ban" : "") + (sk.chroma ? " ch-on" : "") + (S.menu === "tous" && !fin ? " gt-on" : ""), k: teinte(id), h };
+  return { c: "sel" + (fin ? " fin" : "") + (ar ? " ar" : "") + (ban ? " ban" : "") + (rouge ? " bans-on" : "") + (sk.chroma ? " ch-on" : "") + (S.menu === "tous" && !fin ? " gt-on" : ""), k: rouge ? "36 11 15" : teinte(id), h };
 };
 const csPost = (o, quiet) => post("/api/cs", JSON.stringify(o), quiet);
 async function choisit(id) {
@@ -1230,8 +1365,24 @@ async function choisit(id) {
   if (!ok && C && C.choix === c) { C.choix = null; draw(); }
 }
 Object.assign(GESTES, {
-  async valide() { const id = affiche(); if (!await csPost({ do: "lock", champ: id, ban: etape() === "ban" }) && C) { C.choix = null; draw(); } },
+  // Le bouton dit que c'est parti jusqu'à ce que League confirme ; si League refuse, il redevient cliquable.
+  async valide() {
+    const id = affiche(), ph = etape(), c = C;
+    if (c.envoi) return;
+    c.envoi = ph; draw();
+    const ok = await csPost({ do: "lock", champ: id, ban: ph === "ban" });
+    if (C !== c) return;
+    if (!ok) { c.envoi = ""; c.choix = null; draw(); }
+    else setTimeout(() => { c.envoi = ""; if (C === c) draw(); }, 3000);
+  },
   async main() { const id = affiche(), ban = etape() === "ban"; C.choix = { id, ph: ban ? "ban" : "pick", t: Date.now() }; draw(); if (!await csPost({ do: "main", champ: id, ban }) && C) { C.choix = null; draw(); } },
+  // AFK Pick bannit ou verrouille pour toi, ou te laisse faire. Éteint, le champion affiché reste.
+  async auto() {
+    if (agit() || Date.now() < C.auto) { C.auto = 0; return GESTES.main(); }
+    const c = C, ban = etape() === "ban"; c.choix = null; c.auto = Date.now() + 2500; draw();
+    if (!await csPost({ do: "auto", ban })) c.auto = 0;
+    setTimeout(draw, 2600);
+  },
   tous() {
     if (S.menu === "tous") { S.menu = null; C.fc = ""; return draw(); }
     const ban = etape() === "ban";
@@ -1249,19 +1400,21 @@ async function loadPostes() {
 }
 async function prendSkin(id) { C.skin = id; C.survol = null; draw(); const c = C; if (!await csPost({ do: "skin", id }) && C === c) { C.skin = null; draw(); } }
 async function swap(kind, id, action) { S.menu = null; draw(); return post("/api/swap", JSON.stringify({ kind, id: +id, action })); }
-const survole = i => { if (C && C.survol !== i) { C.survol = i; draw(); } };
+const survole = i => { const o = S.page === "sel" ? C : S; if (o && o.survol !== i) { o.survol = i; draw(); } };
 
 // ---------- Historique ----------
 let hist = null, histKey = "", histFor = null, histDirty = true;
 Object.assign(S, { compte: null, shown: 20, hm: "all", game: 0, im: ls.get("im") ? 1 : 0, jour: null });
-const joueurs = {};
+let joueurs = {};
+// L'historique d'un autre joueur, ouvert depuis une partie. « pile » : ce qu'on retrouve avec Retour, le tien tout en bas.
+let chez = null, pile = [];
 let fini = +(location.hash.match(/^#fin=(\d+)$/) || [])[1] || 0;
 const modeOf = g => MODES[g.queue] || g.mode;
 // Parties à montrer : sans les modes éteints dans les réglages. Un même mode change parfois de numéro
 // d'une saison à l'autre (« ARAM du chaos ») : on compare aussi les noms.
 function shownGames() {
   const off = cfg.hidden_modes;
-  if (!off.length) return hist.games;
+  if (chez || !off.length) return hist.games;
   const names = new Set([...(modes || []).filter(m => off.includes(m.id)).map(m => MODES[m.id] || m.name), ...hist.games.filter(g => off.includes(g.queue)).map(modeOf)]);
   return hist.games.filter(g => !names.has(modeOf(g)) && !off.includes(g.queue));
 }
@@ -1275,7 +1428,7 @@ async function loadHistory() {
   const b = r && r.ok && await r.arrayBuffer().catch(() => null);
   // Une demande plus récente est partie (autre compte) : celle-ci ne compte plus.
   if (!b || n !== demande_h) return;
-  hist = decHistory(b);
+  if (pile.length) pile[0].hist = decHistory(b); else hist = decHistory(b);
   if (!Object.keys(items).length) fetch("/api/i").then(r => r.ok ? r.json() : {}).then(d => { items = d; draw(); }).catch(() => {});
   // Leurs noms servent à reconnaître les modes éteints.
   if (!modes && G.connected) loadModes();
@@ -1296,7 +1449,7 @@ const skinDe = g => Math.floor(g.skin / 1000) === g.champ ? g.skin : g.champ * 1
 const resOf = g => g.remake ? "remake" : g.win ? "won" : "lost", tc = g => g.remake ? "r" : g.win ? "w" : "l";
 const signed = n => (n < 0 ? "−" : "+") + Math.abs(n), kd = p => `${p.k} / ${p.d} / ${p.a}`, mil = n => String(n).replace(/\B(?=(\d{3})+$)/g, "\u202f");
 const its = l => !l ? "<span></span>" : `<span class="its">${l.map(i => i ? `<img src="/item/${i}" alt="${esc(items[i] || "Objet")}" title="${esc(items[i] || "")}" loading="lazy" draggable="false">` : "<i></i>").join("")}</span>`;
-const nt = g => g.grade ? `<span class="nt n${g.grade === "S+" ? "Sp" : esc(g.grade[0])}" title="Ta note">${esc(g.grade[0])}${g.grade[1] ? `<sup>${g.grade[1] === "-" ? "−" : "+"}</sup>` : ""}</span>` : "<span></span>";
+const nt = (g, t = "Ta note") => g.grade ? `<span class="nt n${g.grade === "S+" ? "Sp" : esc(g.grade[0])}" title="${t}">${esc(g.grade[0])}${g.grade[1] ? `<sup>${g.grade[1] === "-" ? "−" : "+"}</sup>` : ""}</span>` : "<span></span>";
 // Une partie compte pour le jour où elle a commencé.
 const dayOf = g => { const d = new Date(g.at), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
 function dayName(g) {
@@ -1315,7 +1468,7 @@ function dayLp(games) {
 function bilan(list, only) {
   const rk = hist.ranks[{ "Classé flex": "flex", "Classé solo/duo": "solo", all: "solo" }[only]], season = only !== "all" && rk && rk.losses > 0, p = list.filter(g => !g.remake);
   const w = season ? rk.wins : p.filter(g => g.win).length, l = season ? rk.losses : p.length - w, c = w + l ? Math.round(100 * w / (w + l)) : 0, m = (v, t) => t + (v > 1 ? "s" : "");
-  return (rk ? `<b class="rg">${rankName(rk)}</b><em>${rk.lp} LP</em>` : "") + (w + l ? `${season ? "<span>Cette saison</span>" : ""}<span><b class="up">${w}</b> ${m(w, "victoire")}</span><span><b class="dn">${l}</b> ${m(l, "défaite")}</span><span>Winrate <b class="${c >= 50 ? "up" : "dn"}">${c} %</b></span>` : "");
+  return (rk ? `<b class="rg">${rankName(rk)}</b><em>${rk.lp} LP</em>` : "") + (w + l ? `${season ? "<span>Cette saison</span>" : chez ? `<span>Sur ${pls(w + l, "partie")}</span>` : ""}<span><b class="up">${w}</b> ${m(w, "victoire")}</span><span><b class="dn">${l}</b> ${m(l, "défaite")}</span><span>Winrate <b class="${c >= 50 ? "up" : "dn"}">${c} %</b></span>` : "");
 }
 // Partie ouverte : chaque joueur face à celui de sa voie, ton équipe à gauche.
 function vs(g) {
@@ -1324,17 +1477,18 @@ function vs(g) {
   const A = P.filter(p => p.ally), F = P.filter(p => !p.ally), mx = Math.max(1, ...P.map(p => p.dmg)), nn = p => p.name || nom(p.champ);
   const cel = p => [`<span class="po">${por(p.champ)}${p.level ? `<u>${p.level}</u>` : ""}</span>`, `<span class="pn" title="${esc(p.tag ? `${nn(p)}#${p.tag}` : nn(p))}">${esc(nn(p))}</span>`, its(p.items), `<span class="kd">${kd(p)}</span>`, `<span class="cs">${p.cs}</span>`, `<span class="dg" title="${mil(p.dmg)} dégâts aux champions"><i style="width:${Math.round(100 * p.dmg / mx)}%"></i><b>${mil(p.dmg)}</b></span>`];
   // Arena et autres modes sans deux équipes de même taille : une simple liste, dans l'ordre de League.
-  if (A.length !== F.length || A.length > 5) return `<div class="arn">${P.map(p => { const c = cel(p); c.splice(4, 1); return `<div class="pl al ${p.ally ? "gw" : "gl"} ${p.me ? "me" : ""}">${c.join("")}</div>`; }).join("")}</div>`;
-  const cote = (p, al) => `<div class="pl ${al ? "al" : "en"} ${al === g.win ? "gw" : "gl"} ${p.me ? "me" : ""}">${(al ? cel(p) : cel(p).reverse()).join("")}</div>`;
+  const rang = (p, c, l) => { const v = p.id && !p.me; return `<${v ? `button data-v="${esc(p.id)}" title="Voir son historique"` : "div"} class="pl ${c} ${p.me ? "me" : ""}">${l.join("")}</${v ? "button" : "div"}>`; };
+  if (A.length !== F.length || A.length > 5) return `<div class="arn">${P.map(p => { const c = cel(p); c.splice(4, 1); return rang(p, `al ${p.ally ? "gw" : "gl"}`, c); }).join("")}</div>`;
+  const cote = (p, al) => rang(p, `${al ? "al" : "en"} ${al === g.win ? "gw" : "gl"}`, al ? cel(p) : cel(p).reverse());
   const tet = (L, al) => { const c = [`<b>${pls(L.reduce((n, p) => n + p.k, 0), "kill")}</b>`, ...["Objets", "KDA", "CS", "Dégâts"].map(t => `<span>${t}</span>`)]; return `<div class="pl ${al ? "al" : "en"} th ${al === g.win ? "gw" : "gl"}">${(al ? c : c.reverse()).join("")}</div>`; };
   return `<div class="vs">${tet(A, true)}${tet(F, false)}${A.map((p, i) => cote(p, true) + cote(F[i], false)).join("")}</div>`;
 }
 const det = (g, on) => `<div class="det ${tc(g)}${on ? " on" : ""}" data-key="d${g.id}"><div>${vs(g)}</div></div>`;
-const ligne = g => `<button class="g ${tc(g)}" data-g="${g.id}" data-key="g${g.id}" aria-expanded="${g.id === S.game}"><img src="${tuile(skinDe(g))}" alt="${esc(nom(g.champ))}" loading="lazy" draggable="false"><b class="${resOf(g)}">${{ remake: "Remake", won: "Victoire", lost: "Défaite" }[resOf(g)]}</b><span class="q">${Math.round(g.duration / 60)} min</span><span class="q">${esc(modeOf(g))}</span>${its(g.items)}<span class="k">${kd(g)}</span><span class="cs">${g.cs} CS</span>${nt(g)}<span class="lp${g.lp ? g.lp.delta < 0 ? " lpm" : " lpp" : ""}" ${g.lp ? `title="${esc(`${rankName(g.lp.after)}, ${g.lp.after.lp} LP après la partie`)}"` : ""}>${g.lp ? signed(g.lp.delta) + " LP" : ""}</span></button>${g.id === S.game ? det(g, 1) : ""}`;
+const ligne = g => `<button class="g ${tc(g)}" data-g="${g.id}" data-key="g${g.id}" aria-expanded="${g.id === S.game}"><img src="${tuile(skinDe(g))}" alt="${esc(nom(g.champ))}" loading="lazy" draggable="false"><b class="${resOf(g)}">${{ remake: "Remake", won: "Victoire", lost: "Défaite" }[resOf(g)]}</b><span class="q">${Math.round(g.duration / 60)} min</span><span class="q">${esc(modeOf(g))}</span>${its(g.items)}<span class="k">${kd(g)}</span><span class="cs">${g.cs} CS</span>${chez ? "" : `${nt(g)}<span class="lp${g.lp ? g.lp.delta < 0 ? " lpm" : " lpp" : ""}" ${g.lp ? `title="${esc(`${rankName(g.lp.after)}, ${g.lp.after.lp} LP après la partie`)}"` : ""}>${g.lp ? signed(g.lp.delta) + " LP" : ""}</span>`}</button>${g.id === S.game ? det(g, 1) : ""}`;
 PAGES.hist = () => {
   let h = nav();
   const k = "13 17 28";
-  if (!hist || !hist.account) return { c: "hist", k, h: h + `<div class="list"><p class="o">${hist ? "Ouvre League pour voir tes parties." : ""}</p></div>` + (S.menu ? `<div class="veil" data-x></div>` : "") + whoM() };
+  if (!hist || !hist.account) return { c: "hist", k, h: h + `<div class="list"><p class="o">${hist ? "Ouvre League pour voir tes parties." : ""}</p></div>` + (S.menu ? `<div class="veil" data-x></div>` : "") + whoM() + honneurs() };
   // Filtres : seulement les modes joués, dans le même ordre sur tous les comptes.
   const all = shownGames(), count = {}, first = ["Classé solo/duo", "Classé flex", "Normale (draft)", "ARAM"], place = m => first.indexOf(m) + 1 || 9;
   all.forEach(g => count[modeOf(g)] = 1);
@@ -1344,13 +1498,46 @@ PAGES.hist = () => {
   const only = ms.length === 1 ? ms[0] : S.hm, list = pickedGames(), games = list.slice(0, S.shown), jours = Map.groupBy(list, dayOf), a = hist.accounts, plus = a.length > 1;
   // Tant que League envoie les anciennes parties, il peut en manquer au jour le plus ancien : pas de bilan, il serait faux.
   const partiel = hist.loading && hist.games.length ? dayOf(hist.games[hist.games.length - 1]) : "";
-  h += `<div class="pills">${plus ? `<button data-m="acc" aria-haspopup="true">${esc(hist.account.name || "Compte")}${V}</button>` : `<span class="un">${esc(hist.account.name)}</span>`}${ms.length ? `<div class="seg">${(ms.length > 1 ? ["all", ...ms] : ms).map(m => `<button data-hm="${esc(m)}" class="${m === only ? "on" : ""}">${m === "all" ? "Toutes" : m === "Normale (draft)" ? "Normale" : esc(m)}</button>`).join("")}</div>` : ""}<div class="stat">${bilan(list, only)}</div></div>
-  <div class="list">${games.map((g, i) => { const d = dayOf(g); return (i && dayOf(games[i - 1]) === d ? "" : `<div class="day" data-key="j${d}"><h2>${dayName(g)}</h2><span>${d === partiel ? "" : dayLp(jours.get(d))}</span>${d === partiel || !jours.get(d).some(g => !g.remake) ? "" : `<button data-share="${d}">Partager</button>`}</div>`) + ligne(g); }).join("") || `<p class="o">${hist.loading ? "Lecture des parties dans League…" : hist.games.length ? "Tous les modes de tes parties sont éteints dans les réglages." : "Aucune partie pour l'instant."}</p>`}${list.length > S.shown ? `<button class="more" data-do="plus">Parties plus anciennes</button>` : hist.loading && games.length ? `<p class="o">Tes autres parties arrivent dans quelques minutes.</p>` : ""}</div>`;
+  const seg = ms.length ? `<div class="seg">${(ms.length > 1 ? ["all", ...ms] : ms).map(m => `<button data-hm="${esc(m)}" class="${m === only ? "on" : ""}">${m === "all" ? "Toutes" : m === "Normale (draft)" ? "Normale" : esc(m)}</button>`).join("")}</div>` : "";
+  const jourH = (d, g) => `<div class="day" data-key="j${d}"><h2>${dayName(g)}</h2><span>${d === partiel ? "" : dayLp(jours.get(d))}</span>${chez || d === partiel || !jours.get(d).some(g => !g.remake) ? "" : `<button data-share="${d}">Partager</button>`}</div>`;
+  const lignes = games.map((g, i) => { const d = dayOf(g); return (i && dayOf(games[i - 1]) === d ? "" : jourH(d, g)) + ligne(g); }).join(""), suite = list.length > S.shown ? `<button class="more" data-do="plus">Parties plus anciennes</button>` : "";
+  if (chez) {
+    const n = hist.account.name || chez.nom;
+    return { c: "hist chez", k, h: h + `<div class="cz"><button class="b2" data-do="rentre"><svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>Retour</button>${por(chez.champ)}<h2>Historique ${/^[aeiouy]/.test(norm(n)) ? "d'" : "de "}${esc(n)}</h2><div class="stat">${bilan(list, only)}</div></div>
+  <div class="list" data-key="v${esc(hist.account.puuid)}">${chez.att ? COURONNE : lignes + suite || `<p class="o">${esc(chez.err || "League ne montre aucune partie de ce joueur.")}</p>`}${seg}</div>` + honneurs() };
+  }
+  h += `<div class="pills">${plus ? `<button data-m="acc" aria-haspopup="true">${esc(hist.account.name || "Compte")}${V}</button>` : `<span class="un">${esc(hist.account.name)}</span>`}${seg}<div class="stat">${bilan(list, only)}</div></div>
+  <div class="list">${lignes || `<p class="o">${hist.loading ? "Lecture des parties dans League…" : hist.games.length ? "Tous les modes de tes parties sont éteints dans les réglages." : "Aucune partie pour l'instant."}</p>`}${suite || (hist.loading && games.length ? `<p class="o">Tes autres parties arrivent dans quelques minutes.</p>` : "")}</div>`;
   if (S.menu) h += `<div class="veil" data-x></div>`;
   if (S.menu === "acc") h += `<div class="pop drop1">${a.map(x => `<button class="li ${x.puuid === hist.account.puuid ? "on" : ""}" data-acc="${esc(x.puuid)}"><span>${esc(x.name || "Compte")}</span><small>${x.rank ? `${rankName(x.rank)}, ${x.rank.lp} LP` : "Non classé"}</small></button>`).join("")}</div>`;
   if (S.menu === "share") h += partage();
-  return { c: "hist", k, h: h + whoM() };
+  return { c: "hist", k, h: h + whoM() + honneurs() };
 };
+// Le logo en morceaux : le socle, les deux pointes puis le joyau se posent, tiennent un instant et repartent.
+const COURONNE = `<div class="chg" role="status" aria-label="Lecture de son historique"><svg viewBox="0 0 192 192"><defs><linearGradient id="co" gradientUnits="userSpaceOnUse" x1="0" y1="39" x2="0" y2="172"><stop offset="0" stop-color="#f9e5ba"/><stop offset=".45" stop-color="#ecca88"/><stop offset="1" stop-color="#d2a255"/></linearGradient><linearGradient id="ct" gradientUnits="userSpaceOnUse" x1="0" y1="56" x2="0" y2="131"><stop offset="0" stop-color="#2cc4b4"/><stop offset="1" stop-color="#1ba698"/></linearGradient></defs>${[["s", "o", "M40 149H152V177H40Z", "M40 145H152V172.5H40Z"], ["g", "o", "M15 43 65.5 80 86 137.5H40.5Z", "M15 39 65.5 76 86 133.5H39.5Z"], ["d", "o", "M177 43 126.5 80 106 137.5H151.5Z", "M177 39 126.5 76 106 133.5H152.5Z"], ["j", "t", "M96 11 120 67 96 135.5 72 67Z", "M96 7 120 63 96 131.5 72 63Z"]].map(([c, f, o, d]) => `<g class="c${c}"><path fill="${f === "o" ? "#9c6d2e" : "#0a5f57"}" d="${o}"/><path fill="url(#c${f})" d="${d}"/></g>`).join("")}</svg></div>`;
+async function visite(id) {
+  // Déjà ouvert plus bas (toi, ou un joueur d'où l'on vient) : on y retourne.
+  const i = pile.findIndex(x => x.hist.account.puuid === id);
+  if (i >= 0) { pile.length = i + 1; return rentre(); }
+  const j = joueurs[S.game].find(p => p.id === id), v = { nom: j.name || nom(j.champ), champ: j.champ, att: true, err: "" };
+  pile.push({ hist, joueurs, chez, game: S.game, shown: S.shown, hm: S.hm, y: $(".list").scrollTop });
+  chez = v; joueurs = {}; hist = { account: { puuid: id, name: j.name }, accounts: [], ranks: {}, games: [] };
+  S.game = 0; S.shown = 20; S.hm = "all"; fini = 0; calm = 0; cancelAnimationFrame(glis); draw();
+  const r = await fetch("/api/v?p=" + encodeURIComponent(id)).catch(() => null), b = r && r.ok && await r.arrayBuffer().catch(() => null);
+  if (b) { if (chez === v) hist = { ...decHistory(b), loading: false }; }
+  else v.err = ((r && await r.json().catch(() => null)) || {}).error || "AFK Pick ne répond pas";
+  v.att = false;
+  if (chez === v) draw();
+}
+// Un pas en arrière, ou directement chez toi : la partie d'où l'on vient est encore ouverte, au même endroit.
+function rentre(tout) {
+  if (!pile.length) return;
+  const b = tout ? pile[0] : pile.pop();
+  if (tout) pile = [];
+  ({ hist, joueurs, chez } = b); S.game = b.game; S.shown = b.shown; S.hm = b.hm;
+  calm = 0; cancelAnimationFrame(glis); draw();
+  const l = $(".list"); if (l) l.scrollTop = b.y;
+}
 function compteVu(p) { S.compte = p; S.shown = 20; S.hm = "all"; S.game = 0; S.menu = null; for (const id in joueurs) delete joueurs[id]; const l = $(".list"); if (l) l.scrollTop = 0; return loadHistory(); }
 // Déplier sans redessiner la page : une seule partie ouverte, même mouvement à l'aller et au retour.
 // Fermé, le panneau occupe exactement 0 px (marges comprises) : l'ajouter ou l'enlever ne déplace rien.
@@ -1377,35 +1564,79 @@ function toggle(id) {
 }
 // Une partie vient de finir : son historique, puis la partie s'ouvre dès que League la donne. Appelé par la fenêtre.
 function gameOver(id) {
-  fini = id; S.hm = "all"; S.shown = 20; S.menu = null;
+  rentre(true); fini = id; S.hm = "all"; S.shown = 20; S.menu = null;
   if (S.compte) compteVu(null);
-  aller("hist"); ouvreFinie();
+  attendHonneurs(); aller("hist"); ouvreFinie();
 }
 function ouvreFinie() {
-  if (!fini || S.page !== "hist" || !hist) return;
+  if (!fini || S.page !== "hist" || !hist || chez) return;
   // Dans un mode que tu as caché : elle le reste.
   if (hist.games.some(g => g.id === fini) && !shownGames().some(g => g.id === fini)) fini = 0;
   if (!fini || !$(`[data-g="${fini}"]`)) return;
   const id = fini; fini = 0;
   if (S.game !== id) toggle(id);
 }
+
+// ---------- Honneurs ----------
+// Dès que League ouvre le vote : un clic honore, le dernier vote (ou « Passer ») rend le bulletin, et la partie apparaît dessous.
+let H = null, hFini = 0, hT = 0;
+// La partie vient de finir : l'historique reste caché jusqu'au vote, ou jusqu'à ce qu'on sache qu'il n'y en a pas (8 s au plus).
+let hAtt = 0;
+const plusHonneurs = () => { if (hAtt) { clearTimeout(hAtt); hAtt = 0; draw(); } };
+const attendHonneurs = () => { clearTimeout(hAtt); hAtt = setTimeout(plusHonneurs, 8000); };
+if (fini) attendHonneurs();
+const hReste = () => H.votes - H.done.length;
+const COEUR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21C5 15.6 2 12.3 2 8.4 2 5.4 4.3 3 7.2 3 9.1 3 10.9 4 12 5.7 13.1 4 14.9 3 16.8 3 19.7 3 22 5.4 22 8.4c0 3.9-3 7.2-10 12.600Z"/></svg>';
+async function voitHonneurs() {
+  clearTimeout(hT);
+  if (!["WaitingForStats", "PreEndOfGame"].includes(G.phase)) { plusHonneurs(); if (H) { H = null; draw(); } return; }
+  hT = setTimeout(voitHonneurs, 1000);
+  const r = await fetch("/api/hn").catch(() => null), v = r && r.status === 200 ? await r.json().catch(() => null) : null;
+  if (!r || (r.status !== 200 && r.status !== 204)) return;
+  // Un vote déjà compté ici mais pas encore dans League reste affiché.
+  if (v && H && H.id === v.id) v.done = [...new Set([...v.done, ...H.done])];
+  const ouvert = v && v.id !== hFini && (H || v.done.length < v.votes);
+  if (!ouvert && !H) return;
+  H = ouvert ? v : null; clearTimeout(hAtt); hAtt = 0; draw();
+}
+async function honore(p) {
+  const id = H.id;
+  if (hReste() < 1 || H.done.includes(p)) return;
+  H.done.push(p); draw();
+  const ok = await post("/api/hn", JSON.stringify({ p }));
+  if (!H || H.id !== id) return;
+  if (!ok) { H.done = H.done.filter(x => x !== p); return draw(); }
+  // Le temps de voir le cœur, puis on passe à la partie.
+  if (hReste() < 1) setTimeout(() => H && H.id === id && finHonneurs(), 900);
+}
+function finHonneurs() {
+  if (!H) return;
+  hFini = H.id; H = null; draw();
+  return post("/api/hn", '{"fin":true}');
+}
+function honneurs() {
+  if (!H) return hAtt ? `<section class="hon"><h1>Fin de partie</h1><p>Un instant…</p></section>` : "";
+  const n = hReste(), carte = p => `<button class="hc ${H.done.includes(p.p) ? "on" : ""}" data-hn="${esc(p.p)}" data-key="h${esc(p.p)}" ${n < 1 || H.done.includes(p.p) ? "disabled" : ""}><img src="${tuile(p.c * 1000)}" alt="${esc(nom(p.c))}" draggable="false">${COEUR}${p.g ? `<i>${nt({ grade: p.g }, "Sa note")}</i>` : ""}<span><b>${esc(p.n || nom(p.c))}</b>${p.k == null ? "" : `<em>${kd(p)}</em>`}</span></button>`;
+  const rang = (l, t, c) => l.length ? `<h3 class="${c}">${t}</h3><div class="hr">${l.map(carte).join("")}</div>` : "";
+  return `<section class="hon"><h1>Qui mérite un honneur ?</h1><p>${n < 1 ? "C'est envoyé." : `Il te reste ${pls(n, "vote")}.`}</p>${rang(H.ally, "Ton équipe", "")}${rang(H.foe, "Équipe adverse", "en")}<div class="hf"><button class="b2" data-do="honfin" ${n < 1 ? "disabled" : ""}>${H.done.length ? "Terminer" : "Passer"}</button><span>Les votes gardés servent à la partie suivante.</span></div></section>`;
+}
 function checkHistory() {
   const group = ["GameStart", "InProgress", "Reconnect"].includes(G.phase) ? "in" : ["", "None", "Lobby", "EndOfGame"].includes(G.phase) ? "out" : "queue", key = [G.connected, G.summoner, G.history, group].join("|");
   if (key === histKey) return;
   // Autre compte connecté : on revient sur lui.
-  if (G.connected && G.summoner !== histFor) { histFor = G.summoner; S.compte = null; S.shown = 20; S.game = 0; for (const id in joueurs) delete joueurs[id]; }
+  if (G.connected && G.summoner !== histFor) { rentre(true); histFor = G.summoner; S.compte = null; S.shown = 20; S.game = 0; for (const id in joueurs) delete joueurs[id]; }
   histKey = key; histDirty = true;
   if (S.page === "hist") { histDirty = false; loadHistory(); }
 }
 
 // ---------- L'image d'une journée ----------
-// 1600 × 900, en deux modes : les lames (la plus récente à gauche) et l'ascension (de la première à la dernière).
+// 1600 × 900, en deux modes : les lames et l'ascension. Les deux vont de la première partie (à gauche) à la dernière (à droite).
 // Le skin que tu jouais s'il est connu, sinon celui d'origine. Yeux en part de la largeur et de la hauteur ; sans réglage : au centre, à 28 %.
 const YX={"64":[.485,.265],"64-12":[.505,.26],"64-4":[.5,.24],"145":[.505,.28],"222":[.5,.275],"222-1":[.5,.25],"202":[.51,.29],"202-5":[.5,.25],"254":[.475,.31],"254-1":[.49,.27],"103":[.505,.29],"238":[.485,.29],"157":[.515,.32],"234":[.505,.3],"22":[.55,.32]};
 const court = m => ({ "Normale (draft)": "Normale", "Classé solo/duo": "Classé", "Classé flex": "Flex" })[m] || m;
 const duJour = () => pickedGames().filter(g => dayOf(g) === S.jour);
 function jour(l) {
-  const p = l.filter(g => !g.remake).map(g => {
+  const p = l.filter(g => !g.remake).reverse().map(g => {
     const s = skinDe(g);
     return { ...g, w: g.win, q: modeOf(g), lp: g.lp ? g.lp.delta : null, f: `/splash/${s}`, e: YX[s % 1000 ? g.champ + "-" + s % 1000 : g.champ] || [.5, .28] };
   });
@@ -1425,7 +1656,7 @@ function lames(l){
    tx+=`<div class="xk" style="left:${(Math.max(0,a(yt))+Math.min(1600,d(yt)))/2}px;top:${yt}px;font-size:${F}px">${kda(g)}</div>`})}
  return`<div class="im lames ${R>1?"mul":""}">${h}<div class="no"></div>${tx}${tot}${qui}</div>`}
 function ascension(l){
- const {p,n,ok,cl,tot,qui}=jour([...l].reverse()),ec=n>8?4:6,m=n>8?14:28,L=Math.min(1280,(1600-2*m-(n-1)*ec)/n),x0=(1600-n*L-(n-1)*ec)/2,F=Math.min(64,(L-(n>8?10:44))/large(p));
+ const {p,n,ok,cl,tot,qui}=jour(l),ec=n>8?4:6,m=n>8?14:28,L=Math.min(1280,(1600-2*m-(n-1)*ec)/n),x0=(1600-n*L-(n-1)*ec)/2,F=Math.min(64,(L-(n>8?10:44))/large(p));
  let c=0;const N=p.map(g=>c+=g.lp||0),lo=Math.min(0,...N),hi=Math.max(0,...N);
  return`<div class="im asc ${ok?"":"desc"}">${p.map((g,i)=>{const H=hi>lo?290+(N[i]-lo)/(hi-lo)*204:440,x=x0+i*(L+ec),z=Math.max(580,L*9/16),W=z*16/9,[ex,ey]=g.e;
   return`<div class="xc ${g.w?"":"l"}" style="left:${x}px;width:${L}px;height:${H}px"><img src="${g.f}" alt="" style="height:${z}px;left:${Math.min(0,Math.max(L-W,L/2-ex*W))}px;top:${Math.min(0,Math.max(H-z,(z>600?170:108)-ey*z))}px"><i class="vo"></i><div class="xk" style="font-size:${F}px">${kda(g)}</div></div>`+(cl?`<div class="xp ${g.lp==null?"n":g.w?"":"l"}" style="left:${x}px;width:${L}px;bottom:${H+16}px;font-size:${Math.min(54,F*1.05)}px">${g.lp!=null?signed(g.lp):esc(court(g.q))}</div>`:"")}).join("")}${tot}${qui}</div>`}
@@ -1468,13 +1699,17 @@ Object.assign(GESTES, {
 // ---------- Réglages ----------
 const SIZES = [[1024, 576], [1280, 720], [1600, 900], [1920, 1080], [2560, 1440]];
 const MAJ = { checking: "Recherche en cours…", uptodate: "Tu as la dernière version", waiting: "Nouvelle version prête, installée après ta partie", installing: "Installation en cours…", error: "La recherche a échoué" };
+// La jauge s'entend pendant qu'on la bouge ; le réglage n'est gardé qu'une fois lâchée.
+let sonT = 0;
+const essai = again => { clearTimeout(sonT); sonT = 0; post("/api/son", bin(cfg.volume, again ? 1 : 0), true); };
+GESTES.ecoute = () => essai(1);
 PAGES.set = () => {
   const o = (k, t, on = !!cfg[k]) => `<button class="o" role="switch" aria-checked="${on}" data-b="${k}">${t}<i class="tg"></i></button>`, face1 = liste(cfg.roles[0])[0] || 103;
   const P = [
     () => {
       // Taille conseillée : la plus grande qui ne dépasse pas les trois quarts de la hauteur de l'écran (même règle que la fenêtre).
       const [sw, sh] = [screen.width, screen.height].map(x => Math.round(x * devicePixelRatio)), ok = SIZES.filter(s => s[0] <= sw && s[1] < sh), fits = ok.length ? ok : [SIZES[0]], best = [...fits].reverse().find(s => s[1] <= sh * .75) || fits[0], cur = SIZES[cfg.window - 1] || best;
-      return `<div class="big"><div class="o"><span>Taille de la fenêtre</span></div><div class="seg">${fits.map(s => `<button class="${cur === s ? "on" : ""}" data-z="${SIZES.indexOf(s) + 1}" title="${s === best ? "Conseillée pour ton écran" : ""}">${s[0]} × ${s[1]}</button>`).join("")}</div></div>${o("autostart", "Lancer AFK Pick au démarrage du PC", autostart)}${o("with_league", "Ouvrir AFK Pick quand League se lance")}${o("launch_league", "Ouvrir League quand AFK Pick se lance")}${o("hide_in_game", "Réduire AFK Pick pendant les parties")}${o("sound", "Un son quand la partie se charge")}`;
+      return `<div class="big"><div class="o"><span>Taille de la fenêtre</span></div><div class="seg">${fits.map(s => `<button class="${cur === s ? "on" : ""}" data-z="${SIZES.indexOf(s) + 1}" title="${s === best ? "Conseillée pour ton écran" : ""}">${s[0]} × ${s[1]}</button>`).join("")}</div></div>${o("autostart", "Lancer AFK Pick au démarrage du PC", autostart)}${o("with_league", "Ouvrir AFK Pick quand League se lance")}${o("launch_league", "Ouvrir League quand AFK Pick se lance")}${o("hide_in_game", "Réduire AFK Pick pendant les parties")}`;
     },
     () => `<div class="o"><span>Saut éclair pour tous les champions</span><div class="seg">${[0, 1].map(i => `<button data-fl="${i}" class="${cfg.flash === "DF"[i] ? "on" : ""}">${"DF"[i]}</button>`).join("")}</div></div>${o("runes_on", "Mettre mes runes automatiquement")}${o("runes_when_off", "Mettre mes sorts et runes même quand je choisis mon champion moi-même")}`,
     () => {
@@ -1483,11 +1718,15 @@ PAGES.set = () => {
       const ck = (m, k, t) => `<button class="ck" role="checkbox" aria-checked="${!cfg[k].includes(m.id)}" aria-label="${esc(m.n)}, ${t}" data-ck="${k}:${m.id}">${CK}</button>`;
       return l.length ? `<div class="mo h"><span>Afficher ces modes</span><span>Pour jouer</span><span>Historique</span></div><div class="mol">${l.map(m => `<div class="mo"><span>${esc(m.n)}</span>${m.jeu ? ck(m, "hidden_lobby", "pour jouer") : "<i></i>"}${ck(m, "hidden_modes", "historique")}</div>`).join("")}</div>` : `<div class="o"><span>Ouvre League pour choisir tes modes.</span></div>`;
     },
+    () => {
+      const v = cfg.volume, no = cfg.sound ? "" : "disabled";
+      return `${o("sound", "Jouer les sons de League")}<div class="vol ${cfg.sound ? "" : "no"}"><span>Volume</span><b>${v ? v + " %" : "Coupé"}</b><input type="range" min="0" max="100" step="5" value="${v}" style="--v:${v / 100}" data-vol aria-label="Volume des sons" ${no}><button class="bt2" data-do="ecoute" ${v ? no : "disabled"}>Écouter</button></div>${cfg.sound && !cfg.hide_league ? `<div class="o dim"><span>Launcher affiché : c'est lui qui joue les sons de la partie trouvée, des bans et des choix.</span></div>` : ""}`;
+    },
     () => `${o("auto_update", "Installer les mises à jour automatiquement")}<div class="o"><span>${MAJ[G.update] || "Version " + esc(G.version)}</span><button class="bt2" data-do="maj">Chercher une mise à jour</button></div>${G.update ? `<div class="o dim"><span>Version ${esc(G.version)}</span></div>` : ""}`,
   ];
   return {
-    c: "set", k: teinte(face1),
-    h: `<img class="bg" src="/splash/${face1 * 1000}" alt="" draggable="false"><div class="sh"></div>${nav()}<h1 class="m">Réglages</h1><div class="cats">${["Général", "Sorts et runes", "Modes de jeu", "Mises à jour"].map((n, i) => `<button class="${S.cat === i ? "on" : ""}" data-cat="${i}">${n}</button>`).join("")}</div><section class="pan ${S.cat === 2 ? "tall" : ""}">${P[S.cat]()}</section>` + (S.menu ? `<div class="veil" data-x></div>` : "") + whoM(),
+    c: "set", k: teinteS(face1),
+    h: `<img class="bg" src="/splash/${monSkin(face1)}" alt="" draggable="false"><div class="sh"></div>${nav()}<h1 class="m">Réglages</h1><div class="cats">${["Général", "Sorts et runes", "Modes de jeu", "Sons", "Mises à jour"].map((n, i) => `<button class="${S.cat === i ? "on" : ""}" data-cat="${i}">${n}</button>`).join("")}</div><section class="pan ${S.cat === 2 ? "tall" : ""}">${P[S.cat]()}</section>` + (S.menu ? `<div class="veil" data-x></div>` : "") + whoM(),
   };
 };
 async function bascule(k) {
@@ -1498,27 +1737,13 @@ async function bascule(k) {
     return draw();
   }
   const on = !cfg[k];
-  if (k === "sound" && on) { cfg.sound = true; draw(); await prepareSon(); }
   const p = saveBool(k, on); draw();
   if (!await p) { cfg[k] = !on; draw(); }
-}
-// Le son de rappel vient du jeu, téléchargé une fois sur ce PC puis converti ici dans le format que Windows sait jouer.
-async function prepareSon() {
-  const r = await fetch("/api/son").catch(() => null);
-  if (!r || r.status !== 200) return;
-  try {
-    const d = await new OfflineAudioContext(1, 1, 32000).decodeAudioData(await r.arrayBuffer()), n = d.length, m = new Float32Array(n), v = new DataView(new ArrayBuffer(44 + n * 2));
-    for (let c = 0; c < d.numberOfChannels; c++) { const x = d.getChannelData(c); for (let i = 0; i < n; i++) m[i] += x[i] / d.numberOfChannels; }
-    const pic = m.reduce((a, x) => Math.max(a, Math.abs(x)), 1e-4), g = .7 / pic;
-    [0x52494646, 0x57415645, 0x666d7420, 0x64617461].forEach((x, i) => v.setUint32([0, 8, 12, 36][i], x));
-    v.setUint32(4, 36 + n * 2, true); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 32000, true); v.setUint32(28, 64000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); v.setUint32(40, n * 2, true);
-    for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, m[i] * g * 32767, true);
-    await fetch("/api/son", { method: "POST", body: v.buffer });
-  } catch {}
 }
 
 // ---------- Clics ----------
 function aller(p) {
+  rentre(true);
   if (S.page === p) return draw();
   if (p !== "hist") fini = 0;
   S.page = p; S.menu = null; S.game = 0; S.sur = false; S.find = ""; range(); fa = "";
@@ -1532,7 +1757,7 @@ addEventListener("click", e => {
   const rm = e.target.closest("[data-rm]"), b = rm || e.target.closest("button,[data-x],[data-sx]");
   if (!b) {
     // Un clic à côté referme la grille ou l'échange.
-    if (/^(ech|tous|add$)/.test(S.menu || "") && !e.target.closest(".gt,.ech,.adds")) ferme();
+    if (/^(ech|tous|add$|sk$)/.test(S.menu || "") && !e.target.closest(".gt,.ech,.adds,.sks,.chrs")) ferme();
     return;
   }
   const d = b.dataset, sel = S.page === "sel";
@@ -1544,9 +1769,11 @@ addEventListener("click", e => {
   if (d.p) return aller(d.p === "set" && S.page === "set" ? "play" : d.p);
   if (d.swap) return swap(...d.swap.split(":"));
   if (d.ech) { S.menu = S.menu === "ech" + d.ech ? null : "ech" + d.ech; return draw(); }
+  if (d.hn) return honore(d.hn);
   if (d.g) return toggle(+d.g);
+  if (d.v) return visite(d.v);
   if (d.b) return bascule(d.b);
-  if (d.skin) return prendSkin(+d.skin);
+  if (d.skin) return sel ? prendSkin(+d.skin) : choisitSkin(+d.skin);
   if (d.banc) return csPost({ do: "bench", champ: +d.banc });
   if (d.role) { C.role = !C.fc.trim() && C.role === d.role ? null : d.role; C.fc = ""; const i = $(".cher input"); if (i) i.value = ""; $(".tous").scrollTop = 0; return draw(); }
   if (d.m) {
@@ -1562,7 +1789,7 @@ addEventListener("click", e => {
   const id = sel ? affiche() : liste(cle())[S.sel], k = sel ? cleSel() : cle();
   if (d.s) { if (C) { C.sorts = Date.now(); setTimeout(draw, 4100); } prendSort(k, id, sel ? pairSel(id) : pair(k, id), +d.s); }
   else if (d.u) prendRune(id, +d.u);
-  else if (d.c) { if (sel) return +d.c === id ? (S.menu === "tous" && ferme()) : choisit(+d.c); S.sel = +d.c; }
+  else if (d.c) { if (sel) return +d.c === id ? (S.menu === "tous" && ferme()) : choisit(+d.c); if (+d.c === S.sel) return ouvreSkins(S.sel); S.sel = +d.c; }
   else if (d.t) { const t = +d.t; if (t === S.tab && t < 2) S.menu = "role"; else { S.tab = t; S.sel = -1; S.menu = null; } }
   else if (d.r) { const o = 1 - S.tab; if (cfg.roles[o] === d.r) cfg.roles[o] = cfg.roles[S.tab]; const ch = cfg.roles[S.tab] !== d.r; cfg.roles[S.tab] = d.r; S.sel = -1; S.menu = null; if (ch) saveRoles(); }
   else if (d.fl) setFlash(+d.fl);
@@ -1581,37 +1808,49 @@ addEventListener("click", e => {
   else return;
   draw();
 });
+// Clic droit sur un portrait ou sur l'illustration : ses skins.
+addEventListener("contextmenu", e => {
+  const c = e.target.closest(".row [data-c]");
+  if (S.page !== "play" || (S.menu && S.menu !== "sk") || !(c || e.target.closest(".bg,.sh,h1"))) return;
+  e.preventDefault();
+  if (!S.menu) ouvreSkins(c ? +c.dataset.c : S.sel);
+});
 addEventListener("input", e => {
   const t = e.target;
   if (t.closest(".adds")) { S.find = t.value; $(".gr").scrollTop = 0; }
   else if ("fc" in t.dataset) { C.fc = t.value; $(".tous").scrollTop = 0; }
   else if ("fa" in t.dataset) { fa = t.value; $(".lis").scrollTop = 0; }
+  else if ("vol" in t.dataset) { const muet = !cfg.volume; cfg.volume = +t.value; if (muet) essai(1); else sonT ||= setTimeout(essai, 60); }
   else if ("new" in t.dataset) { S.newv = t.value; return; }
-  else if (t.dataset.rn) { S.drf[t.dataset.rn] = t.value; return; }
+  else if (t.dataset.rn) { S.rnv = t.value; return; }
   else return;
   draw();
 });
-addEventListener("change", e => { if (e.target.dataset.rn) renomme(+e.target.dataset.rn, e.target.value); });
+addEventListener("change", e => { if ("vol" in (e.target.dataset || {})) patchCfg([12, cfg.volume = +e.target.value]); });
+addEventListener("focusout", e => { if ("new" in (e.target.dataset || {})) return cree(1); if (e.target.dataset?.rn) renomme(+e.target.dataset.rn, e.target.value, 1); });
+// Clic droit sur un ami ou un dossier : le même menu.
+addEventListener("contextmenu", e => { const b = e.target.closest?.(".lis .db .am,.lis .dhd.m")?.querySelector(".qui,.plusd"); if (b) { e.preventDefault(); b.click(); } });
 addEventListener("keydown", e => {
   const t = e.target, d = t.dataset || {};
   if (e.key === "Enter") {
     if ("new" in d) { e.preventDefault(); return cree(); }
-    if (d.rn) { e.preventDefault(); return t.blur(); }
+    if (d.rn) { e.preventDefault(); return renomme(+d.rn, t.value); }
     // Entrée dans une recherche : prend le premier possible.
     if ("fc" in d && C.fc.trim()) return $(".tous button:not(.no)")?.click();
     if (t.closest?.(".adds") && S.find.trim()) return $(".gr button")?.click();
   }
   if (e.key === "Escape") {
-    if (d.rn) { delete S.drf[d.rn]; t.value = F.dos.find(x => x.id === +d.rn)?.n || ""; S.err = null; return draw(); }
-    if (S.dm || S.del != null || S.newd) { S.dm = S.del = S.newFor = S.err = null; S.newd = false; S.newv = ""; return draw(); }
+    if (S.dm || S.dg != null || S.rn != null || S.del != null || S.newd) { range(); return draw(); }
     if (S.menu) return ferme();
+    if (H && S.page === "hist") return hReste() > 0 ? finHonneurs() : undefined;
+    if (chez) return rentre();
     if (S.aopen && S.page === "play") return colonne(false, S.amin);
   }
   // Ordre de la liste : Alt + flèches.
   const c = t.closest?.(".row [data-c]");
   if (c && S.page === "play" && e.altKey && /^Arrow(Left|Right)$/.test(e.key)) { e.preventDefault(); return deplace(+c.dataset.c, +c.dataset.c + (e.key === "ArrowLeft" ? -1 : 1)); }
   // Historique : flèches haut et bas pour passer d'une partie à l'autre.
-  if (S.page === "hist" && !S.menu && /^Arrow(Up|Down)$/.test(e.key)) { const l = $$(".g"), n = l[l.indexOf(document.activeElement) + (e.key === "ArrowUp" ? -1 : 1)]; if (n) { e.preventDefault(); n.focus({ preventScroll: true }); n.scrollIntoView({ block: "center", behavior: "smooth" }); } }
+  if (S.page === "hist" && !S.menu && !H && !hAtt && /^Arrow(Up|Down)$/.test(e.key)) { const l = $$(".g"), n = l[l.indexOf(document.activeElement) + (e.key === "ArrowUp" ? -1 : 1)]; if (n) { e.preventDefault(); n.focus({ preventScroll: true }); n.scrollIntoView({ block: "center", behavior: "smooth" }); } }
 });
 // Glisser un portrait pour changer l'ordre, ou un ami sur un dossier.
 let from = null;
@@ -1620,15 +1859,22 @@ addEventListener("dragstart", e => {
   from = c && S.page === "play" ? +c.dataset.c : null; tiree = a ? a.dataset.da : null;
   if (from === null && !a) return e.preventDefault();
   e.dataTransfer.setData("text/plain", ""); e.dataTransfer.effectAllowed = "move"; a?.classList.add("drag");
+  if (a) setTimeout(draw);
 });
 const cibleDrag = e => from !== null ? e.target.closest?.(".row [data-c]") : tiree ? e.target.closest?.("[data-drop]") : null;
-addEventListener("dragover", e => {
+// Dès l'entrée aussi : un geste rapide dépose avant le premier « dragover ».
+for (const t of ["dragenter", "dragover"]) addEventListener(t, e => {
   const c = cibleDrag(e), cls = from !== null ? "drop" : "ddrop";
   $$(".drop,.ddrop").forEach(x => x !== c && x.classList.remove("drop", "ddrop"));
   if (c) { e.preventDefault(); c.classList.add(cls); }
+  // Longue liste : elle défile quand on approche du haut ou du bas.
+  const l = tiree && $(".lis");
+  if (l) { const b = l.getBoundingClientRect(), z = 60 * b.height / l.offsetHeight, h = b.top + z - e.clientY, k = e.clientY - b.bottom + z; if (h > 0) l.scrollTop -= Math.min(h, z) * .7; else if (k > 0) l.scrollTop += Math.min(k, z) * .7; }
 });
-addEventListener("drop", e => { const c = cibleDrag(e); if (!c) return; e.preventDefault(); if (from !== null) deplace(from, +c.dataset.c); else deplaceAmi(tiree, +c.dataset.drop); });
-addEventListener("dragend", () => { from = tiree = null; $$(".drop,.ddrop,.drag").forEach(x => x.classList.remove("drop", "ddrop", "drag")); last = ""; draw(); });
+const finDrag = () => { from = tiree = null; $$(".drop,.ddrop,.drag").forEach(x => x.classList.remove("drop", "ddrop", "drag")); last = ""; draw(); };
+// Un ami changé de dossier quitte sa place dans la page : « dragend » n'arrive pas toujours, on range tout de suite.
+addEventListener("drop", e => { const c = cibleDrag(e); if (!c) return; e.preventDefault(); const f = from, t = tiree; finDrag(); if (f !== null) deplace(f, +c.dataset.c); else if (c.dataset.drop === "new") AMIS.newf(t); else deplaceAmi(t, +c.dataset.drop); });
+addEventListener("dragend", finDrag);
 // Aperçu des chromas au survol et au clavier.
 for (const t of ["pointerover", "focusin"]) addEventListener(t, e => { const b = e.target.closest?.(".chr"); if (b) survole(+b.dataset.ci); });
 for (const t of ["pointerout", "focusout"]) addEventListener(t, e => { const r = e.target.closest?.(".chrs"); if (r && !(e.relatedTarget && r.contains(e.relatedTarget))) survole(null); });
@@ -1661,7 +1907,7 @@ function applyState(buf) {
   }
   if (mask & 2) s.queue_time = r.u8() ? { since: Date.now() - r.uleb() * 1000, estimate: r.uleb() } : null;
   // Un clic encore en route : ses réglages ne sont pas écrasés par un état plus ancien.
-  if (mask & 4) { const c = decConfig(r); if (cfg && pend) cfgNext = c; else { const first = !cfg; cfg = c; cfgNext = null; if (first && c.sound) prepareSon(); } }
+  if (mask & 4) { const c = decConfig(r); if (cfg && pend) cfgNext = c; else { const first = !cfg; cfg = c; cfgNext = null; } }
   if (mask & 8) s.cs = decCS(r);
   recoit(s);
 }
@@ -1672,7 +1918,7 @@ function recoit(s) {
   version = s.version || version;
   if (!s.connected) { F = null; amisVu = -1; }
   else if (!before.connected) { amisAt = 0; amisVu = -1; loadModes(); }
-  if (s.connected && s.summoner !== before.summoner) { F = null; amisVu = -1; }
+  if (s.connected && s.summoner !== before.summoner) { F = null; amisVu = -1; mesSkins = {}; if (S.menu === "sk") S.menu = null; }
   if (s.connected || s.status !== before.status) { if (s.connected || !/Riot Client/.test(launchTxt)) launchT = 0; if (s.connected) launchTxt = ""; }
   if (pin && (s.phase === pin || Date.now() >= pinT || !["", "None", "Lobby", "Matchmaking"].includes(s.phase))) pin = null;
   if (s.phase !== before.phase) {
@@ -1692,6 +1938,9 @@ function recoit(s) {
     if (ph === "fin" && S.menu === "tous") { S.menu = null; C.fc = ""; }
     // Ton tour arrive pendant que tu cherches dans la grille : tu as la main.
     if (C.et === "attend" && ph !== C.et && S.menu === "tous" && agit()) GESTES.main();
+    // Ton ban vient de passer : la page le dit.
+    if (C.et === "ban" && ph !== "ban" && s.cs.bans.ally.includes(C.vise)) C.banni = C.vise;
+    if (C.envoi !== ph) C.envoi = "";
     C.et = ph;
     if (/^ech/.test(S.menu || "") && !s.cs.swaps.some(w => "ech" + w.cell === S.menu)) S.menu = null;
   }
@@ -1702,6 +1951,7 @@ function recoit(s) {
     fetch("/api/c").then(r => r.ok ? r.arrayBuffer() : null).then(b => { if (!b) return; const d = decChamps(b); if (d.list.length) { champsRev = d.rev; setChamps(d.list, d.live); } }).catch(() => {});
   }
   if (s.update === "installing" && before.update !== "installing") toast("Nouvelle version trouvée : AFK Pick redémarre tout seul");
+  if (s.phase !== before.phase) voitHonneurs();
   checkHistory(); amisSoon(); draw();
 }
 if (/^#(hist$|fin=)/.test(location.hash)) S.page = "hist";

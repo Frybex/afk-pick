@@ -45,6 +45,12 @@ fn actions(s: &Value) -> impl Iterator<Item = &Value> {
     arr(s, "actions").iter().flat_map(|g| g.as_array().map(Vec::as_slice).unwrap_or(&[]))
 }
 
+/// Action qui se joue maintenant. Pendant les annonces (« PLANNING », avant les bans), League marque déjà
+/// les bans « en cours », mais il ignore sans rien dire toute demande de ban : ce n'est encore le tour de personne.
+fn live(s: &Value, a: &Value) -> bool {
+    flag(a, "isInProgress") && !flag(a, "completed") && !(a["type"] == "ban" && s["timer"]["phase"] == "PLANNING")
+}
+
 /// Champions déjà bannis, des deux côtés.
 fn banned(s: &Value) -> HashSet<i64> {
     let bans = s.get("bans").unwrap_or(&Value::Null);
@@ -115,7 +121,7 @@ pub fn cs_view(s: &Value) -> Value {
         let shown = if champ > 0 { champ } else { int(p, "championPickIntent") };
         // Sans action de pick (ARAM…), le champion donné est déjà le sien.
         let locked = champ > 0 && (mine.is_empty() || mine.iter().all(|a| flag(a, "completed")));
-        let acting = actions(s).any(|a| int(a, "actorCellId") == c && flag(a, "isInProgress") && !flag(a, "completed"));
+        let acting = actions(s).any(|a| int(a, "actorCellId") == c && live(s, a));
         let hidden = p["nameVisibilityType"].as_str() == Some("HIDDEN");
         let name = if hidden { "" } else { p["gameName"].as_str().unwrap_or("") };
         json!({
@@ -149,9 +155,10 @@ pub fn cs_view(s: &Value) -> Value {
     };
     let (ours, our_slots) = side(true, "myTeamBans");
     let (theirs, their_slots) = side(false, "theirTeamBans");
-    // Ce qui se joue maintenant : « ban » ou « pick ».
+    // Ce qui se joue maintenant : « ban », « pick », ou « ten_bans_reveal » (en classé, juste après les bans,
+    // League montre ceux des deux équipes).
     let step = actions(s)
-        .find(|a| flag(a, "isInProgress") && !flag(a, "completed"))
+        .find(|a| live(s, a))
         .and_then(|a| a["type"].as_str())
         .unwrap_or("");
 
@@ -194,7 +201,7 @@ pub fn cs_view(s: &Value) -> Value {
 /// Ce que tu as à faire : ton ban en cours, sinon ton choix pas encore verrouillé.
 fn my_action(s: &Value, cell: i64) -> Option<&Value> {
     let todo = |kind: &'static str| actions(s).filter(move |a| mine(a, cell) && a["type"] == kind && !flag(a, "completed"));
-    todo("ban").filter(|a| flag(a, "isInProgress")).last().or_else(|| todo("pick").next())
+    todo("ban").filter(|a| live(s, a)).last().or_else(|| todo("pick").next())
 }
 
 /// Un geste fait dans la page pendant la sélection. L'erreur est montrée telle quelle.
@@ -219,6 +226,11 @@ pub fn cs_action(api: &dyn Api, sh: &Shared, v: &Value) -> Result<(), &'static s
     if v["ban"].as_bool().is_some_and(|ban| ban != (step == 0)) {
         return Err("Trop tard, ce tour est passé");
     }
+    // Tu rends la main : AFK Pick reprend, avec le champion affiché s'il est libre.
+    if v["do"] == "auto" {
+        sh.lock().cs_manual[step] = false;
+        return Ok(());
+    }
     // Avant l'appel : le robot ne doit pas passer entre les deux.
     let before = std::mem::replace(&mut sh.lock().cs_manual[step], true);
     let done = match v["do"].as_str() {
@@ -230,7 +242,7 @@ pub fn cs_action(api: &dyn Api, sh: &Shared, v: &Value) -> Result<(), &'static s
         }
         Some("hover") if champ > 0 => send("PATCH", &path, Some(&json!({ "championId": champ }))),
         Some("lock") if champ > 0 => match flag(act, "isInProgress") {
-            true => send("PATCH", &path, Some(&lock_body(champ))),
+            true => lock_sure(api, act, || send("PATCH", &path, Some(&lock_body(champ)))),
             false => Err("Attends ton tour"),
         },
         _ => Err("Demande inconnue"),
@@ -239,6 +251,24 @@ pub fn cs_action(api: &dyn Api, sh: &Shared, v: &Value) -> Result<(), &'static s
         sh.lock().cs_manual[step] = before;
     }
     done
+}
+
+/// Valide, puis vérifie : League répond parfois « d'accord » sans rien faire. Un clic ne reste jamais sans effet.
+fn lock_sure(api: &dyn Api, act: &Value, lock: impl Fn() -> Result<(), &'static str>) -> Result<(), &'static str> {
+    for _ in 0..4 {
+        lock()?;
+        for _ in 0..3 {
+            if !cfg!(test) {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            // Sélection finie ou illisible : rien ne dit que ça a raté.
+            let Ok(Some(now)) = api.get(SESSION) else { return Ok(()) };
+            if actions(&now).any(|a| a["id"] == act["id"] && flag(a, "completed")) {
+                return Ok(());
+            }
+        }
+    }
+    Err("League n'a pas validé, réessaie")
 }
 
 fn epoch_ms() -> i64 {
@@ -328,6 +358,9 @@ pub struct Bot {
     spells_tries: u32,
     /// Sorts voulus pour cette sélection (calculés une fois), et s'il faut l'écrire dans le journal.
     spells_want: Option<([i64; 2], bool)>,
+    /// Champion dont le skin est réglé pour cette sélection (0 : pas encore), et nombre d'essais.
+    skin_champ: i64,
+    skin_tries: u32,
     /// Dernier état de l'interrupteur des runes appliqué au client depuis la connexion.
     autorunes: Option<bool>,
     /// Noms des joueurs déjà cherchés (puuid → nom), pour afficher le chef du groupe.
@@ -662,18 +695,24 @@ impl Bot {
             if in_game(&phase) && !was {
                 // AFK Pick ouvert en pleine partie : elle a déjà commencé, rien à rappeler.
                 if sh.config().0.sound && self.last_phase.is_some() {
-                    crate::alert::loading(sh.file(crate::alert::FILE));
+                    crate::alert::loading();
                 }
                 if sh.config().0.hide_in_game {
                     crate::app::game(true);
                 }
             } else if was && !in_game(&phase) {
-                crate::alert::stop();
+                crate::alert::stop(crate::alert::LOADING);
                 if finished(&phase) {
-                    crate::app::ended(self.history.game().unwrap_or(0));
+                    let id = self.history.game().or_else(|| crate::history::game_id(api));
+                    crate::app::ended(id.unwrap_or(0));
                 } else {
                     crate::app::game(false);
                 }
+            }
+            if phase == "ReadyCheck" && self.last_phase.is_some() {
+                crate::alert::found();
+            } else if self.last_phase.as_deref() == Some("ChampSelect") {
+                crate::alert::stop(crate::alert::SELECT);
             }
             // League est caché : c'est AFK Pick qui vient devant quand il faut quelqu'un.
             if crate::hide::on() && self.last_phase.is_some() {
@@ -975,10 +1014,13 @@ impl Bot {
         let mut l = sh.lock();
         self.history.skin = int(view, "skin");
         if l.cs.as_ref() != Some(&*view) {
-            l.cs = Some(view.clone());
+            let before = l.cs.replace(view.clone());
             l.state_rev += 1;
             l.core_rev = l.state_rev;
             drop(l);
+            if let Some(before) = before {
+                crate::alert::selection(&before, view);
+            }
             sh.wake();
         }
     }
@@ -1018,6 +1060,7 @@ impl Bot {
             self.spells_done = false;
             self.spells_tries = 0;
             self.spells_want = None;
+            (self.skin_champ, self.skin_tries) = (0, 0);
             sh.log(format!("Sélection des champions, rôle : {}", role_name(&role).unwrap_or("libre")));
             // Ta page choisie la partie d'avant a coupé les runes du jeu dans le client : on les remet,
             // tout de suite (après, ça passerait par-dessus la page mise pour ton pré-choix).
@@ -1052,7 +1095,7 @@ impl Bot {
 
         // Ton tour de bannir (en classé, tout le monde bannit en même temps).
         let ban_turn = actions(s)
-            .filter(|a| mine(a, cell) && a["type"] == "ban" && !flag(a, "completed") && flag(a, "isInProgress"))
+            .filter(|a| mine(a, cell) && a["type"] == "ban" && live(s, a))
             .last()
             .cloned();
         // Ton action de pick pas encore terminée. Tant qu'elle existe, un champion sur ta case
@@ -1077,12 +1120,14 @@ impl Bot {
                     self.spells_done = false;
                     self.spells_tries = 0;
                     self.spells_want = None;
+                    (self.skin_champ, self.skin_tries) = (0, 0);
                     sh.log(format!("Échange : tu joues {}", sh.name(my_champion)));
                 }
                 sh.set_status(format!("{} verrouillé, la partie va se lancer", sh.name(my_champion)));
                 self.publish(sh, view);
                 if loadout {
                     self.spells(api, sh, cfg, my_champion, &me.clone(), &role.to_lowercase())?;
+                    self.skin(api, sh, cfg, my_champion, int(me, "selectedSkinId"))?;
                 }
                 if loadout && cfg.runes_on {
                     self.runes(api, sh, cfg, my_champion, &role.to_lowercase(), true)?;
@@ -1103,7 +1148,9 @@ impl Bot {
         let elapsed = timer["internalNowInEpochMs"].as_f64().map_or(0.0, |at| (epoch_ms() as f64 - at).max(0.0));
         let time_left = timer["adjustedTimeLeftInPhase"].as_f64().map_or(f64::MAX, |t| t - elapsed);
         let turn_id = ban_turn.as_ref().or(my_pick.as_ref().filter(|p| flag(p, "isInProgress"))).map(|a| int(a, "id"));
-        if turn_id.is_some() && self.turn.map(|t| t.0) != turn_id {
+        // Tant que tu as la main, le délai repart : si tu la rends, rien ne part dans la seconde.
+        let yours = turn_id.is_some() && sh.lock().cs_manual[ban_turn.is_none() as usize];
+        if turn_id.is_some() && (yours || self.turn.map(|t| t.0) != turn_id) {
             // Un humain met quelques secondes à réagir : on fait pareil, le temps de te laisser prendre la main.
             let most = Duration::from_millis((time_left - NEVER_UNDER).clamp(0.0, 60_000.0) as u64);
             self.turn = Some((turn_id.unwrap_or(0), Instant::now(), self.jitter(4500, 6000).min(most)));
@@ -1408,6 +1455,37 @@ impl Bot {
             Err(ApiError::Http(_)) => {
                 self.spells_done = true;
                 sh.log("Le client refuse tes sorts");
+            }
+            Err(e) => return Err(e),
+        }
+        Ok(())
+    }
+
+    /// Une fois ton champion verrouillé, le skin choisi sur l'accueil. Mis une seule fois : si tu en
+    /// prends un autre dans la sélection, il reste.
+    fn skin(&mut self, api: &dyn Api, sh: &Shared, cfg: &Config, champ: i64, current: i64) -> Result<(), ApiError> {
+        let Some(&want) = cfg.skins.get(&champ) else { return Ok(()) };
+        // Le client met d'abord le skin d'avant : on attend qu'il l'ait fait, sinon il passerait par-dessus.
+        if self.skin_champ == champ || current / 1000 != champ {
+            return Ok(());
+        }
+        if current == want {
+            self.skin_champ = champ;
+            sh.log("Skin choisi mis");
+            return Ok(());
+        }
+        if self.skin_tries >= 3 {
+            self.skin_champ = champ;
+            sh.log("Le client n'a pas pris ton skin");
+            return Ok(());
+        }
+        self.skin_tries += 1;
+        match api.call("PATCH", "/lol-champ-select/v1/session/my-selection", Some(&json!({ "selectedSkinId": want }))) {
+            Ok(_) => {} // vérifié au prochain passage
+            // Un skin d'un autre compte.
+            Err(ApiError::Http(_)) => {
+                self.skin_champ = champ;
+                sh.log("Le client refuse ton skin");
             }
             Err(e) => return Err(e),
         }
@@ -1787,6 +1865,11 @@ mod tests {
             }
             if path.ends_with("/my-selection") {
                 let b = body.cloned().unwrap_or_default();
+                if let Some(id) = b["selectedSkinId"].as_i64() {
+                    self.calls.borrow_mut().push((method.to_string(), "skin".into(), Some(id)));
+                    self.sess.borrow_mut()["myTeam"][0]["selectedSkinId"] = json!(id);
+                    return Ok(None);
+                }
                 self.calls.borrow_mut().push((method.to_string(), "my-selection".into(), b["spell1Id"].as_i64()));
                 let mut s = self.sess.borrow_mut();
                 s["myTeam"][0]["spell1Id"] = b["spell1Id"].clone();
@@ -1800,6 +1883,10 @@ mod tests {
             self.calls.borrow_mut().push((method.to_string(), last.clone(), champ));
             let aid: i64 = path.split('/').nth(5).and_then(|x| x.parse().ok()).unwrap_or(0);
             let mut s = self.sess.borrow_mut();
+            // Comme le vrai client : pendant les annonces, un ban est accepté mais ignoré.
+            if lock && s["timer"]["phase"] == "PLANNING" {
+                return Ok(None);
+            }
             let groups = s["actions"].as_array_mut().unwrap();
             let mut hover = None;
             for a in groups.iter_mut().flat_map(|g| g.as_array_mut().unwrap().iter_mut()) {
@@ -2222,6 +2309,86 @@ mod tests {
     }
 
     #[test]
+    fn verrouillage_automatique_coupe_puis_remis_avant_mon_tour() {
+        let cfg = config(&[]);
+        let sh = shared(cfg.clone());
+        let f = fake(session("jungle", false, false, &[], 0));
+        let mut bot = Bot::default();
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        cs_action(&f, &sh, &json!({ "do": "main", "champ": 64, "ban": false })).unwrap();
+        // À ton tour, rien n'est verrouillé tout seul.
+        *f.sess.borrow_mut() = session("jungle", true, false, &[], 0);
+        f.sess.borrow_mut()["actions"][1][0]["championId"] = json!(64);
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        assert!(!calls(&f).iter().any(|x| x.1 == "lock"));
+        assert_eq!(sh.lock().cs.clone().unwrap()["act"], json!([0, 0]));
+        // Remis : le champion affiché est verrouillé.
+        cs_action(&f, &sh, &json!({ "do": "auto", "ban": false })).unwrap();
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        assert_eq!(calls(&f).last(), Some(&c("PATCH", "lock", Some(64))));
+    }
+
+    #[test]
+    fn main_rendue_pendant_mon_tour_laisse_quelques_secondes() {
+        let cfg = config(&[11]);
+        let sh = shared(cfg.clone());
+        let f = fake(session("jungle", false, true, &[], 0));
+        f.sess.borrow_mut()["timer"] = json!({"adjustedTimeLeftInPhase": 27000});
+        let mut bot = Bot { human: true, ..Bot::default() };
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        cs_action(&f, &sh, &json!({ "do": "main", "ban": true })).unwrap();
+        bot.turn = bot.turn.map(|t| (t.0, t.1, Duration::ZERO));
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        cs_action(&f, &sh, &json!({ "do": "auto", "ban": true })).unwrap();
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        assert!(!calls(&f).iter().any(|x| x.1 == "lock"), "pas de ban immédiat");
+        assert_eq!(sh.lock().cs.clone().unwrap()["act"][0], 11);
+    }
+
+    /// Vu dans les journaux de League le 23/12/2026 : bans « en cours » pendant les annonces, demandes ignorées.
+    #[test]
+    fn pas_de_ban_pendant_les_annonces() {
+        let cfg = config(&[11]);
+        let sh = shared(cfg.clone());
+        let f = fake(session("jungle", false, true, &[], 0));
+        f.sess.borrow_mut()["timer"] = json!({"phase": "PLANNING", "adjustedTimeLeftInPhase": 9000});
+        let mut bot = Bot::default();
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        assert!(!calls(&f).iter().any(|x| x.1 == "lock"));
+        let cs = sh.lock().cs.clone().unwrap();
+        assert_eq!((cs["step"].as_str(), cs["ally"][0]["acting"].as_bool()), (Some(""), Some(false)));
+        assert_eq!(cs["act"], json!([64, 0]), "la page montre ton champion, pas un ban");
+        assert_eq!(cs_action(&f, &sh, &json!({ "do": "lock", "champ": 11, "ban": true })), Err("Trop tard, ce tour est passé"));
+        assert_eq!(sh.lock().cs_manual, [false; 2], "AFK Pick garde la main pour le ban");
+        // Les bans commencent vraiment : une seule demande suffit.
+        f.sess.borrow_mut()["timer"]["phase"] = json!("BAN_PICK");
+        bot.champ_select(&f, &sh, &cfg).unwrap();
+        assert_eq!(calls(&f).iter().filter(|x| x.1 == "lock").count(), 1);
+    }
+
+    #[test]
+    fn un_clic_ignore_par_league_se_dit_et_rend_la_main() {
+        let cfg = config(&[11]);
+        let sh = shared(cfg.clone());
+        let f = fake(session("jungle", true, false, &[], 0));
+        f.sess.borrow_mut()["timer"] = json!({"phase": "PLANNING"}); // le faux client ignore alors les validations
+        assert_eq!(cs_action(&f, &sh, &json!({ "do": "lock", "champ": 64 })), Err("League n'a pas validé, réessaie"));
+        assert_eq!(sh.lock().cs_manual, [false; 2]);
+    }
+
+    #[test]
+    fn les_bans_d_en_face_arrivent_a_leur_revelation() {
+        let ban = |cell: i64, id: i64| json!({"actorCellId": cell, "type": "ban", "completed": true, "isAllyAction": cell < 5, "championId": id});
+        let s = json!({"actions": [
+            [ban(0, 35), ban(5, 25)],
+            [{"id": 101, "actorCellId": -1, "type": "ten_bans_reveal", "isInProgress": true, "completed": false, "isAllyAction": true}]
+        ]});
+        let v = cs_view(&s);
+        assert_eq!(v["step"], "ten_bans_reveal");
+        assert_eq!(v["bans"], json!({"ally": [35], "enemy": [25], "slots": [1, 1]}));
+    }
+
+    #[test]
     fn bannir_et_choisir_sont_separes() {
         let mut cfg = config(&[11]);
         cfg.ban = false;
@@ -2614,6 +2781,27 @@ mod tests {
         }
         assert_eq!(calls(&f), vec![c("PATCH", "lock", Some(64)), c("PATCH", "my-selection", Some(11))]);
         assert_eq!(sh.lock().log.iter().filter(|l| l.1 == "Sorts : Châtiment et Saut éclair").count(), 1);
+    }
+
+    #[test]
+    fn skin_choisi_mis_une_seule_fois() {
+        let mut cfg = config(&[]);
+        cfg.skins.insert(64, 64004);
+        let sh = shared(cfg.clone());
+        let f = fake(session("jungle", true, false, &[], 0));
+        let mut bot = Bot::default();
+        let turn = |bot: &mut Bot| (0..4).for_each(|_| bot.champ_select(&f, &sh, &cfg).unwrap());
+        turn(&mut bot);
+        // Verrouillé, mais le client n'a pas encore mis le skin d'avant : on attend.
+        assert_eq!(calls(&f), vec![c("PATCH", "lock", Some(64))]);
+        f.sess.borrow_mut()["myTeam"][0]["selectedSkinId"] = json!(64001);
+        turn(&mut bot);
+        let once = vec![c("PATCH", "lock", Some(64)), c("PATCH", "skin", Some(64004))];
+        assert_eq!(calls(&f), once);
+        // Un autre skin pris à la main dans la sélection : il reste.
+        f.sess.borrow_mut()["myTeam"][0]["selectedSkinId"] = json!(64006);
+        turn(&mut bot);
+        assert_eq!(calls(&f), once);
     }
 
     /// Sélection où le client a déjà mis des sorts (D, F) sur ma case.

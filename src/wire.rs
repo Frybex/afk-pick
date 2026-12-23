@@ -290,6 +290,13 @@ pub fn encode_config(buf: &mut Vec<u8>, c: &Config) {
             put_uleb(buf, id.max(0) as u64);
         }
     }
+
+    // Le numéro du skin suffit : le champion est dedans (64004 : Lee Sin).
+    put_uleb(buf, c.skins.len() as u64);
+    for &id in c.skins.values() {
+        put_uleb(buf, id.max(0) as u64);
+    }
+    buf.push(c.volume);
 }
 
 #[cfg(test)]
@@ -396,6 +403,13 @@ pub fn decode_config(r: &mut Reader<'_>) -> Option<Config> {
         }
     }
 
+    let mut skins = BTreeMap::new();
+    for _ in 0..r.uleb()? {
+        let id = r.uleb()? as i64;
+        skins.insert(id / 1000, id);
+    }
+    let volume = r.u8()?;
+
     Some(Config {
         accept,
         ban,
@@ -406,6 +420,7 @@ pub fn decode_config(r: &mut Reader<'_>) -> Option<Config> {
         runes,
         runes_on,
         spells,
+        skins,
         flash,
         launch_league,
         with_league,
@@ -414,6 +429,7 @@ pub fn decode_config(r: &mut Reader<'_>) -> Option<Config> {
         runes_when_off,
         auto_update,
         sound,
+        volume,
         random,
         hidden_modes,
         hidden_lobby,
@@ -557,6 +573,11 @@ pub fn apply_config_patch(cfg: &mut Config, data: &[u8]) -> Option<()> {
         }
         // Taille de la fenêtre
         0x0A => cfg.window = r.u8().filter(|n| *n as usize <= crate::app::SIZES.len())?,
+        // Skin d'un champion (4 octets) : son numéro dit de quel champion il est
+        0x0B => {
+            let id = i64::try_from(r.uleb()?).ok().filter(|id| (1000..10_000_000).contains(id))?;
+            cfg.skins.insert(id / 1000, id);
+        }
         // Mode de jeu éteint ou allumé (3-4 octets). 0x08 : dans l'historique ; 0x09 : dans le menu du salon
         0x08 | 0x09 => {
             let id = i64::try_from(r.uleb()?).ok().filter(|id| *id >= 0)?;
@@ -567,6 +588,8 @@ pub fn apply_config_patch(cfg: &mut Config, data: &[u8]) -> Option<()> {
                 modes.remove(&id);
             }
         }
+        // 0x0C : volume des sons (2 octets)
+        0x0C => cfg.volume = r.u8().filter(|v| *v <= 100)?,
         _ => return None,
     }
     Some(())
@@ -684,6 +707,7 @@ pub fn encode_cs(buf: &mut Vec<u8>, cs: &Value) {
     let step = match cs["step"].as_str().unwrap_or("") {
         "ban" => 1u8,
         "pick" => 2u8,
+        "ten_bans_reveal" => 3,
         _ => 0u8,
     };
     let ends = cs["ends"].as_i64().unwrap_or(0).max(0) as u64;
@@ -977,6 +1001,8 @@ pub fn encode_game(v: &Value) -> Vec<u8> {
                 | (((!tier.is_empty()) as u8) << 3)
                 | ((p["items"].is_array() as u8) << 4),
         );
+        // Vide pour un bot ou un joueur caché : son historique ne s'ouvre pas.
+        put_uuid_or_str(&mut buf, p["puuid"].as_str().filter(|p| crate::history::visible(p)).unwrap_or(""));
         put_str(&mut buf, p["name"].as_str().unwrap_or(""));
         put_str(&mut buf, p["tag"].as_str().unwrap_or(""));
         for key in ["champ", "k", "d", "a", "cs", "dmg"] {
@@ -1024,6 +1050,7 @@ mod tests {
         c.hidden_modes.extend([480, 1750, 2400]);
         c.hidden_lobby.extend([440, 450]);
         c.spells.insert("JUNGLE:254".into(), [4, 11]);
+        c.skins.extend([(64, 64004), (131, 131021)]);
         c.runes
             .entry("0a1b2c3d-4e5f-5a6b-8c7d-9e0f1a2b3c4d".into())
             .or_default()
@@ -1077,6 +1104,12 @@ mod tests {
         encode_config(&mut bin, &c);
         let back = decode_config(&mut Reader::new(&bin)).unwrap();
         assert!(!back.sound && back.with_league && back.random == c.random);
+        // Volume des sons (2 octets) ; au-delà de 100, refusé.
+        assert!(apply_config_patch(&mut c, &[0x0C, 35]).is_some());
+        assert!(apply_config_patch(&mut c, &[0x0C, 101]).is_none());
+        let mut bin = Vec::new();
+        encode_config(&mut bin, &c);
+        assert_eq!(decode_config(&mut Reader::new(&bin)).unwrap().volume, 35);
         // Masquer le client League (3 octets)
         assert!(apply_config_patch(&mut c, &[0x01, 8, 1]).is_some());
         let mut bin = Vec::new();
@@ -1103,6 +1136,10 @@ mod tests {
         // Supprimer sorts (5 octets)
         assert!(apply_config_patch(&mut c, &[0x05, 1, 64, 0, 0]).is_some());
         assert!(!c.spells.contains_key("JUNGLE:64"));
+        // Skin de Lee Sin (4 octets), gardé dans le fichier ; un numéro impossible est refusé.
+        assert!(apply_config_patch(&mut c, &[0x0B, 0x84, 0xF4, 0x03]).is_some());
+        assert_eq!((c.skins[&64], Config::parse(&c.to_json()).skins), (64004, c.skins.clone()));
+        assert!(apply_config_patch(&mut c, &[0x0B, 5]).is_none());
         // Au hasard sur JUNGLE (2 octets)
         assert!(apply_config_patch(&mut c, &[0x07, 1 << 1]).is_some());
         assert!(c.random.contains("JUNGLE"));

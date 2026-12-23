@@ -9,6 +9,7 @@ mod autostart;
 mod bot;
 mod hide;
 mod history;
+mod honor;
 mod http;
 mod images;
 mod install;
@@ -79,6 +80,7 @@ fn main() {
         .unwrap_or_else(|| ".".into());
     let shared = Arc::new(state::Shared::new(config_path(&dir)));
     let lcu = Arc::new(lcu::Lcu::new());
+    alert::init(shared.clone(), lcu.clone());
     app::resize(shared.config().0.window);
 
     if has("--updated") {

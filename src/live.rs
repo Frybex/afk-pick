@@ -20,6 +20,8 @@ const FOLLOWED: [(&str, Duration); 5] = [
     ("/lol-matchmaking/v1/ready-check", Duration::from_millis(1500)),
     ("/lol-champ-select/v1/session", Duration::from_millis(3500)),
 ];
+/// Les sons que le client demande à sa fenêtre de jouer (voir `alert`).
+const SOUNDS: &str = "/lol-champ-select/v1/sfx-notifications";
 /// On veut seulement savoir que ça a changé (250 Ko : relu à ce moment-là).
 const OWNED: &str = "/lol-champions/v1/owned-champions-minimal";
 
@@ -102,6 +104,10 @@ impl Live {
         }
         let Ok(Value::Array(mut m)) = serde_json::from_slice(msg) else { return false };
         let Some(e) = m.get_mut(2) else { return false };
+        if e["uri"] == SOUNDS {
+            crate::alert::notified(&e["data"]);
+            return false;
+        }
         // Une adresse suivie reçoit aussi les changements de ses sous-adresses : on les ignore.
         let Some(i) = FOLLOWED.iter().position(|f| e["uri"] == f.0) else { return false };
         let v = if e["eventType"] == "Delete" { None } else { Some(e["data"].take()).filter(|v| !v.is_null()) };
@@ -132,7 +138,7 @@ impl Live {
                 let socket = c.websocket("/");
                 drop(c);
                 if let Some(ws) = socket
-                    && FOLLOWED.iter().map(|f| f.0).chain([OWNED]).chain(crate::social::TOPICS).all(|p| ws.send(&format!("[5,\"{}\"]", topic(p))))
+                    && FOLLOWED.iter().map(|f| f.0).chain([OWNED, SOUNDS]).chain(crate::social::TOPICS).all(|p| ws.send(&format!("[5,\"{}\"]", topic(p))))
                 {
                     retry = 5;
                     live.forget();
@@ -238,6 +244,11 @@ mod tests {
         assert!(!l.event(&msg("/lol-lobby/v2/lobby/members", "Update", json!([]))));
         assert!(!l.event(b"[0,\"abc\",1,\"x\"]"));
         assert!(!l.event(b""));
+    }
+
+    #[test]
+    fn un_son_annonce_ne_reveille_pas_le_robot() {
+        assert!(!live().event(&msg(SOUNDS, "Update", json!([{ "eventType": "my-turn-to-ban", "delayMillis": 0, "path": "" }]))));
     }
 
     #[test]
