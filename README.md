@@ -58,6 +58,32 @@ qui ne vient pas de l'auteur.
 Tu préfères décider ? Éteins « Installer les mises à jour automatiquement » dans les réglages (la roue crantée) :
 AFK Pick ne cherche alors plus rien tout seul, et le bouton « Chercher une mise à jour » reste là.
 
+## Désinstaller
+
+1. Dans les réglages, éteins l'ouverture au démarrage de Windows et l'ouverture avec League, si tu les avais allumées.
+2. Clic droit sur l'icône du trône près de l'horloge, puis **Quitter**.
+3. Supprime le dossier d'installation (`%LOCALAPPDATA%\Programs\AFK Pick`, sauf si tu en as choisi un autre)
+   et les raccourcis « AFK Pick » du menu Démarrer et du bureau.
+4. Pour effacer aussi tes réglages et les images gardées : supprime `%APPDATA%\AFK Pick` et `%LOCALAPPDATA%\AFK Pick`.
+
+## Confidentialité
+
+AFK Pick n'a ni compte, ni publicité, ni statistiques, et n'envoie rien à son auteur. Il parle au client League et au
+Riot Client installés sur ton PC, et se connecte à deux services sur Internet :
+
+- `raw.communitydragon.org`, pour télécharger les noms, les images et les sons du jeu ;
+- `github.com`, pour chercher et télécharger les mises à jour (la recherche automatique s'éteint dans les réglages).
+
+Comme tout site, ces services voient ton adresse IP. Voir la [politique de confidentialité de GitHub](https://docs.github.com/fr/site-policy/privacy-policies/github-general-privacy-statement).
+
+## Code signing policy
+
+Le `.exe` n'a pas encore de signature Windows. Une candidature au programme gratuit de
+[SignPath Foundation](https://signpath.org/) pour les projets open source est en préparation : rien n'est accordé à ce jour.
+
+- Auteur, relecteur et responsable des signatures : [Frybex](https://github.com/Frybex)
+- Confidentialité : voir ci-dessus
+
 ## Un bug, une idée ?
 
 [Signale un bug](https://github.com/Frybex/afk-pick/issues/new?template=bug.yml) ou [propose une idée](https://github.com/Frybex/afk-pick/issues/new/choose).
