@@ -911,12 +911,14 @@ pub fn encode_history(v: &Value) -> Vec<u8> {
         let custom_mode = fixed_mode_name(q) != Some(m);
         let lp = g.get("lp").filter(|x| x.is_object());
         let grade = g["grade"].as_str();
+        let skin = g["skin"].as_u64();
         let fl = (g["win"].as_bool().unwrap_or(false) as u8)
             | ((g["remake"].as_bool().unwrap_or(false) as u8) << 1)
             | ((lp.is_some() as u8) << 2)
             | ((custom_mode as u8) << 3)
             | ((grade.is_some() as u8) << 4)
-            | ((g["items"].is_array() as u8) << 5);
+            | ((g["items"].is_array() as u8) << 5)
+            | ((skin.is_some() as u8) << 6);
         buf.push(fl);
         put_sleb(&mut buf, id - prev_id);
         prev_id = id;
@@ -946,6 +948,9 @@ pub fn encode_history(v: &Value) -> Vec<u8> {
             put_str(&mut buf, grade);
         }
         put_items(&mut buf, &g["items"]);
+        if let Some(skin) = skin {
+            put_uleb(&mut buf, skin);
+        }
     }
     buf
 }

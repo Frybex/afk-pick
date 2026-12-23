@@ -154,9 +154,10 @@ fn grades(v: &Value, account: &str) -> Vec<(i64, String)> {
         .collect()
 }
 
-fn keep_grade(sh: &Shared, account: &str, id: i64, grade: &str) {
+/// Garde une chose de plus sur une partie (`grades`, `skins`).
+fn keep(sh: &Shared, account: &str, key: &str, id: i64, value: Value) {
     if with_account(&dir(sh), account, |acc| {
-        map(acc, "grades").insert(id.to_string(), json!(grade));
+        map(acc, key).insert(id.to_string(), value);
     }) {
         changed(sh);
     }
@@ -171,6 +172,8 @@ pub struct Tracker {
     grading: Option<Grading>,
     pending: Option<Pending>,
     checked: Option<Instant>,
+    /// Ton skin (ou chroma) dans la sélection : l'historique du client ne le donne pas.
+    pub skin: i64,
 }
 
 impl Tracker {
@@ -247,7 +250,7 @@ impl Tracker {
         }
         let v = api.get(GRADES[1]).ok().flatten().unwrap_or_default();
         for (id, grade) in grades(&v, &account) {
-            keep_grade(sh, &account, id, &grade);
+            keep(sh, &account, "grades", id, json!(grade));
         }
     }
 
@@ -274,7 +277,7 @@ impl Tracker {
             grades(&v, &account).into_iter().find(|(id, _)| *id == g.game)
         });
         let Some((id, grade)) = found else { return };
-        keep_grade(sh, &account, id, &grade);
+        keep(sh, &account, "grades", id, json!(grade));
         sh.log(format!("Note de la partie : {grade}"));
         self.grading = None;
     }
@@ -292,6 +295,10 @@ impl Tracker {
         let game = session["gameData"]["gameId"].as_i64().unwrap_or(0);
         if game > 0 && self.grading.as_ref().is_none_or(|g| g.game != game) {
             self.grading = Some(Grading { game, ended: None, checked: None, attempts: 0 });
+            let (skin, account) = (std::mem::take(&mut self.skin), sh.lock().account.clone());
+            if skin > 0 && valid_puuid(&account) {
+                keep(sh, &account, "skins", game, json!(skin));
+            }
         }
         let queue = session["gameData"]["queue"]["id"].as_i64().and_then(ranked_queue);
         let (Some(queue), true) = (queue, game > 0) else { return Ok(()) };
@@ -570,6 +577,9 @@ pub fn get(sh: &Shared, wanted: Option<&str>) -> Value {
             if let Some(grade) = acc["grades"].get(&id) {
                 g["grade"] = grade.clone();
             }
+            if let Some(skin) = acc["skins"].get(&id) {
+                g["skin"] = skin.clone();
+            }
             g
         })
         .collect();
@@ -773,7 +783,7 @@ fn known(dir: &Path) -> Vec<Account> {
         .clone()
 }
 
-/// Ce qu'on garde par partie (`lp`, `grades`), rangé par numéro de partie.
+/// Ce qu'on garde par partie (`lp`, `grades`, `skins`), rangé par numéro de partie.
 fn map<'a>(acc: &'a mut Value, key: &str) -> &'a mut Map<String, Value> {
     if !acc[key].is_object() {
         acc[key] = json!({});
@@ -1026,8 +1036,10 @@ mod tests {
         assert_eq!(saved(), json!({ "7": "A-" }));
         // Partie normale : pas de LP, mais une note.
         let session = json!({ "gameData": { "gameId": 8, "queue": { "id": 400 } } });
+        t.skin = 32012;
         t.tick(&api, &sh, "InProgress", Some(&session));
         assert!(!t.waiting());
+        assert_eq!((t.skin, &read(&file(&dir(&sh), ME))["skins"]), (0, &json!({ "8": 32012 })));
         let mut end = |reply: Value| {
             *api.reply.borrow_mut() = Some(reply);
             t.grading.as_mut().unwrap().checked = None;
@@ -1044,7 +1056,8 @@ mod tests {
 
         with_account(&dir(&sh), ME, |acc| acc["games"] = json!([{ "id": 8 }, { "id": 7 }, { "id": 6 }]));
         let h = get(&sh, Some(ME));
-        assert!(h["games"][2]["grade"].is_null());
+        assert!(h["games"][2]["grade"].is_null() && h["games"][1]["skin"].is_null());
+        assert_eq!(h["games"][0]["skin"], 32012);
         assert_eq!((&h["games"][0]["grade"], &h["games"][1]["grade"]), (&json!("S+"), &json!("A-")));
         let _ = std::fs::remove_dir_all(&root);
     }

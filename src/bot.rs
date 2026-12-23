@@ -970,9 +970,10 @@ impl Bot {
         done
     }
 
-    fn publish(&self, sh: &Shared, view: &mut Value) {
+    fn publish(&mut self, sh: &Shared, view: &mut Value) {
         view["act"] = json!([self.act.0, self.act.1]);
         let mut l = sh.lock();
+        self.history.skin = int(view, "skin");
         if l.cs.as_ref() != Some(&*view) {
             l.cs = Some(view.clone());
             l.state_rev += 1;
