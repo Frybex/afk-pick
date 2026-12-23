@@ -163,6 +163,59 @@ fn keep(sh: &Shared, account: &str, key: &str, id: i64, value: Value) {
     }
 }
 
+/// Ce que le jeu écrit au chargement d'une partie : ton compte, le numéro de la partie et de ton skin (sur 1000).
+fn played(log: &str) -> Option<(&str, i64, i64)> {
+    fn after<'a>(text: &'a str, key: &str, end: char) -> Option<&'a str> {
+        text.split_once(key)?.1.split(end).next()
+    }
+    let game = after(log, "GameStartData::GameID=", '\n')?.trim().parse().ok().filter(|id| *id > 0)?;
+    let me = log.lines().find(|l| l.contains("**LOCAL**"))?;
+    let skin = after(me, "SkinID(", ')')?.parse().ok().filter(|n| (0..1000).contains(n))?;
+    Some((after(me, "PUUID(", ')').filter(|p| valid_puuid(p))?, game, skin))
+}
+
+/// Tes skins, dans les journaux du jeu (les `last` plus récents) : ni le client ni son historique ne les donnent
+/// après coup. Seulement pour les comptes déjà connus, et sans toucher à ce qui est déjà noté.
+fn read_skins(sh: &Shared, league: &Path, last: usize) {
+    use std::io::Read;
+    let logs = league.join("Logs").join("GameLogs");
+    let Ok(list) = std::fs::read_dir(&logs) else { return };
+    // Un dossier par partie, à sa date : le nom donne l'ordre.
+    let mut names: Vec<String> = list.flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
+    names.sort_unstable_by(|a, b| b.cmp(a));
+    let mut found: std::collections::HashMap<String, Vec<(String, i64)>> = Default::default();
+    for name in names.iter().take(last) {
+        let Ok(f) = std::fs::File::open(logs.join(name).join(format!("{name}_r3dlog.txt"))) else { continue };
+        // Tout est dans les premières lignes.
+        let mut head = Vec::new();
+        if f.take(64 * 1024).read_to_end(&mut head).is_ok()
+            && let Some((account, game, skin)) = played(&String::from_utf8_lossy(&head))
+        {
+            found.entry(account.into()).or_default().push((game.to_string(), skin));
+        }
+    }
+    let dir = dir(sh);
+    let mut new = false;
+    for a in known(&dir) {
+        let Some(mut games) = found.remove(&a.puuid) else { continue };
+        {
+            let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            let acc = read(&file(&dir, &a.puuid));
+            games.retain(|(id, _)| acc["skins"].get(id).is_none());
+        }
+        new |= !games.is_empty()
+            && with_account(&dir, &a.puuid, |acc| {
+                let skins = map(acc, "skins");
+                for (id, skin) in games {
+                    skins.entry(id).or_insert(json!(skin));
+                }
+            });
+    }
+    if new {
+        changed(sh);
+    }
+}
+
 /// Suit les parties du compte connecté pour garder leur note et, en classé, leurs LP. Vit dans le robot.
 #[derive(Default)]
 pub struct Tracker {
@@ -396,6 +449,9 @@ impl Keeper {
             });
             changed(sh);
             *self = Keeper { account: account.clone(), due: Some(now), ..Keeper::default() };
+            if let Some(league) = crate::lcu::league_dir() {
+                read_skins(sh, &league, usize::MAX);
+            }
         }
         // Un compte pas encore regardé passe dès le prochain tour (`rest` s'en sert pour dormir).
         for a in known(&dir) {
@@ -403,6 +459,10 @@ impl Keeper {
         }
         if std::mem::take(&mut self.in_game) {
             (self.due, self.tries) = (Some(now + SETTLE), 0);
+            // Partie relancée ou reprise après un plantage : elle a plusieurs journaux.
+            if let Some(league) = crate::lcu::league_dir() {
+                read_skins(sh, &league, 5);
+            }
         }
         if self.due.is_some_and(|t| now >= t) {
             let read = pull(api, sh, &account, false) == Ok(true);
@@ -578,7 +638,9 @@ pub fn get(sh: &Shared, wanted: Option<&str>) -> Value {
                 g["grade"] = grade.clone();
             }
             if let Some(skin) = acc["skins"].get(&id) {
-                g["skin"] = skin.clone();
+                // Le journal du jeu ne donne que le numéro du skin chez ce champion.
+                let n = skin.as_i64().unwrap_or(0);
+                g["skin"] = json!(if n < 1000 { g["champ"].as_i64().unwrap_or(0) * 1000 + n } else { n });
             }
             g
         })
@@ -1059,6 +1121,40 @@ mod tests {
         assert!(h["games"][2]["grade"].is_null() && h["games"][1]["skin"].is_null());
         assert_eq!(h["games"][0]["skin"], 32012);
         assert_eq!((&h["games"][0]["grade"], &h["games"][1]["grade"]), (&json!("S+"), &json!("A-")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn skins_retrouves_dans_les_journaux_du_jeu() {
+        let root = std::env::temp_dir().join(format!("afk-pick-skins-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let log = |name: &str, game: i64, who: &str, skin: &str| {
+            let dir = root.join("Logs").join("GameLogs").join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            let text = format!(
+                "000001.688| ALWAYS| GameStartData::GameID={game}\r\n\
+                 000001.859| ALWAYS|  ROST| CONNECTION READY | TeamOrder 0) 'A#1' - Champion(Mel) SkinID(9) PUUID({FOE}) ConnectionState(Disconnected)\r\n\
+                 000001.859| ALWAYS|  ROST| CONNECTION READY | TeamChaos 1) 'M#0' **LOCAL** - Champion(Amumu) SkinID({skin}) TeamBuilderRole(JUNGLE) PUUID({who}) ConnectionState(Connected)\r\n"
+            );
+            std::fs::write(dir.join(format!("{name}_r3dlog.txt")), text).unwrap();
+        };
+        log("2026-12-20T10-00-00", 6, ME, "6");
+        log("2026-12-21T10-00-00", 7, ME, "4");
+        log("2026-12-22T10-00-00", 8, ME, "pas un numéro");
+        log("2026-12-23T10-00-00", 9, "../../ailleurs", "3");
+        let sh = Shared::new(root.join("config.json"));
+        with_account(&dir(&sh), ME, |acc| {
+            acc["games"] = json!([{ "id": 8, "champ": 32 }, { "id": 7, "champ": 32 }, { "id": 6, "champ": 32 }]);
+            acc["skins"] = json!({ "7": 32012 });
+        });
+        let skins = || read(&file(&dir(&sh), ME))["skins"].clone();
+        read_skins(&sh, &root, 2);
+        assert_eq!(skins(), json!({ "7": 32012 }), "seulement les plus récents");
+        read_skins(&sh, &root, usize::MAX);
+        assert_eq!(skins(), json!({ "6": 6, "7": 32012 }), "ce qui était noté reste");
+        let h = get(&sh, Some(ME));
+        assert_eq!((&h["games"][1]["skin"], &h["games"][2]["skin"]), (&json!(32012), &json!(32006)));
+        assert!(h["games"][0]["skin"].is_null());
         let _ = std::fs::remove_dir_all(&root);
     }
 

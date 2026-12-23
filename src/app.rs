@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tao::dpi::{LogicalSize, PhysicalSize};
+use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
@@ -120,6 +120,8 @@ pub fn run(open_now: bool) -> ! {
     let context = WebContext::new(data_dir());
     let mut open: Option<Open> = None;
     let mut view = View { context, light: true, tab: String::new() };
+    // Fenêtre déplacée : sa place est notée une fois posée.
+    let mut moved: Option<Instant> = None;
     // Fenêtre réduite par nous au début de la partie (à rouvrir à la fin).
     let mut hidden_for_game = false;
 
@@ -184,6 +186,9 @@ pub fn run(open_now: bool) -> ! {
                     }
                 }
             }
+            Event::WindowEvent { event: WindowEvent::Moved(_), .. } if !SETUP.load(Ordering::Relaxed) => {
+                moved = Some(Instant::now() + Duration::from_millis(400));
+            }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 quit_if_setup();
                 open = None;
@@ -194,6 +199,19 @@ pub fn run(open_now: bool) -> ! {
             && let Some(next) = o.settle(&mut view, hidden_for_game)
         {
             *flow = ControlFlow::WaitUntil(next);
+        }
+        if let Some(at) = moved {
+            if Instant::now() >= at {
+                moved = None;
+                if let Some(o) = &open {
+                    keep_place(&o.window);
+                }
+            } else {
+                *flow = match *flow {
+                    ControlFlow::WaitUntil(next) => ControlFlow::WaitUntil(next.min(at)),
+                    _ => ControlFlow::WaitUntil(at),
+                };
+            }
         }
         OPEN.store(open.is_some(), Ordering::Relaxed);
     })
@@ -274,6 +292,7 @@ fn build(target: &EventLoopWindowTarget<Msg>, view: &mut View) -> Option<Open> {
         .with_background_color(BACKGROUND)
         .build(target)
         .ok()?;
+    put_back(&window, if setup { None } else { place() });
     if !setup {
         fit(&window);
     }
@@ -284,23 +303,64 @@ fn build(target: &EventLoopWindowTarget<Msg>, view: &mut View) -> Option<Open> {
     Some(Open { web, window, ready_by, minimized: None })
 }
 
+fn place_file() -> Option<PathBuf> {
+    data_dir().map(|d| d.join("place.txt"))
+}
+
+/// Le milieu de la fenêtre la dernière fois.
+fn place() -> Option<(i32, i32)> {
+    parse_place(&std::fs::read_to_string(place_file()?).ok()?)
+}
+
+fn parse_place(text: &str) -> Option<(i32, i32)> {
+    let (x, y) = text.trim().split_once(' ')?;
+    Some((x.parse().ok()?, y.parse().ok()?))
+}
+
+fn keep_place(window: &Window) {
+    // Réduite, Windows la dit très loin hors de l'écran.
+    if window.is_minimized() || !window.is_visible() {
+        return;
+    }
+    let (Ok(at), size, Some(file)) = (window.outer_position(), window.outer_size(), place_file()) else { return };
+    let _ = std::fs::write(file, format!("{} {}", at.x + size.width as i32 / 2, at.y + size.height as i32 / 2));
+}
+
+/// Pose la fenêtre là où elle était, ou au milieu de l'écran principal (première fois, écran débranché).
+fn put_back(window: &Window, last: Option<(i32, i32)>) {
+    let screens: Vec<_> = window.available_monitors().map(|m| (m.position(), m.size())).collect();
+    let on_a_screen = |&(x, y): &(i32, i32)| {
+        screens.iter().any(|(at, s)| (at.x..at.x + s.width as i32).contains(&x) && (at.y..at.y + s.height as i32).contains(&y))
+    };
+    let middle = || {
+        let m = window.primary_monitor().or_else(|| window.current_monitor())?;
+        Some((m.position().x + m.size().width as i32 / 2, m.position().y + m.size().height as i32 / 2))
+    };
+    let Some((x, y)) = last.filter(on_a_screen).or_else(middle) else { return };
+    let size = window.outer_size();
+    window.set_outer_position(PhysicalPosition::new(x - size.width as i32 / 2, y - size.height as i32 / 2));
+}
+
 /// Met la fenêtre à la taille choisie, au même centre, sans sortir de l'écran.
 fn fit(window: &Window) {
     let Some(screen) = window.current_monitor().or_else(|| window.primary_monitor()) else { return };
     let (area, at) = (screen.size(), screen.position());
     let (w, h) = size_for(SIZE.load(Ordering::Relaxed), (area.width, area.height));
-    let old = window.outer_size();
-    if (old.width, old.height) == (w, h) {
+    let inner = window.inner_size();
+    if (inner.width, inner.height) == (w, h) {
         return;
     }
+    let old = window.outer_size();
     let pos = window.outer_position().unwrap_or(at);
     let place = |p: i32, was: u32, now: u32, start: i32, room: u32| {
         (p + (was as i32 - now as i32) / 2).clamp(start, start + (room as i32 - now as i32).max(0))
     };
     window.set_inner_size(PhysicalSize::new(w, h));
-    window.set_outer_position(tao::dpi::PhysicalPosition::new(
-        place(pos.x, old.width, w, at.x, area.width),
-        place(pos.y, old.height, h, at.y, area.height),
+    // Avec ses bords invisibles : sinon elle glisserait un peu à chaque ouverture.
+    let new = window.outer_size();
+    window.set_outer_position(PhysicalPosition::new(
+        place(pos.x, old.width, new.width, at.x, area.width),
+        place(pos.y, old.height, new.height, at.y, area.height),
     ));
 }
 
@@ -339,6 +399,12 @@ fn data_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn place_de_la_fenetre() {
+        assert_eq!(parse_place("3980 -120\n"), Some((3980, -120)));
+        assert_eq!((parse_place(""), parse_place("12"), parse_place("a b")), (None, None, None));
+    }
 
     #[test]
     fn taille_de_la_fenetre() {

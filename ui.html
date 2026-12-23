@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AFK Pick</title>
-<link rel="icon" href="/favicon.png">
+<link rel="icon" href="/logo.png">
 <style>
 @font-face{font-family:Barlow;src:url(/barlow7.woff2);font-weight:700}
 @font-face{font-family:Barlow;src:url(/barlow8.woff2);font-weight:800}
@@ -51,13 +51,15 @@ h1.m{font-size:66px}
 .kit .tx{padding:0 20px;font-weight:600;font-size:19px}
 .hint{left:72px;top:482px;line-height:28px;width:440px}
 /* Liste */
+/* Les portraits de Riot ont un cadre noir dans l'image : on le rogne. */
+img[src^="/icon/"]{object-view-box:inset(7%)}
 .row{left:72px;top:570px;display:flex;gap:14px}
 .row button{position:relative;width:72px;height:72px;border-radius:14px;box-shadow:0 8px 18px rgb(0 0 0/.45)}
 .row img{width:72px;height:72px;border-radius:14px;opacity:.75}
 .row button:hover img,.row .on img{opacity:1}
 .row .on{box-shadow:0 0 0 3px #f1cf8c,0 8px 18px rgb(0 0 0/.45)}
 .row .no img{filter:grayscale(1) brightness(.6)}#w.ban .row img{filter:grayscale(1)}
-.row .n{position:absolute;left:0;bottom:0;min-width:24px;height:24px;border-radius:0 9px 0 13px;background:rgb(var(--k)/.9);font:700 15px/24px Inter;text-align:center}
+.row .n{position:absolute;left:0;bottom:0;min-width:24px;height:24px;border-radius:0 9px 0 14px;background:rgb(var(--k)/.9);font:700 15px/24px Inter;text-align:center}
 .row .rm{display:none;position:absolute;right:-8px;top:-8px;width:28px;height:28px;border-radius:50%;background:linear-gradient(#fdf0cf,#d9b26a);color:#2c1908;box-shadow:0 3px 8px rgb(0 0 0/.6);place-items:center;cursor:pointer}
 .row .rm svg{width:16px;height:16px;stroke-width:2.6}.row button:hover .rm{display:grid}.row .drop{box-shadow:0 0 0 3px #14b8aa}
 .row .add{background:linear-gradient(180deg,rgb(255 255 255/.17),rgb(255 255 255/.07));box-shadow:inset 0 1px 0 rgb(255 255 255/.24),0 8px 18px rgb(0 0 0/.35);display:grid;place-items:center}
@@ -811,7 +813,7 @@ function file() {
     : `<div class="et fi"><span>Partie trouvée, à toi d'accepter</span><b data-qt>${reste(foundAt + 10000)}</b></div>`;
 }
 const fenetre = `<button class="ic" data-win="min" aria-label="Réduire" title="Réduire">${MOINS}</button><button class="ic" data-win="close" aria-label="Fermer" title="Fermer (AFK Pick continue près de l'horloge)">${XX}</button>`;
-const nav = () => `<div class="nav"><img class="logo" src="/favicon.png" alt=""><button class="${S.page === "play" ? "on" : ""}" data-p="play">Jouer</button><button class="${S.page === "hist" ? "on" : ""}" data-p="hist">Historique</button><span class="sp"></span>${enFile() && S.page !== "play" ? `<button class="ouv enf" data-p="play">${phase() === "ReadyCheck" ? "Partie trouvée" : `En file <b data-qt>${mmss(G.queue_time ? (Date.now() - G.queue_time.since) / 1000 : 0)}</b>`}</button>` : ""}${rouvrir()}${S.page === "play" ? "" : `<button data-m="ami">Amis</button>`}<button data-m="who">${esc(G.connected && G.summoner || "Compte")}</button><span class="ics"><button class="ic ${S.page === "set" ? "on" : ""}" data-p="set" aria-label="Réglages" title="Réglages">${GEAR}</button>${fenetre}</span></div>`;
+const nav = () => `<div class="nav"><img class="logo" src="/logo.png" alt=""><button class="${S.page === "play" ? "on" : ""}" data-p="play">Jouer</button><button class="${S.page === "hist" ? "on" : ""}" data-p="hist">Historique</button><span class="sp"></span>${enFile() && S.page !== "play" ? `<button class="ouv enf" data-p="play">${phase() === "ReadyCheck" ? "Partie trouvée" : `En file <b data-qt>${mmss(G.queue_time ? (Date.now() - G.queue_time.since) / 1000 : 0)}</b>`}</button>` : ""}${rouvrir()}${S.page === "play" ? "" : `<button data-m="ami">Amis</button>`}<button data-m="who">${esc(G.connected && G.summoner || "Compte")}</button><span class="ics"><button class="ic ${S.page === "set" ? "on" : ""}" data-p="set" aria-label="Réglages" title="Réglages">${GEAR}</button>${fenetre}</span></div>`;
 // Changer de compte ferme League : demandé une deuxième fois, au même endroit.
 const whoM = () => S.menu === "ami" ? panneau() : S.menu === "who" ? `<div class="pop who">${S.sur ? `<p>League va se fermer et te déconnecter.</p><button class="li" data-do="compte">Changer de compte</button><button class="li" data-x>Annuler</button>` : `<button class="li" data-do="sur">Changer de compte</button><button class="li" data-do="riot">Ouvrir le Riot Client</button>`}</div>` : S.page !== "play" && !S.menu ? carte() : "";
 
@@ -1152,7 +1154,7 @@ PAGES.sel = () => {
   if (fin) loadSkins(id);
   const sk = fin && id ? skinsHTML(id) : { h: "" }, at = cible(), bans = (l, k) => ban || cs.step === "ban" ? Array.from({ length: Math.max(l.length, cs.bans.slots[k]) }, (_, i) => `<span class="bn">${l[i] ? por(l[i]) : ""}</span>`).join("") : "";
   let h = (id ? `<img class="bg" src="/splash/${sk.s ? sk.s.id : id * 1000}" alt="" draggable="false">` : "") + `<div class="sh"></div>
-  <div class="haut"><img class="logo" src="/favicon.png" alt="">${bans(cs.bans.ally, 0)}<i></i>${rouvrir()}${bans(cs.bans.enemy, 1)}<span class="sep"></span>${fenetre}</div>
+  <div class="haut"><img class="logo" src="/logo.png" alt="">${bans(cs.bans.ally, 0)}<i></i>${rouvrir()}${bans(cs.bans.enemy, 1)}<span class="sep"></span>${fenetre}</div>
   ${cs.ally.slice(0, 7).map((p, k) => lame(p, k)).join("")}${cs.enemy.slice(0, 7).map((p, k) => lame(p, k, 1)).join("")}
   <div class="et ${agit() && cs.act[1] && !fin ? "app" : ""}"><span>${esc(phrase(ph, n))}</span><b>${at ? reste(at) : ""}</b></div>`;
   if (cs.rerolls) C.rel = true;
@@ -1356,7 +1358,7 @@ function checkHistory() {
 
 // ---------- L'image d'une journée ----------
 // 1600 × 900, en deux modes : les lames (la plus récente à gauche) et l'ascension (de la première à la dernière).
-// Le skin que tu jouais, s'il est connu (noté depuis la 1.1.1), sinon celui d'origine. Yeux en part de la largeur et de la hauteur ; sans réglage : au centre, à 28 %.
+// Le skin que tu jouais s'il est connu, sinon celui d'origine. Yeux en part de la largeur et de la hauteur ; sans réglage : au centre, à 28 %.
 const YX={"64":[.485,.265],"64-12":[.505,.26],"64-4":[.5,.24],"145":[.505,.28],"222":[.5,.275],"222-1":[.5,.25],"202":[.51,.29],"202-5":[.5,.25],"254":[.475,.31],"254-1":[.49,.27],"103":[.505,.29],"238":[.485,.29],"157":[.515,.32],"234":[.505,.3],"22":[.55,.32]};
 const court = m => ({ "Normale (draft)": "Normale", "Classé solo/duo": "Classé", "Classé flex": "Flex" })[m] || m;
 const duJour = () => pickedGames().filter(g => dayOf(g) === S.jour);
@@ -1370,7 +1372,7 @@ function jour(l) {
   const lp = c.length && new Set(c.map(g => g.queue)).size === 1;
   const [nb, u] = lp ? [(t > 0 ? "+" : t < 0 ? "−" : "") + Math.abs(t), "LP"] : [v, (ok ? "victoire" : "défaite") + (v > 1 ? "s" : "")];
   const date = new Date(l[0].at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
-  return { p, n, ok, cl: c.length, tot: `<div class="xt ${ok ? "" : "bas"}"><b>${nb}</b><small>${u}</small></div>`, qui: `<div class="xq"><img src="/favicon.png" alt=""><span>${esc(hist.account.name)}<small>${date}</small></span></div>` };
+  return { p, n, ok, cl: c.length, tot: `<div class="xt ${ok ? "" : "bas"}"><b>${nb}</b><small>${u}</small></div>`, qui: `<div class="xq"><img src="/logo.png" alt=""><span>${esc(hist.account.name)}<small>${date}</small></span></div>` };
 }
 const kda=g=>[g.k,g.d,g.a].join("<i>/</i>"),large=p=>Math.max(...p.map(g=>[g.k,g.d,g.a].join("").length*.45+1.05)); // largeur d'un KDA, en part de sa taille
 function lames(l){

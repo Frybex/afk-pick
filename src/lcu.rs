@@ -369,7 +369,7 @@ pub fn modes(queues: &Value) -> Vec<Value> {
 
 /// Dossier d'installation de League, d'après le processus LeagueClientUx.exe en cours.
 /// Aucun processus : League n'est pas lancé (on ne lit pas un vieux lockfile).
-fn league_dir() -> Option<PathBuf> {
+pub fn league_dir() -> Option<PathBuf> {
     static SEEN: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
     const DEFAULT: &str = r"C:\Riot Games\League of Legends";
     let Some(pid) = league_ux() else {

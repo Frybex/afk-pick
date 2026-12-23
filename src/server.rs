@@ -13,6 +13,7 @@ use std::time::Duration;
 
 const UI_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ui.html.gz"));
 const SETUP_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/setup.html.gz"));
+/// Gardé un jour par la fenêtre : un nouveau logo doit changer d'adresse, sinon l'ancien reste.
 const FAVICON: &[u8] = include_bytes!("../assets/favicon.png");
 const INTER: &[u8] = include_bytes!("../assets/inter.woff2");
 const CINZEL: &[u8] = include_bytes!("../assets/cinzel.woff2");
@@ -282,7 +283,7 @@ fn handle_setup(rq: &Req, out: &mut TcpStream) -> std::io::Result<bool> {
     let dir = |v: &Value| v["dir"].as_str().filter(|d| !d.is_empty()).map(std::path::PathBuf::from);
     match (rq.method.as_str(), rq.path()) {
         ("GET", "/") => send_html_gz(out, rq, SETUP_GZ),
-        ("GET", "/favicon.png") => send_static(out, rq, FAVICON, "image/png", EMBEDDED),
+        ("GET", "/logo.png") => send_static(out, rq, FAVICON, "image/png", EMBEDDED),
         ("GET", "/inter.woff2") => send_static(out, rq, INTER, "font/woff2", EMBEDDED),
         ("GET", "/cinzel.woff2") => send_static(out, rq, CINZEL, "font/woff2", EMBEDDED),
         ("GET", "/api/setup") => {
@@ -322,7 +323,7 @@ fn handle_setup(rq: &Req, out: &mut TcpStream) -> std::io::Result<bool> {
 fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Result<bool> {
     match (rq.method.as_str(), rq.path()) {
         ("GET", "/") => send_html_gz(out, rq, UI_GZ),
-        ("GET", "/favicon.png") => send_static(out, rq, FAVICON, "image/png", EMBEDDED),
+        ("GET", "/logo.png") => send_static(out, rq, FAVICON, "image/png", EMBEDDED),
         ("GET", "/inter.woff2") => send_static(out, rq, INTER, "font/woff2", EMBEDDED),
         ("GET", "/cinzel.woff2") => send_static(out, rq, CINZEL, "font/woff2", EMBEDDED),
         ("GET", "/barlow7.woff2") => send_static(out, rq, BARLOW7, "font/woff2", EMBEDDED),
