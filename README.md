@@ -61,8 +61,13 @@ AFK Pick parle au client League par son API locale (la même que Mimic, Porofess
 Il ne touche jamais au jeu lui-même. C'est un seul `.exe` d'environ 1,5 Mo, écrit en Rust, qui
 n'utilise presque rien : quelques Mo de mémoire et pas de processeur en attente.
 
-AFK Pick n'est ni créé ni approuvé par Riot Games. Riot tolère l'acceptation automatique,
-mais le choix automatique de champion reste une zone grise : utilise-le à tes risques.
+AFK Pick n'est pas approuvé par Riot Games. Les règles de Riot visent les programmes qui agissent
+à la place du joueur : accepter, bannir ou choisir automatiquement peut donc entraîner une sanction
+sur ton compte. Tu l'utilises à tes risques.
+
+AFK Pick is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games
+or anyone officially involved in producing or managing Riot Games properties. Riot Games and all
+associated properties are trademarks or registered trademarks of Riot Games, Inc.
 
 ## Pour les développeurs
 
