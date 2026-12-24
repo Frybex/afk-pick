@@ -1,4 +1,4 @@
-//! Met l'icône d'AFK Pick dans le .exe et compresse ui.html / setup.html à la compilation
+//! Met l'icône et les propriétés d'AFK Pick dans le .exe et compresse ui.html / setup.html à la compilation
 //! (zéro dépendance de décompression dans le binaire : WebView2 et les navigateurs décodent gzip nativement).
 
 use flate2::Compression;
@@ -11,6 +11,8 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/afk-pick.rc");
     println!("cargo:rerun-if-changed=assets/icon.ico");
     println!("cargo:rerun-if-changed=assets/logo.svg");
+    println!("cargo:rerun-if-changed=LICENSE");
+    println!("cargo:rerun-if-env-changed=RC");
     println!("cargo:rerun-if-changed=ui.html");
     println!("cargo:rerun-if-changed=setup.html");
     // Outils de mesure gardés hors du dépôt : ajoutés aux tests seulement s'ils sont sur ce PC.
@@ -31,22 +33,37 @@ fn main() {
     compress_html("ui.html", &out_dir.join("ui.html.gz"));
     compress_html("setup.html", &out_dir.join("setup.html.gz"));
 
-    let Some(rc) = find_rc() else {
-        println!("cargo:warning=rc.exe introuvable (Windows SDK) : le .exe n'aura pas d'icône");
-        return;
-    };
+    // Sans ces propriétés, le .exe ne peut pas être publié : une erreur arrête la compilation.
+    let rc = find_rc().expect("rc.exe introuvable : installe le Windows SDK, ou donne son chemin dans la variable RC");
+    std::fs::write(out_dir.join("version.h"), version_header()).expect("écriture de version.h");
     let out = out_dir.join("afk-pick.res");
-    let ok = Command::new(rc)
-        .args(["/nologo", "/fo"])
+    let run = Command::new(&rc)
+        .args(["/nologo", "/i"])
+        .arg(&out_dir)
+        .arg("/fo")
         .arg(&out)
         .arg("assets/afk-pick.rc")
-        .status()
-        .is_ok_and(|s| s.success());
-    if ok {
-        println!("cargo:rustc-link-arg-bins={}", out.display());
-    } else {
-        println!("cargo:warning=rc.exe a échoué : le .exe n'aura pas d'icône");
+        .output()
+        .unwrap_or_else(|e| panic!("{} ne se lance pas : {e}", rc.display()));
+    if !run.status.success() {
+        panic!("rc.exe a échoué ({}) :\n{}{}", run.status, String::from_utf8_lossy(&run.stdout), String::from_utf8_lossy(&run.stderr));
     }
+    println!("cargo:rustc-link-arg-bins={}", out.display());
+}
+
+/// La version de Cargo.toml et la ligne de copyright de LICENSE, pour assets/afk-pick.rc.
+fn version_header() -> String {
+    let var = |name: &str| std::env::var(name).unwrap();
+    let license = std::fs::read_to_string("LICENSE").expect("lecture de LICENSE");
+    let copyright = license.lines().map(str::trim).find(|l| l.starts_with("Copyright (c) ")).expect("pas de copyright dans LICENSE");
+    assert!(copyright.is_ascii() && !copyright.contains(['"', '\\']), "copyright illisible par rc.exe : {copyright}");
+    format!(
+        "#define AFK_VERSION \"{}\"\n#define AFK_VERSION_NUM {},{},{},0\n#define AFK_COPYRIGHT \"{copyright}\"\n",
+        var("CARGO_PKG_VERSION"),
+        var("CARGO_PKG_VERSION_MAJOR"),
+        var("CARGO_PKG_VERSION_MINOR"),
+        var("CARGO_PKG_VERSION_PATCH"),
+    )
 }
 
 /// Minification sûre (HTML, CSS et JS) puis compression gzip niveau 9 dans OUT_DIR.

@@ -1,6 +1,6 @@
 //! Cache d'images compact en fichier pack unique (`imgcache-v2.pak`, zéro perte de clusters NTFS 4 Ko)
 //! + transcodage natif Windows WIC (qualité JPEG 4:2:0 réglée + filtre PNG adaptatif, zéro crate image).
-//! - Icônes de rôles : SVG officiels minifiés embarqués (0 requête réseau, ~1,2 Ko total).
+//! - Logos des rôles et des runes : SVG de CommunityDragon (~0,5 Ko chacun). Sans eux, la page écrit le nom.
 //! - Icônes de champions (PNG ~27 Ko) → JPEG à la même taille, 120 px au plus (~4× plus léger).
 //! - Vignettes et illustrations de skins : déjà en JPEG, gardées telles quelles.
 //! - Icônes de runes (256×256 PNG ~46 Ko) → PNG 128×128 adaptatif (net même en plein écran).
@@ -45,21 +45,56 @@ impl CachedImg {
     }
 }
 
-/// Logos officiels des 5 rôles (CommunityDragon, minifiés) : 0 requête HTTPS, marche hors-ligne.
-pub fn role_svg(name: &str) -> Option<&'static [u8]> {
-    Some(match name {
-        "top" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path opacity=".5" fill="#785a28" fill-rule="evenodd" d="M21 14h-7v7h7zm5-3v15H11l-4 4h23V7z"/><polygon fill="#c8aa6e" points="4 4 4 28 9 23 9 9 23 9 28 4"/></svg>"##,
-        "jungle" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path fill="#c8aa6e" fill-rule="evenodd" d="M25 3c-2.1 3.3-5.1 6.9-7 11.5a42 42 0 0 1 2 5.5 28 28 0 0 1 1-3c0-5 1.9-8.7 4-14zM13 20c-1.5-4.5-4.8-7-9-9 3.9 3.1 4.4 7.5 5 12l3.7 3.3C14.2 27.9 16.5 30.5 17 31c4.6-9.4-3.4-20.8-8-28 2.7 6.6 4.7 10.3 4 17zm8 5a15 15 0 0 1 0 2l4-4c.6-4.5 1.1-8.9 5-12-5.3 2.5-7.9 7.9-9 14z"/></svg>"##,
-        "middle" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path opacity=".5" fill="#785a28" fill-rule="evenodd" d="M30 13l-4 4v9h-9l-4 4h17zM17 8l4-4H4v17l4-4V8z"/><polygon fill="#c8aa6e" points="25 4 4 25 4 30 9 30 30 9 30 4"/></svg>"##,
-        "bottom" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path opacity=".5" fill="#785a28" fill-rule="evenodd" d="M13 20h7v-7h-7zM4 4v23l4-4V8h15l4-4z"/><polygon fill="#c8aa6e" points="30 6 25 11 25 25 11 25 6 30 30 30"/></svg>"##,
-        "utility" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path fill="#c8aa6e" fill-rule="evenodd" d="M26 13c3.5 0 8-4 8-4H23l-3 3 2 7 5-2-3-4zm-4-8-1.2-2H13.1L12 5l5 6zm-5 9-1-1-3 15 4 3 4-3-3-15zM11 9H0s4.5 4 8 4h2l-3 4 5 2 2-7z"/></svg>"##,
+/// Logo officiel d'un rôle (`top`, `jungle`, `middle`, `bottom`, `utility`) ou des runes (`runes`).
+/// Aucun n'est rangé dans le programme, et le client League ne les donne pas : la copie publique,
+/// comme pour les sons du launcher. `None` : nom inconnu, ou ni réseau ni copie sur le disque.
+pub fn logo(name: &str) -> Option<CachedImg> {
+    /// Sans réseau, la page redemande : on n'attend pas la connexion à chaque fois.
+    const RETRY: std::time::Duration = std::time::Duration::from_secs(30);
+    static FAILED: Mutex<Vec<(String, std::time::Instant)>> = Mutex::new(Vec::new());
+    let path = match name {
+        "top" | "jungle" | "middle" | "bottom" | "utility" => format!("rcp-fe-lol-static-assets/global/default/svg/position-{name}.svg"),
+        "runes" => "rcp-fe-lol-collections/global/default/perks/images/runes.svg".to_string(),
         _ => return None,
+    };
+    let failed = || FAILED.lock().unwrap_or_else(|e| e.into_inner());
+    get_or_fetch(&format!("logo:{name}"), 0, false, || {
+        if failed().iter().any(|(n, at)| n == name && at.elapsed() < RETRY) {
+            return None;
+        }
+        let url = format!("https://raw.communitydragon.org/latest/plugins/{path}");
+        let svg = crate::http::get_url(&url, "image/svg+xml", 64 * 1024).filter(|b| is_svg(b));
+        let mut failed = failed();
+        failed.retain(|(n, _)| n != name);
+        if svg.is_none() {
+            failed.push((name.to_string(), std::time::Instant::now()));
+        }
+        svg.map(|b| if name == "runes" { gold_runes(b) } else { b })
     })
+}
+
+/// Le logo des runes arrive noir et sans taille : l'or des logos de rôles, et le cadrage de l'interface.
+fn gold_runes(svg: Vec<u8>) -> Vec<u8> {
+    match String::from_utf8(svg) {
+        Ok(s) => s
+            .replacen("<svg ", "<svg fill=\"#c6aa6b\" width=\"96\" height=\"116\" ", 1)
+            .replacen("viewBox=\"0 0 24 30\"", "viewBox=\"0 .5 24 29\"", 1)
+            .into_bytes(),
+        Err(e) => e.into_bytes(),
+    }
+}
+
+/// Un dessin SVG entier (pas une page d'erreur, ni un fichier coupé).
+fn is_svg(b: &[u8]) -> bool {
+    let b = b.trim_ascii();
+    b.starts_with(b"<") && b.ends_with(b"</svg>")
 }
 
 fn ctype_from_magic(b: &[u8]) -> &'static str {
     if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
         "image/jpeg"
+    } else if is_svg(b) {
+        "image/svg+xml"
     } else {
         "image/png"
     }
@@ -623,12 +658,25 @@ mod tests {
     }
 
     #[test]
-    fn role_svgs_embarques() {
-        for r in ["top", "jungle", "middle", "bottom", "utility"] {
-            let s = role_svg(r).unwrap();
-            assert!(s.starts_with(b"<svg "));
-            assert!(s.ends_with(b"</svg>"));
+    fn logos_telecharges() {
+        // Les deux formes de CommunityDragon : une feuille de style d'abord, ou une déclaration XML et un commentaire.
+        let role = b"<?xml-stylesheet type=\"text/css\" href=\"./glow.css\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>\n";
+        let runes = b"<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<!-- Generator: Adobe -->\r\n<svg version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\"\r\n\t viewBox=\"0 0 24 30\"><path d=\"M1 1h9\"/></svg>\r\n";
+        for svg in [&role[..], &runes[..]] {
+            assert!(is_svg(svg));
+            assert!(!is_svg(&svg[..svg.len() - 4]));
+            assert_eq!(ctype_from_magic(svg), "image/svg+xml");
         }
-        assert!(role_svg("unknown").is_none());
+        assert_eq!(ctype_from_magic(b"\x89PNG\r\n\x1a\n"), "image/png");
+        assert!(!is_svg(b"<html><body>404 Not Found</body></html>"));
+
+        let gold = String::from_utf8(gold_runes(runes.to_vec())).unwrap();
+        assert!(gold.contains("<svg fill=\"#c6aa6b\" width=\"96\" height=\"116\" version") && gold.contains("viewBox=\"0 .5 24 29\""), "{gold}");
+        assert_eq!(ctype_from_magic(gold.as_bytes()), "image/svg+xml");
+    }
+
+    #[test]
+    fn logo_inconnu() {
+        assert!(logo("unknown").is_none() && logo("../runes").is_none());
     }
 }

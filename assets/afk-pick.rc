@@ -1,1 +1,31 @@
+// Icône et propriétés du .exe (clic droit, Propriétés, Détails).
+// version.h est écrit par build.rs : la version vient de Cargo.toml, le copyright de LICENSE.
+#include "version.h"
+
 1 ICON "icon.ico"
+
+1 VERSIONINFO
+FILEVERSION AFK_VERSION_NUM
+PRODUCTVERSION AFK_VERSION_NUM
+FILEOS 0x40004L // Windows NT, 32 et 64 bits
+FILETYPE 0x1L // programme
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040C04B0" // français, Unicode
+        BEGIN
+            VALUE "CompanyName", "Frybex"
+            VALUE "FileDescription", "AFK Pick"
+            VALUE "FileVersion", AFK_VERSION
+            VALUE "InternalName", "afk-pick"
+            VALUE "LegalCopyright", AFK_COPYRIGHT
+            VALUE "OriginalFilename", "afk-pick.exe"
+            VALUE "ProductName", "AFK Pick"
+            VALUE "ProductVersion", AFK_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x040C, 0x04B0
+    END
+END

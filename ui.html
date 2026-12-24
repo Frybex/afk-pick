@@ -37,7 +37,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#100e10;user-select:
 .tabs button{height:50px;padding:0 18px 0 14px;display:flex;align-items:center;gap:10px;font:600 20px Inter;color:#d3c7bd;border-radius:12px}
 .tabs button:hover{color:#fff}
 .tabs .on{color:#d3c7bd;background:linear-gradient(180deg,rgb(255 255 255/.2),rgb(255 255 255/.09));box-shadow:inset 0 1px 0 rgb(255 255 255/.28),0 6px 14px rgb(0 0 0/.35)}
-.tabs .ri{width:26px;height:26px}.tabs .ban{padding:0 18px}
+.tabs .ri{width:26px;height:26px}.tabs button:not(:has(.ri)){padding:0 18px}
 .tabs.up .on{color:#fff}
 /* Champion affiché */
 h1{left:70px;top:366px;height:92px;display:flex;align-items:center;font:600 88px/92px Cinzel;letter-spacing:-.01em;white-space:nowrap;text-shadow:0 5px 26px rgb(0 0 0/.55)}
@@ -50,7 +50,7 @@ h1.m{font-size:66px}
 .bar button{height:100%;display:flex;align-items:center}.bar .sp{padding:0 3px}.bar .sp:first-child{padding-left:8px}
 .bar .sp img,.bar .vide{width:40px;height:40px;border-radius:8px}.bar .sp img{object-view-box:inset(3%)}.bar .sp:hover img{filter:brightness(1.2)}.bar .sp:focus-visible{outline:none!important}.bar .sp.op>*,.bar .sp:focus-visible>*{box-shadow:0 0 0 3px #f1cf8c}
 .bar>:last-child{border-radius:8px 12px 12px 8px}.bar .ru{color:#e2d6cb}.bar .ru:hover{color:#fff}.bar .ru:hover img{filter:brightness(1.2)}.bar .ru.op{color:#f1cf8c}
-.kit .ru{padding:0 20px 0 10px;gap:10px;font-weight:600;font-size:19px}.kit .ru img{width:38px;height:38px;object-fit:contain}
+.kit .ru{padding:0 20px 0 10px;gap:10px;font-weight:600;font-size:19px}.kit .ru img{width:38px;height:38px;object-fit:contain}.kit .ru:not(:has(img)){padding-left:20px}
 .kit p,.hint{font-size:19px;color:#e2d6cb;text-shadow:0 1px 8px rgb(0 0 0/.6)}
 .kit .tx{padding:0 20px;font-weight:600;font-size:19px}
 .hint{left:72px;top:482px;line-height:28px;width:440px}
@@ -103,7 +103,7 @@ button.mode{color:#d3c7bd}button.mode:hover,button.mode.op{color:#fff}
 .pop h3{font:600 20px Cinzel;color:#f1cf8c;margin:0 0 14px 2px}
 .roles{left:72px;top:352px}.roles>div{display:flex;gap:8px}
 .roles .r{width:98px;height:112px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-weight:600;font-size:18px}
-.roles .r img{width:46px;height:46px}
+.roles .r img{width:46px;height:46px}.roles .r:not(:has(img)){height:56px}
 .pop .r:hover,.pop .li:hover{background:rgb(255 255 255/.09)}
 .pop .r.on,.pop .li.on{background:linear-gradient(180deg,rgb(255 255 255/.22),rgb(255 255 255/.12));box-shadow:inset 0 1px 0 rgb(255 255 255/.25)}
 .li{width:100%;height:50px;border-radius:11px;display:flex;align-items:center;gap:12px;padding:0 14px;font-weight:600;font-size:18px;text-align:left;justify-content:flex-start}
@@ -251,12 +251,12 @@ button.mode{color:#d3c7bd}button.mode:hover,button.mode.op{color:#fff}
 .lm.tour .fa{filter:none}.lm.tour b{color:#ffe3a6;font-weight:700}.lm.tour small{color:#fbf3ea}.lm.tour .tx2 .ri{opacity:1}
 .lm.me:not(.tour) b,.lm.me:not(.tour) small{color:#f1cf8c}
 .tx2{position:absolute;left:calc(202px + (var(--n) - var(--na))/2);width:var(--na);transition:width .2s ease-out,left .2s ease-out,right .2s ease-out;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;gap:5px;text-shadow:0 1px 6px rgb(0 0 0/.7)}.lm.en .tx2{left:auto;right:calc(227px + (var(--n) - var(--ne))/2);width:var(--ne)}.tx2>*{max-width:100%}.tx2 b.lg{font-size:16px}
-.tx2 b{font:600 19px/24px Inter;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tx2 small{display:flex;align-items:center;gap:7px;font:500 16px/20px Inter;color:#d3c7bd}.tx2 small span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tx2 .ri{width:20px;height:20px;flex:none}
+.tx2 b{font:600 19px/24px Inter;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tx2 small{display:flex;align-items:center;gap:7px;font:500 16px/20px Inter;color:#d3c7bd}.tx2 small span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tx2 .ri{width:20px;height:20px;flex:none}.tx2 small .rt{flex:none;font-weight:600}
 .lm .ex{position:absolute;top:31px;left:calc(215px + var(--n));transition:left .2s ease-out;width:38px;height:34px;border-radius:10px;display:grid;place-items:center;background:linear-gradient(180deg,rgb(255 255 255/.26),rgb(255 255 255/.13));box-shadow:inset 0 1px 0 rgb(255 255 255/.3),0 3px 8px rgb(0 0 0/.4)}.lm .ex svg{width:21px;height:21px;stroke-width:2}
 button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#fdf0cf,#d9b26a)}button.lm:hover .fa{filter:brightness(1.12)}button.lm:focus-visible{outline-offset:-3px}
 @keyframes swpO{from{transform:translateY(var(--dy))}to{transform:none}}
 @keyframes swpF{from{opacity:.45;transform:scale(.9)}to{opacity:1;transform:none}}
-.lm.swp-o{animation:swpO .22s cubic-bezier(.22,1,.36,1)}.lm.swp-r .ri,.lm.swp-c .fa{animation:swpF .2s ease-out}
+.lm.swp-o{animation:swpO .22s cubic-bezier(.22,1,.36,1)}.lm.swp-r :is(.ri,.rt),.lm.swp-c .fa{animation:swpF .2s ease-out}
 /* Le chrono, en haut au milieu (isolé pour éviter de repeindre tout l'écran chaque seconde) */
 .et{left:500px;width:600px;top:22px;text-align:center;z-index:5;display:flex;flex-direction:column;align-items:center;contain:layout style}
 .et span{font:600 21px/28px Inter;white-space:nowrap;text-shadow:0 1px 8px rgb(0 0 0/.7)}
@@ -274,13 +274,13 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 .cher{display:flex;gap:5px;flex:none}
 .cher input{flex:1;min-width:0;height:48px;border:0;border-radius:12px;padding:0 14px;font:500 17px Inter;color:#fff;background:color-mix(in srgb,rgb(var(--k)) 60%,#000);box-shadow:inset 0 2px 5px rgb(0 0 0/.45);outline-offset:0}.cher input::placeholder{color:#c5b8ad}
 .cher button{width:44px;height:48px;border-radius:12px;display:grid;place-items:center}.cher button:hover{background:rgb(255 255 255/.1)}.cher button .ri{width:26px;height:26px;opacity:.7}
-.cher .on{background:linear-gradient(180deg,rgb(255 255 255/.24),rgb(255 255 255/.12));box-shadow:inset 0 1px 0 rgb(255 255 255/.28),0 4px 10px rgb(0 0 0/.35)}.cher .on .ri{opacity:1}
+.cher .on{background:linear-gradient(180deg,rgb(255 255 255/.24),rgb(255 255 255/.12));box-shadow:inset 0 1px 0 rgb(255 255 255/.28),0 4px 10px rgb(0 0 0/.35)}.cher .on .ri{opacity:1}.cher button:has(.rt){width:auto;padding:0 9px;font:600 16px Inter;color:#d3c7bd}.cher .on:has(.rt){color:#fff}
 .tous{flex:1;min-height:0;margin:0 -6px;padding:0 6px 30px;overflow:auto;scrollbar-width:none;-webkit-mask:linear-gradient(#0000,#000 10px,#000 calc(100% - 40px),#0000);mask:linear-gradient(#0000,#000 10px,#000 calc(100% - 40px),#0000)}
 .tous h3{font:600 19px Cinzel;color:#f1cf8c;margin:14px 0 10px}.tous p{margin-top:28px;font-size:19px;color:#e2d6cb}
 .tous div{display:grid;grid-template-columns:repeat(8,64px);gap:10px 10.200px}
 .tous button{position:relative;height:64px;border-radius:12px;box-shadow:0 5px 12px rgb(0 0 0/.4)}.tous img.p{width:64px;height:64px;border-radius:12px}
 .tous button:hover img.p{filter:brightness(1.18)}.tous .on{box-shadow:0 0 0 3px #f1cf8c,0 5px 12px rgb(0 0 0/.4)}.tous .no img.p,.tous .no:hover img.p{filter:grayscale(1) brightness(.42)}
-.tous .ri{position:absolute;right:0;bottom:0;width:26px;height:26px;padding:4px;border-radius:9px 0 11px 0;background:rgb(var(--k)/.92)}
+.tous .ri{position:absolute;right:0;bottom:0;width:26px;height:26px;padding:4px;border-radius:9px 0 11px 0;background:rgb(var(--k)/.92)}.tous .rt{position:absolute;right:0;bottom:0;padding:3px 5px;font:600 13px/16px Inter;color:#f1e6da;border-radius:9px 0 11px 0;background:rgb(var(--k)/.92)}
 /* Au centre, en bas : nom, ta liste, bouton, sorts et runes */
 #w.sel .nom,#w.sel .kit,#w.sel p.hint,#w.sel .row,.agir{left:50%;transform:translateX(-50%)}
 #w.sel .nom{top:548px;height:72px;font-size:64px;line-height:72px}#w.sel .nom.m{font-size:54px}
@@ -325,7 +325,7 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 .duo{display:flex;align-items:center;justify-content:center;gap:14px}.duo svg{width:24px;height:24px;flex:none;opacity:.9}
 .duo .tk{width:54px;height:54px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:rgb(0 0 0/.3);box-shadow:inset 0 2px 5px rgb(0 0 0/.45);overflow:hidden}
 .duo .tk.me{box-shadow:0 0 0 2px #f1cf8c,inset 0 2px 5px rgb(0 0 0/.45)}
-.duo .tk .ri{width:30px;height:30px}.duo .tk b{font:800 24px/1 Barlow;font-variant-numeric:tabular-nums}.duo .tk.me b{color:#f1cf8c}
+.duo .tk .ri{width:30px;height:30px}.duo .tk:has(.rt){width:auto;padding:0 9px;font:600 16px Inter;color:#e2d6cb}.duo .tk.me:has(.rt){color:#f1cf8c}.duo .tk b{font:800 24px/1 Barlow;font-variant-numeric:tabular-nums}.duo .tk.me b{color:#f1cf8c}
 .duo .tk.p{background:none;box-shadow:0 4px 10px rgb(0 0 0/.45)}.duo .tk.me.p{box-shadow:0 0 0 2px #f1cf8c,0 4px 10px rgb(0 0 0/.45)}.duo .tk img{width:100%;height:100%}
 .duo.lg{gap:16px;margin:14px 0 18px}.duo.lg svg{width:28px;height:28px}.duo.lg .tk{width:80px;height:80px;border-radius:14px}.duo.lg .tk .ri{width:36px;height:36px}.duo.lg .tk em{font:600 17px/1 Inter;font-style:normal;color:#e2d6cb}.duo.lg .tk.me em{color:#f1cf8c}.duo.lg .tk b{font-size:34px}
 .ouin{display:flex;gap:10px}.ouin button{flex:1;height:48px;border-radius:12px;font-weight:700;font-size:18px;background:linear-gradient(180deg,rgb(255 255 255/.22),rgb(255 255 255/.11));box-shadow:inset 0 1px 0 rgb(255 255 255/.25),0 4px 10px rgb(0 0 0/.3)}.ouin button:hover{background:linear-gradient(180deg,rgb(255 255 255/.32),rgb(255 255 255/.18))}
@@ -821,7 +821,23 @@ const XX = '<svg class="i" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/><
 const CRAYON = '<svg class="i" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19z"/></svg>';
 const X2 = '<svg class="i" viewBox="0 0 24 24"><path d="M4 9h15l-4-4M20 15H5l4 4"/></svg>', CK = '<i><svg class="i" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></i>';
 const nom = id => (CH[id] || ["Champion"])[0], face = id => `/icon/${id}`, por = (id, c = "") => `<img${c} src="${face(id)}" alt="${esc(nom(id))}" loading="lazy" draggable="false">`;
-const ri = (k, c = "ri") => ROLES[k] ? `<img class="${c}" src="/role/${ROLES[k][1]}.svg" alt="">` : "";
+// Les logos de Riot (rôles, runes) sont téléchargés par le programme. 1 : il est là, 0 : il manque.
+// Un logo qui manque laisse sa place au nom du rôle, ou à rien si le nom est déjà écrit à côté (texte = 0).
+const LOGO = {}, LOGOS = [...Object.values(ROLES).map(r => r[1]), "runes"];
+const logo = (n, c = "") => LOGO[n] === 0 ? "" : `<img class="${c}" src="/logo/${n}.svg" alt="">`;
+const ri = (k, texte = 1) => ROLES[k] ? logo(ROLES[k][1], "ri") || (texte ? `<span class="rt">${ROLES[k][0]}</span>` : "") : "";
+async function logos() {
+  // Réseau lent : on n'attend pas devant une case vide.
+  const lent = setTimeout(() => { for (const n of LOGOS) LOGO[n] ??= 0; draw(); }, 1500);
+  for (const n of LOGOS) {
+    if (LOGO[n] === 1) continue;
+    const v = await fetch(`/logo/${n}.svg`).then(r => r.ok && r.blob()).then(b => b ? 1 : 0, () => 0);
+    if (v !== LOGO[n]) { LOGO[n] = v; draw(); }
+  }
+  clearTimeout(lent);
+  if (LOGOS.some(n => !LOGO[n])) setTimeout(() => document.hidden ? document.addEventListener("visibilitychange", logos, { once: true }) : logos(), 31000);
+}
+logos();
 const NOIR = "16 14 16";
 // La couleur sombre d'un champion ; pour un nouveau, la moyenne de son portrait.
 function teinte(id) {
@@ -906,8 +922,6 @@ function prendSort(key, id, sp, v) {
 }
 
 // ---------- Runes ----------
-// Le logo des runes en dessin : Riot ne le donne en image qu'en 32 px, flou une fois agrandi.
-const RUNES_ICON = "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='96' height='116' viewBox='0 .5 24 29' fill='#c6aa6b'><path d='M11.9 1.8L12 7.7c0 0-5.8 6.8-6 7.6c2.1.7 4.1 1.7 5.9 3.1c.9-.9 1.6-2 2-3.1l-2-1.9c-.8.6-1.4 1.3-1.9 2.1c-.4-.3-.9-.6-1.4-.7c.8-1.6 1.9-3.1 3.2-4.4c1.3 1.8 2.7 3.5 4.4 5c-1.3 1.8-2.8 3.4-4.3 5c0 0-1.7-1.8-9.3-4.9C2.6 15.5 9.7 9.2 11.9 1.8z'/><path d='M13 8.4c1.4 2.6 3.3 5 5.6 7c0 0-4.2 5.3-6.8 7.4v5.5c0 0 2.3-6.3 9.6-12.9C21.5 15.3 18.2 13 13 8.4z'/></svg>");
 async function loadRunes() {
   const r = await fetch("/api/r").catch(() => null), d = r && r.ok ? decRunes(await r.arrayBuffer()) : null;
   runePages = d ? d.pages : [];
@@ -950,17 +964,17 @@ function runeBtn(id, pos) {
   const r = runeFor(id), jeu = cfg.runes_on && !r.page && !r.name && pos ? recFor(recs(id, pos), r) : null;
   const n = !cfg.runes_on ? "Runes à la main" : r.page ? r.page.name : r.name || (jeu ? jeu.p[0][0] : "Runes du jeu");
   if (jeu) return `<button class="ru ${S.menu === "ru" ? "op" : ""}" data-m="ru" title="Changer les runes"><img src="${esc(jeu.p[0][1])}" alt=""><span>${esc(n)}</span></button>`;
-  return `<button class="ru ${S.menu === "ru" ? "op" : ""}" data-m="ru" title="Changer les runes"><img src="${esc(cfg.runes_on && r.page ? r.page.icon : RUNES_ICON)}" alt=""><span>${esc(n)}</span></button>`;
+  return `<button class="ru ${S.menu === "ru" ? "op" : ""}" data-m="ru" title="Changer les runes">${cfg.runes_on && r.page ? `<img src="${esc(r.page.icon)}" alt="">` : logo("runes")}<span>${esc(n)}</span></button>`;
 }
 function runeMenu(id, pos) {
-  const r = runeFor(id), on = cfg.runes_on, li = (pid, n, icon, sel) => `<button class="li ${sel ? "on" : ""}" data-u="${pid}"><img src="${esc(icon)}" alt=""><span>${esc(n)}</span></button>`;
+  const r = runeFor(id), on = cfg.runes_on, li = (pid, n, icon, sel) => `<button class="li ${sel ? "on" : ""}" data-u="${pid}">${icon ? `<img src="${esc(icon)}" alt="">` : logo("runes")}<span>${esc(n)}</span></button>`;
   const l = pos ? recs(id, pos) : [];
   if (!l || l.length) {
     const vu = on && !r.page && !r.name ? recFor(l, r) : null, im = ([n, i], c = "") => `<img ${c} src="${esc(i)}" alt="" title="${esc(n)}">`;
     const jeu = (l || []).map(x => `<button data-rec="${esc(x.id)}" class="${x === vu ? "on" : ""}">${im(x.p[0], 'class="ks"')}<b>${esc(x.p[0][0])}</b><em>avec ${ARBRES[x.b] || "un autre arbre"}</em><span class="pr">${x.p.slice(1).map(p => im(p)).join("")}</span></button>`).join("");
     return `<div class="pop runes trio"><h3>Runes du jeu</h3><div class="rgs">${jeu}</div>${runePages && runePages.length ? `<h3>Tes pages</h3><div class="pgs">${runePages.map(p => li(p.id, p.name, p.icon, on && r.page === p)).join("")}</div>` : ""}</div>`;
   }
-  return `<div class="pop runes">${li(0, "Runes du jeu", RUNES_ICON, on && !r.page && !r.name)}${runePages === null ? `<p class="vm">Lecture de tes pages…</p>` : runePages.length ? runePages.map(p => li(p.id, p.name, p.icon, on && r.page === p)).join("") : `<p class="vm">Lance League pour voir tes pages.</p>`}</div>`;
+  return `<div class="pop runes">${li(0, "Runes du jeu", "", on && !r.page && !r.name)}${runePages === null ? `<p class="vm">Lecture de tes pages…</p>` : runePages.length ? runePages.map(p => li(p.id, p.name, p.icon, on && r.page === p)).join("") : `<p class="vm">Lance League pour voir tes pages.</p>`}</div>`;
 }
 function prendRune(id, page, rec) {
   // Choix rangé sous le compte de ces pages : chaque compte a les siennes.
@@ -1056,7 +1070,7 @@ PAGES.play = () => {
   const image = `<img class="bg" src="/splash/${ban ? face1 * 1000 : monSkin(face1)}" alt="" draggable="false">`, fond = ban ? teinte(face1) : teinteS(face1);
   if (S.menu === "sk" && id && !ban) return choixSkin(id, image, fond);
   let h = `${tous ? bandes(l) : image}<div class="sh"></div>${nav()}
-  <div class="tabs ${S.menu === "role" ? "up" : ""}">${cfg.roles.map((r, i) => `<button class="${S.tab === i ? "on" : ""}" data-t="${i}" ${S.tab === i ? `aria-haspopup="true" title="Changer de rôle"` : ""}>${ri(r)}${ROLES[r][0]}</button>`).join("")}<button class="ban ${ban ? "on" : ""}" data-t="2">Bans</button></div>`;
+  <div class="tabs ${S.menu === "role" ? "up" : ""}">${cfg.roles.map((r, i) => `<button class="${S.tab === i ? "on" : ""}" data-t="${i}" ${S.tab === i ? `aria-haspopup="true" title="Changer de rôle"` : ""}>${ri(r, 0)}${ROLES[r][0]}</button>`).join("")}<button class="ban ${ban ? "on" : ""}" data-t="2">Bans</button></div>`;
   if (id) h += `<h1 class="${n.length > 9 ? "m" : ""}">${esc(n)}</h1>` + (ban ? `<p class="hint">${S.sel ? "Banni si les précédents le sont déjà." : "Banni en premier."}</p>`
     : no ? `<div class="kit"><p>Tu ne l'as pas sur ce compte.</p><button class="tx" data-do="own">Revérifier</button></div>`
     : `<div class="kit ${up}"><div class="bar">${sps(sp, S.menu === "sp")}${runeBtn(id)}</div></div>`);
@@ -1067,7 +1081,7 @@ PAGES.play = () => {
   const am = S.amin || S.aopen && !S.deux, an = ["accept", "ban", "pick", "hide_league"].filter(x => cfg[x]).length;
   h += lancer() + groupe() + amisCol() + `<section class="auto ${am ? "min" : ""}"><div class="ab" ${am ? "inert" : ""}><div>${sw("accept", "Accepter la partie")}${sw("ban", "Bannir")}${sw("pick", "Choisir mon champion")}${sw("hide_league", "Cacher le launcher LoL")}</div></div><button class="ah" data-sx="amin" aria-expanded="${!am}"><h2>Automatique</h2><em class="ac ${an ? "on" : ""}">${an} sur 4</em>${V}</button></section>`;
   if (S.menu && S.menu !== "add") h += `<div class="veil" data-x></div>`;
-  if (S.menu === "role") h += `<div class="pop roles"><h3>${S.tab ? "Deuxième rôle" : "Premier rôle"}</h3><div>${RK.map(r => `<button class="r ${r === k ? "on" : ""}" data-r="${r}">${ri(r, "")}${ROLES[r][0]}</button>`).join("")}</div>${cfg.pick ? `<button class="li" role="switch" aria-checked="${cfg.random.includes(k)}" data-do="rnd">Prendre un champion au hasard dans ma liste<i class="tg"></i></button>` : ""}</div>`;
+  if (S.menu === "role") h += `<div class="pop roles"><h3>${S.tab ? "Deuxième rôle" : "Premier rôle"}</h3><div>${RK.map(r => `<button class="r ${r === k ? "on" : ""}" data-r="${r}">${ri(r, 0)}${ROLES[r][0]}</button>`).join("")}</div>${cfg.pick ? `<button class="li" role="switch" aria-checked="${cfg.random.includes(k)}" data-do="rnd">Prendre un champion au hasard dans ma liste<i class="tg"></i></button>` : ""}</div>`;
   if (S.menu === "sp" && id) h += `<div class="pop spells ${S.key ? "k1" : ""}"><h3>Sorts de ${esc(n)}${cfg.spells[k + ":" + id] ? `<button data-do="def">Remettre par défaut</button>` : ""}</h3>${grilleSorts(k, sp)}<div class="fl"><span>Saut éclair pour tous les champions</span>${[0, 1].map(i => `<button data-fl="${i}" aria-pressed="${cfg.flash === "DF"[i]}" class="${cfg.flash === "DF"[i] ? "on" : ""}">${"DF"[i]}</button>`).join("")}</div></div>`;
   if (S.menu === "ru" && id) h += runeMenu(id);
   if (S.menu === "mode") { const m = modesOuverts(), cur = modeActuel(); h += `<div class="pop modes">${m.map(x => `<button class="li ${cur === x.id ? "on" : ""}" data-mo="${x.id}"><span>${esc(modeNom(x.id) || x.name)}</span></button>`).join("") || `<p class="vm">Tous les modes sont éteints dans les réglages.</p>`}</div>`; }
@@ -1372,7 +1386,7 @@ function largeur() {
   if (C.lRef === G.cs && C.large) return C.large;
   const { ally, enemy } = G.cs, l = (p, en) => {
     const t = textes(p, en), px = t.petit ? "16px" : "19px";
-    return Math.max((t.veut ? mesure("Veut ", "500 " + px) : 0) + mesure(t.t1, (t.dore ? "700 " : "600 ") + px), (t.su ? mesure(t.su, "500 16px") + 7 : 0) + (ROLES[t.r] ? 20 : 0), en && !p.champ ? mesure("Pas encore choisi", "500 16px") : 0);
+    return Math.max((t.veut ? mesure("Veut ", "500 " + px) : 0) + mesure(t.t1, (t.dore ? "700 " : "600 ") + px), (t.su ? mesure(t.su, "500 16px") + 7 : 0) + (!ROLES[t.r] ? 0 : LOGO[ROLES[t.r][1]] === 0 ? mesure(ROLES[t.r][0], "600 16px") : 20), en && !p.champ ? mesure("Pas encore choisi", "500 16px") : 0);
   };
   const max = v => Math.min(190, Math.ceil(Math.max(0, ...v)) + 1), n = [max(ally.map(p => l(p))), max(enemy.map(p => l(p, 1)))];
   if (!document.fonts.check("600 19px Inter")) return n;
