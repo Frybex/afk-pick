@@ -104,6 +104,7 @@ pub fn run() {
 
 pub fn quit() -> ! {
     remove();
+    crate::journal::note("fermé normalement (« Quitter » ou mise à jour)");
     std::process::exit(0);
 }
 

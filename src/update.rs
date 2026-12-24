@@ -2,7 +2,7 @@
 //!
 //! Chaque version publiée contient `afk-pick.exe` et `afk-pick-manifest.json`. Le manifeste
 //! est signé (RSA-2048, PKCS#1 v1.5 / SHA-256) avec une clé qui ne quitte jamais le PC qui
-//! publie (`..\afk-pick-secrets\update_key.pem`). Le programme ne fait confiance qu'au
+//! publie (chiffrée par un mot de passe). Le programme ne fait confiance qu'au
 //! contenu signé : version, nom, taille et empreinte SHA-256 du .exe. Prendre le contrôle
 //! du dépôt GitHub ne suffit donc pas pour faire exécuter autre chose aux utilisateurs.
 //!

@@ -523,6 +523,12 @@ pub fn apply_config_patch(cfg: &mut Config, data: &[u8]) -> Option<()> {
                     cfg.runes.entry(acct).or_default().insert(cid, RunePage { id: pid, name });
                     cfg.runes_on = true;
                 }
+                // Une des propositions du jeu, par son identifiant.
+                3 => {
+                    let name: String = r.str()?.chars().take(64).collect();
+                    cfg.runes.entry(acct).or_default().insert(cid, RunePage { id: 0, name });
+                    cfg.runes_on = true;
+                }
                 _ => return None,
             }
         }

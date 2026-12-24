@@ -193,6 +193,8 @@ pub fn run(open_now: bool) -> ! {
                 quit_if_setup();
                 open = None;
             }
+            // On ne s'arrête jamais par là nous-mêmes : Windows s'éteint, ou la fenêtre a été coupée.
+            Event::LoopDestroyed => crate::journal::note("fermé par Windows (boucle de la fenêtre terminée)"),
             _ => {}
         }
         if let Some(o) = &mut open

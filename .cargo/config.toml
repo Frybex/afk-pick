@@ -1,0 +1,4 @@
+# La bibliothèque C de Microsoft (vcruntime140.dll) est rangée dans le .exe : il démarre sur un PC
+# qui ne l'a pas, et ne va pas la chercher dans le dossier où on l'a téléchargé.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

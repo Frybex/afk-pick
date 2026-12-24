@@ -337,6 +337,7 @@ fn has_other_game(sessions: &Value) -> bool {
 }
 
 /// Chemin du Riot Client, lu dans le fichier que Riot tient à jour, sinon l'emplacement par défaut.
+/// Tous les utilisateurs du PC peuvent modifier ce fichier : on ne lance qu'un programme signé par Riot.
 fn riot_client_exe() -> Option<PathBuf> {
     let data = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
     let installs: Value = std::fs::read(data.join(r"Riot Games\RiotClientInstalls.json"))
@@ -352,13 +353,71 @@ fn riot_client_exe() -> Option<PathBuf> {
         .flatten()
         .map(PathBuf::from)
         .chain([PathBuf::from(r"C:\Riot Games\Riot Client\RiotClientServices.exe")])
-        .find(|p| p.is_file())
+        .find(|p| p.is_file() && signed_by_riot(p))
+}
+
+/// Ce programme porte-t-il une signature valide de Riot Games ? (Contrôle local, sans réseau.)
+fn signed_by_riot(exe: &std::path::Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Security::Cryptography::{CERT_NAME_ATTR_TYPE, CertGetNameStringW, szOID_ORGANIZATION_NAME};
+    use windows_sys::Win32::Security::WinTrust::*;
+    let path: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: structures C remplies ici et vivantes pendant les appels ; l'état ouvert par VERIFY est
+    // lu avant d'être rendu par CLOSE, et chaque pointeur donné par Windows est vérifié.
+    unsafe {
+        let mut file: WINTRUST_FILE_INFO = std::mem::zeroed();
+        file.cbStruct = size_of::<WINTRUST_FILE_INFO>() as u32;
+        file.pcwszFilePath = path.as_ptr();
+        let mut data: WINTRUST_DATA = std::mem::zeroed();
+        data.cbStruct = size_of::<WINTRUST_DATA>() as u32;
+        data.dwUIChoice = WTD_UI_NONE;
+        data.fdwRevocationChecks = WTD_REVOKE_NONE;
+        data.dwUnionChoice = WTD_CHOICE_FILE;
+        data.Anonymous.pFile = &mut file;
+        data.dwStateAction = WTD_STATEACTION_VERIFY;
+        data.dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL;
+        let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+        let valid = WinVerifyTrust(std::ptr::null_mut(), &mut action, (&raw mut data).cast()) == 0;
+        let organization = || {
+            let state = WTHelperProvDataFromStateData(data.hWVTStateData);
+            if state.is_null() {
+                return None;
+            }
+            let signer = WTHelperGetProvSignerFromChain(state, 0, 0, 0);
+            if signer.is_null() || (*signer).csCertChain == 0 || (*signer).pasCertChain.is_null() {
+                return None;
+            }
+            let mut name = [0u16; 128];
+            let oid = szOID_ORGANIZATION_NAME;
+            let n = CertGetNameStringW((*(*signer).pasCertChain).pCert, CERT_NAME_ATTR_TYPE, 0, oid.cast(), name.as_mut_ptr(), name.len() as u32);
+            Some(String::from_utf16_lossy(&name[..(n as usize).saturating_sub(1)]))
+        };
+        let riot = valid && organization().is_some_and(|o| o == "Riot Games, Inc.");
+        data.dwStateAction = WTD_STATEACTION_CLOSE;
+        WinVerifyTrust(std::ptr::null_mut(), &mut action, (&raw mut data).cast());
+        riot
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn seul_un_programme_signe_par_riot_est_lance() {
+        use std::path::Path;
+        // Sans signature (ce test), signé par un autre (Edge), absent.
+        assert!(!signed_by_riot(&std::env::current_exe().unwrap()));
+        assert!(!signed_by_riot(Path::new(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")));
+        assert!(!signed_by_riot(Path::new(r"C:\absent.exe")));
+        // Le vrai, s'il est installé ici.
+        let real = Path::new(r"C:\Riot Games\Riot Client\RiotClientServices.exe");
+        if real.exists() {
+            assert!(signed_by_riot(real));
+            assert!(riot_client_exe().is_some());
+        }
+    }
 
     #[test]
     fn session_league_en_cours_seulement() {

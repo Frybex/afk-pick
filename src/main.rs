@@ -13,6 +13,7 @@ mod honor;
 mod http;
 mod images;
 mod install;
+mod journal;
 mod lcu;
 mod live;
 mod mem;
@@ -78,7 +79,9 @@ fn main() {
         .ok()
         .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
         .unwrap_or_else(|| ".".into());
-    let shared = Arc::new(state::Shared::new(config_path(&dir)));
+    let config = config_path(&dir);
+    journal::start(config.parent().unwrap_or(&dir));
+    let shared = Arc::new(state::Shared::new(config));
     let lcu = Arc::new(lcu::Lcu::new());
     alert::init(shared.clone(), lcu.clone());
     app::resize(shared.config().0.window);

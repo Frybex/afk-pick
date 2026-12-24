@@ -31,7 +31,8 @@ const MAX_PER_LIST: usize = 12;
 /// Page de runes choisie pour un champion sur un compte.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunePage {
-    /// 0 : les runes du jeu, choisies exprès sur ce compte.
+    /// 0 : les runes du jeu, choisies exprès sur ce compte (`name` : laquelle des trois propositions,
+    /// par son `recommendationId` ; vide : la première).
     pub id: i64,
     /// Nom de la page : un autre compte qui a une page du même nom la prend aussi.
     pub name: String,
@@ -286,6 +287,11 @@ impl Config {
             .find_map(|p| by_id(p.id))
             .or_else(|| others.iter().find_map(|p| by_name(&p.name)))
             .map_or(RuneChoice::Game, RuneChoice::Page)
+    }
+
+    /// Proposition du jeu choisie pour ce champion sur ce compte (vide : la première).
+    pub fn game_rune(&self, account: &str, champ: i64) -> &str {
+        self.runes.get(account).and_then(|m| m.get(&champ)).filter(|p| p.id == 0).map_or("", |p| &p.name)
     }
 
     pub fn to_json(&self) -> Value {
