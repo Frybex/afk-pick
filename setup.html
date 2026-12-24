@@ -6,82 +6,79 @@
 <title>Installer AFK Pick</title>
 <link rel="icon" href="/logo.svg">
 <style>
-  @font-face { font-family: Inter; src: url("/inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
-  @font-face { font-family: Cinzel; src: url("/cinzel.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
-  /* Mêmes couleurs que la fenêtre principale : nuit, or, bleu hextech. */
+  @font-face { font-family: Inter; src: url("/inter.woff2") format("woff2"); font-weight: 100 900; }
+  @font-face { font-family: Cinzel; src: url("/cinzel.woff2") format("woff2"); font-weight: 400 900; }
+  /* Mêmes matières que ui.html : fond presque noir, surfaces en relief, bouton doré plein. */
   :root {
-    --bg: #010a13; --field: #1e2328; --field-hi: #283038; --line: #3c3220;
-    --gold: #c8aa6e; --gold-dark: #785a28; --cream: #f0e6d2; --muted: #a09b8c; --red: #e84057;
-    --title: Cinzel, Georgia, serif;
+    --bg: #100e10; --text: #fbf3ea; --soft: #d3c7bd; --gold: #f1cf8c; --red: #ff8b98;
+    --face: linear-gradient(180deg, rgb(255 255 255/.17), rgb(255 255 255/.07));
+    --face-hi: linear-gradient(180deg, rgb(255 255 255/.26), rgb(255 255 255/.13));
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
-  html { scrollbar-width: none; }
   body {
-    margin: 0; height: 100vh; overflow: hidden; color: var(--cream); user-select: none;
-    background: radial-gradient(ellipse 80% 55% at 50% 0%, #10233a 0%, transparent 70%), var(--bg);
-    font: 17px/1.4 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    margin: 0; height: 100vh; overflow: hidden; color: var(--text); user-select: none;
+    background: radial-gradient(ellipse 420px 230px at 50% -30px, #26334d, #0000), var(--bg);
+    font: 500 17px/1.3 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
   button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+  :focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
 
-  .bar { height: 44px; display: flex; align-items: center; gap: 10px; padding-left: 14px; }
-  .bar img { width: 22px; height: 22px; }
-  .bar b { font: 700 15px var(--title); color: var(--gold); letter-spacing: .04em; }
+  .bar { height: 48px; display: flex; align-items: center; padding-left: 16px; }
+  .bar img { width: 26px; height: 26px; }
   .bar .space { flex: 1; align-self: stretch; }
-  .close { width: 48px; align-self: stretch; display: none; place-items: center; transition: background .12s; }
+  .close { width: 48px; align-self: stretch; display: none; place-items: center; opacity: .72; }
   html.app .close { display: grid; }
-  .close:hover { background: #c42b1c; color: #fff; }
-  .close svg { width: 11px; height: 11px; }
+  .close:hover { opacity: 1; background: #c42b1c; color: #fff; }
+  .close:focus-visible { outline-offset: -4px; }
+  .close svg { width: 12px; height: 12px; }
 
-  main { width: 440px; margin: 18px auto 0; display: flex; flex-direction: column; }
-  h1 { margin: 0 0 26px; font: 700 26px var(--title); color: var(--gold); letter-spacing: .03em; }
-  label.k { font-size: 15px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+  main { width: 440px; margin: 20px auto 0; display: flex; flex-direction: column; }
+  h1 { margin: 0 0 28px; font: 600 38px/44px Cinzel, Georgia, serif; letter-spacing: -.01em; white-space: nowrap;
+       text-shadow: 0 5px 26px rgb(0 0 0/.55); }
+  .k { font-weight: 600; color: var(--soft); margin-bottom: 10px; }
 
   /* Le dossier : toute la case est le bouton pour le changer */
-  .folder { height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 14px; text-align: left;
-            background: var(--field); border: 1px solid var(--line); border-radius: 7px;
-            transition: border-color .15s, background .15s; }
-  .folder:hover { border-color: var(--gold-dark); background: var(--field-hi); }
-  .folder svg { flex: none; width: 20px; height: 20px; color: var(--gold); }
+  .folder { height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 16px; text-align: left;
+            border-radius: 12px; background: var(--face);
+            box-shadow: inset 0 1px 0 rgb(255 255 255/.24), 0 6px 14px rgb(0 0 0/.35); }
+  .folder:hover { background: var(--face-hi); }
+  .folder svg { flex: none; width: 22px; height: 22px; color: var(--gold); }
   /* Chemin long : on coupe le début, la fin (le dossier lui-même) reste lisible */
   .folder .path { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-                  direction: rtl; text-align: left; font-size: 15px; }
-  .folder .chg { flex: none; font-size: 15px; font-weight: 650; color: var(--gold); }
+                  direction: rtl; text-align: left; font-size: 16px; }
+  .folder .chg { flex: none; font-weight: 600; color: var(--gold); }
 
-  .opts { margin-top: 22px; display: flex; flex-direction: column; gap: 6px; }
-  .opt { height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 12px; margin: 0 -12px;
-         border-radius: 7px; text-align: left; transition: background .15s; }
-  .opt:hover { background: rgb(30 35 40 / .7); }
-  .box { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 4px;
-         border: 1.5px solid var(--gold-dark); background: var(--field); transition: background .15s, border-color .15s; }
-  .box svg { width: 14px; height: 14px; color: var(--bg); opacity: 0; transform: scale(.6); transition: opacity .15s, transform .15s; }
-  .opt[aria-checked="true"] .box { background: linear-gradient(180deg, #f0e6d2, #c8aa6e); border-color: var(--gold); }
-  .opt[aria-checked="true"] .box svg { opacity: 1; transform: none; }
+  .opts { margin-top: 20px; display: flex; flex-direction: column; }
+  .opt { height: 48px; display: flex; align-items: center; justify-content: space-between; text-align: left;
+         font-weight: 600; border-radius: 10px; }
+  .opt:hover { color: #fff; }
+  .opt:hover .tg { filter: brightness(1.15); }
+  .tg { position: relative; flex: none; width: 54px; height: 30px; border-radius: 15px;
+        background: linear-gradient(#0b0b0e, #2b2a2f);
+        box-shadow: inset 0 2px 5px rgb(0 0 0/.6), 0 1px 0 rgb(255 255 255/.14); }
+  .tg::after { content: ""; position: absolute; left: 4px; top: 4px; width: 22px; height: 22px; border-radius: 50%;
+               background: linear-gradient(#b9b2ab, #8a837d); box-shadow: 0 2px 4px rgb(0 0 0/.5); transition: transform .14s; }
+  [aria-checked="true"] > .tg { background: linear-gradient(#0b7f7a, #14b8aa); }
+  [aria-checked="true"] > .tg::after { transform: translateX(24px); background: linear-gradient(#fffdf5, #dfd2b2); }
 
-  /* Bouton Installer : même forme que « Lancer la file » */
-  .go { position: relative; width: 278px; height: 66px; margin: 34px auto 0; display: grid; place-items: center;
-        transition: filter .2s, transform .1s; }
-  .go svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-  .go .shape { fill: url(#goFill); stroke: url(#goLine); stroke-width: 2.5; }
-  .go .hi { fill: url(#goFillHi); stroke: url(#goLineHi); stroke-width: 2.5; opacity: 0; transition: opacity .2s; }
-  .go:hover .hi { opacity: 1; }
-  .go:hover { filter: drop-shadow(0 0 12px rgb(10 200 185 / .35)); }
-  .go:active { transform: translateY(1px); }
-  .go:disabled { cursor: default; filter: none; transform: none; }
-  .go:disabled .hi { opacity: 0; }
-  .go b { position: relative; margin-top: -8px; font: 700 16px var(--title); letter-spacing: .07em; text-transform: uppercase;
-          color: #f0f6f6; white-space: nowrap; text-shadow: 0 1px 2px rgb(0 0 0 / .6); }
-  .go:disabled b { color: var(--muted); }
+  /* Bouton Installer : le même que « Lancer la file » */
+  .go { height: 70px; margin-top: 24px; border-radius: 12px; font-weight: 700; font-size: 22px; color: #2c1908; --or: #f3d898;
+        background: linear-gradient(180deg, #fdf0cf, #e6c07c 60%, #d3a558);
+        box-shadow: inset 0 0 0 4px var(--or), 0 8px 20px rgb(0 0 0/.35); }
+  .go:not(:disabled):hover { --or: #fbe5b4; background: linear-gradient(180deg, #fff6dd, #f0cd8b 60%, #dfb368); }
+  .go:not(:disabled):active { --or: #e0bf7c; background: linear-gradient(180deg, #eed9a8, #d9b068 60%, #c79949); }
+  .go:disabled { cursor: default; color: var(--text); background: linear-gradient(180deg, rgb(255 255 255/.24), rgb(255 255 255/.12));
+                 box-shadow: inset 0 1px 0 rgb(255 255 255/.25), 0 8px 20px rgb(0 0 0/.35); }
 
   /* Place réservée : l'erreur n'écarte rien */
-  .err { height: 24px; margin-top: 12px; text-align: center; font-size: 15px; font-weight: 600; color: var(--red); }
+  .err { height: 24px; margin-top: 14px; font-size: 16px; font-weight: 600; white-space: nowrap; color: var(--red); }
 </style>
 </head>
 <body>
 <header class="bar" id="bar">
   <img src="/logo.svg" alt="">
-  <b>AFK Pick</b>
   <div class="space"></div>
   <button class="close" id="close" title="Fermer"><svg viewBox="0 0 11 11"><path d="M0 0l11 11M11 0L0 11" stroke="currentColor"/></svg></button>
 </header>
@@ -89,7 +86,7 @@
 <main>
   <h1>Installer AFK Pick</h1>
 
-  <label class="k" for="folder">Dossier</label>
+  <div class="k">Dossier</div>
   <button class="folder" id="folder">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2.2h8.4A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>
     <span class="path" id="path"></span>
@@ -97,29 +94,17 @@
   </button>
 
   <div class="opts">
-    <button class="opt" role="checkbox" aria-checked="true" data-k="start_menu">
-      <span class="box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+    <button class="opt" role="switch" aria-checked="true" data-k="start_menu">
       Raccourci dans le menu Démarrer
+      <span class="tg"></span>
     </button>
-    <button class="opt" role="checkbox" aria-checked="false" data-k="desktop">
-      <span class="box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+    <button class="opt" role="switch" aria-checked="false" data-k="desktop">
       Raccourci sur le bureau
+      <span class="tg"></span>
     </button>
   </div>
 
-  <button class="go" id="go">
-    <svg viewBox="0 0 278 66" preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="goFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f2a31"/><stop offset=".55" stop-color="#1b4d58"/><stop offset="1" stop-color="#156a78"/></linearGradient>
-        <linearGradient id="goFillHi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26404a"/><stop offset=".55" stop-color="#1f6a78"/><stop offset="1" stop-color="#1a8d9c"/></linearGradient>
-        <linearGradient id="goLine" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0ac8b9"/><stop offset="1" stop-color="#1ea7e4"/></linearGradient>
-        <linearGradient id="goLineHi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cdfafa"/><stop offset="1" stop-color="#5fd0ff"/></linearGradient>
-      </defs>
-      <path class="shape" d="M22 4H256L276 44Q139 70 2 44Z"/>
-      <path class="hi" d="M22 4H256L276 44Q139 70 2 44Z"/>
-    </svg>
-    <b id="goText">Installer</b>
-  </button>
+  <button class="go" id="go">Installer</button>
   <div class="err" id="err"></div>
 </main>
 
@@ -155,7 +140,7 @@ document.querySelectorAll(".opt").forEach(b => b.onclick = () =>
 $("go").onclick = async () => {
   if (busy || !dir) return;
   busy = true;
-  $("go").disabled = true; $("goText").textContent = "Installation…"; $("err").textContent = "";
+  $("go").disabled = true; $("go").textContent = "Installation…"; $("err").textContent = "";
   const opt = k => document.querySelector(`[data-k="${k}"]`).getAttribute("aria-checked") === "true";
   try {
     const r = await post("/api/install", { dir, start_menu: opt("start_menu"), desktop: opt("desktop") });
@@ -165,7 +150,7 @@ $("go").onclick = async () => {
     return; // Cette fenêtre se ferme pendant que la copie installée démarre.
   }
   busy = false;
-  $("go").disabled = false; $("goText").textContent = "Installer";
+  $("go").disabled = false; $("go").textContent = "Installer";
 };
 win("ready");
 </script>
