@@ -16,7 +16,7 @@ Pour vérifier ton téléchargement, compare son empreinte à celle écrite sur 
 Ensuite, pour le rouvrir, tape « AFK Pick » dans la recherche Windows. Relancer le fichier téléchargé
 ouvre aussi la version installée. Tes réglages sont rangés à part, dans `%APPDATA%\AFK Pick`.
 
-Quand tu fermes la fenêtre, AFK Pick continue dans l'icône du trône à côté
+Quand tu fermes la fenêtre, AFK Pick continue dans l'icône de la couronne à côté
 de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'arrêter.
 
 ## Jouer
@@ -65,7 +65,7 @@ AFK Pick ne cherche alors plus rien tout seul, et le bouton « Chercher une mise
 
 1. Dans les réglages (la roue crantée), éteins « Lancer AFK Pick au démarrage du PC » et « Ouvrir AFK Pick quand League se lance »,
    si tu les avais allumés.
-2. Clic droit sur l'icône du trône près de l'horloge, puis **Quitter**.
+2. Clic droit sur l'icône de la couronne près de l'horloge, puis **Quitter**.
 3. Supprime le dossier d'installation (`%LOCALAPPDATA%\Programs\AFK Pick`, sauf si tu en as choisi un autre)
    et les raccourcis « AFK Pick » du menu Démarrer et du bureau.
 4. Pour effacer aussi tes réglages et les images gardées : supprime `%APPDATA%\AFK Pick` et `%LOCALAPPDATA%\AFK Pick`.
