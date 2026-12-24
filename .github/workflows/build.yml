@@ -22,6 +22,13 @@ jobs:
       - run: rustc --version --verbose
       - run: cargo test --release --locked
       - run: cargo build --release --locked
+      - name: Propriétés du .exe
+        shell: pwsh
+        run: |
+          $v = (Get-Item target/release/afk-pick.exe).VersionInfo
+          $v | Format-List
+          $want = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ($v.ProductName -ne 'AFK Pick' -or $v.ProductVersion -ne $want -or $v.FileVersion -ne $want) { throw "Propriétés du .exe différentes de Cargo.toml ($want)" }
       - name: Empreinte du .exe
         shell: pwsh
         run: Get-FileHash target/release/afk-pick.exe -Algorithm SHA256 | Format-List

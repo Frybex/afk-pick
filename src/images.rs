@@ -1,5 +1,5 @@
 //! Cache d'images sur le disque (la page garde aussi les siennes : rien en mémoire ici) + transcodage natif Windows (WIC, zéro crate image).
-//! - Icônes de rôles : SVG officiels embarqués (0 requête réseau, ~1,5 Ko total).
+//! - Icônes de rôles : SVG de CommunityDragon gardés tels quels (~0,5 Ko chacun), dessin maison sans réseau.
 //! - Icônes de champions (PNG ~27 Ko) → JPEG à la même taille, 120 px au plus (~4× plus léger).
 //! - Icônes de runes (256×256 RGBA PNG ~46 Ko) → PNG 128×128 (net même en plein écran, ~3× plus léger).
 //! - Icônes de sorts (64×64 PNG ~4,5 Ko) → JPEG 48×48 (~1,5 Ko, ~3× plus léger).
@@ -32,16 +32,45 @@ impl CachedImg {
     }
 }
 
-/// Logos officiels des 5 rôles (CommunityDragon, minifiés, sans lien CSS mort) : 0 requête HTTPS, marche hors-ligne.
-pub fn role_svg(name: &str) -> Option<&'static [u8]> {
-    Some(match name {
-        "top" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path opacity=".5" fill="#785a28" fill-rule="evenodd" d="M21,14H14v7h7V14Zm5-3V26L11.014,26l-4,4H30V7.016Z"/><polygon fill="#c8aa6e" points="4 4 4.003 28.045 9 23 9 9 23 9 28.045 4.003 4 4"/></svg>"##,
-        "jungle" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path fill="#c8aa6e" fill-rule="evenodd" d="M25,3c-2.128,3.3-5.147,6.851-6.966,11.469A42.373,42.373,0,0,1,20,20a27.7,27.7,0,0,1,1-3C21,12.023,22.856,8.277,25,3ZM13,20c-1.488-4.487-4.76-6.966-9-9,3.868,3.136,4.422,7.52,5,12l3.743,3.312C14.215,27.917,16.527,30.451,17,31c4.555-9.445-3.366-20.8-8-28C11.67,9.573,13.717,13.342,13,20Zm8,5a15.271,15.271,0,0,1,0,2l4-4c0.578-4.48,1.132-8.864,5-12C24.712,13.537,22.134,18.854,21,25Z"/></svg>"##,
-        "middle" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path opacity=".5" fill="#785a28" fill-rule="evenodd" d="M30,12.968l-4.008,4L26,26H17l-4,4H30ZM16.979,8L21,4H4V20.977L8,17,8,8h8.981Z"/><polygon fill="#c8aa6e" points="25 4 4 25 4 30 9 30 30 9 30 4 25 4"/></svg>"##,
-        "bottom" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path opacity=".5" fill="#785a28" fill-rule="evenodd" d="M13,20h7V13H13v7ZM4,4V26.984l3.955-4L8,8,22.986,8l4-4H4Z"/><polygon fill="#c8aa6e" points="29.997 5.955 25 11 25 25 11 25 5.955 29.997 30 30 29.997 5.955"/></svg>"##,
-        "utility" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path fill="#c8aa6e" fill-rule="evenodd" d="M26,13c3.535,0,8-4,8-4H23l-3,3,2,7,5-2-3-4h2ZM22,5L20.827,3H13.062L12,5l5,6Zm-5,9-1-1L13,28l4,3,4-3L18,13ZM11,9H0s4.465,4,8,4h2L7,17l5,2,2-7Z"/></svg>"##,
+/// Un rôle dessiné pour AFK Pick, montré tant que le logo du jeu n'a pas pu être téléchargé.
+/// Aucun logo de Riot n'est rangé dans le programme. `None` : rôle inconnu.
+pub fn role_drawing(name: &str) -> Option<String> {
+    let shape = match name {
+        // Vers le haut, vers le bas, entre deux voies, une feuille, une croix de soin.
+        "top" => "M7 20 17 10 27 20M11 27 17 21 23 27",
+        "jungle" => "M8 26C7 14 14 7 27 7 28 20 20 27 8 26ZM8 26 19 15",
+        "middle" => "M17 11 23 17 17 23 11 17ZM5 11V23M29 11V23",
+        "bottom" => "M7 14 17 24 27 14M11 7 17 13 23 7",
+        "utility" => "M13 6H21V13H28V21H21V28H13V21H6V13H13Z",
         _ => return None,
+    };
+    Some(format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path fill="none" stroke="#c6aa6b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="{shape}"/></svg>"##
+    ))
+}
+
+/// Logo d'un rôle (`top`, `jungle`, `middle`, `bottom`, `utility`). Le client League ne le donne pas :
+/// la copie publique, comme pour les sons du launcher.
+pub fn role_icon(name: &str) -> Option<CachedImg> {
+    /// Sans réseau, la page redemande souvent : on n'attend pas la connexion à chaque fois.
+    const RETRY: std::time::Duration = std::time::Duration::from_secs(30);
+    static FAILED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let failed = || FAILED.lock().unwrap_or_else(|e| e.into_inner());
+    get_or_fetch(&format!("role:{name}"), 0, false, || {
+        if failed().is_some_and(|at| at.elapsed() < RETRY) {
+            return None;
+        }
+        let url = format!("https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/svg/position-{name}.svg");
+        let svg = crate::http::get_url(&url, "image/svg+xml", 64 * 1024).filter(|b| is_svg(b));
+        *failed() = svg.is_none().then(std::time::Instant::now);
+        svg
     })
+}
+
+/// Un dessin SVG entier (pas une page d'erreur, ni un fichier coupé).
+fn is_svg(b: &[u8]) -> bool {
+    let b = b.trim_ascii();
+    b.starts_with(b"<") && b.ends_with(b"</svg>")
 }
 
 fn cache_dir() -> Option<PathBuf> {
@@ -57,6 +86,8 @@ fn cache_dir() -> Option<PathBuf> {
 fn ctype_from_magic(b: &[u8]) -> &'static str {
     if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
         "image/jpeg"
+    } else if is_svg(b) {
+        "image/svg+xml"
     } else {
         "image/png"
     }
@@ -426,12 +457,20 @@ mod tests {
     }
 
     #[test]
-    fn role_svgs_embarques() {
+    fn roles_sans_reseau() {
         for r in ["top", "jungle", "middle", "bottom", "utility"] {
-            let s = role_svg(r).unwrap();
-            assert!(s.starts_with(b"<svg "));
-            assert!(s.ends_with(b"</svg>"));
+            assert!(is_svg(role_drawing(r).unwrap().as_bytes()), "{r}");
         }
-        assert!(role_svg("unknown").is_none());
+        assert!(role_drawing("unknown").is_none());
+    }
+
+    #[test]
+    fn logo_de_role_telecharge() {
+        // La forme des fichiers de CommunityDragon : une feuille de style d'abord, un retour à la ligne à la fin.
+        let svg = b"<?xml-stylesheet type=\"text/css\" href=\"./glow.css\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>\n";
+        assert_eq!(ctype_from_magic(svg), "image/svg+xml");
+        assert_eq!(ctype_from_magic(b"\x89PNG\r\n\x1a\n"), "image/png");
+        assert!(!is_svg(b"<html><body>404 Not Found</body></html>"));
+        assert!(!is_svg(&svg[..svg.len() - 4]));
     }
 }
