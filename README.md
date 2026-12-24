@@ -87,7 +87,7 @@ Comme tout site, ces services voient ton adresse IP. Voir la [politique de confi
 ## Code signing policy
 
 Le `.exe` n'a pas encore de signature Windows. Une candidature au programme gratuit de
-[SignPath Foundation](https://signpath.org/) pour les projets open source est en préparation : rien n'est accordé à ce jour.
+[SignPath Foundation](https://signpath.org/) pour les projets open source est en cours : rien n'est accordé à ce jour.
 
 Si la candidature est acceptée, voici ce qui s'appliquera :
 
