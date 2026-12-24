@@ -820,7 +820,33 @@ const GEAR = '<svg class="i" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 
 const XX = '<svg class="i" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>', PL = '<svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>', MOINS = '<svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>';
 const CRAYON = '<svg class="i" viewBox="0 0 24 24"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19z"/></svg>';
 const X2 = '<svg class="i" viewBox="0 0 24 24"><path d="M4 9h15l-4-4M20 15H5l4 4"/></svg>', CK = '<i><svg class="i" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></i>';
-const nom = id => (CH[id] || ["Champion"])[0], face = id => `/icon/${id}`, por = (id, c = "") => `<img${c} src="${face(id)}" alt="${esc(nom(id))}" loading="lazy" draggable="false">`;
+// Un portrait qui manque (ni League, ni réseau, ni copie gardée) laisse sa place au nom, et revient tout seul.
+// Le nom déjà écrit à côté, un sort, un objet ou la photo d'un ami : une case vide. null : rien du tout.
+const ABS = new Set();
+let absT = 0, absD = 0, absN = 0;
+addEventListener("error", e => {
+  const u = e.target.nodeName === "IMG" && e.target.getAttribute("src") || "";
+  if (!/^\/(icon|tile|item|lol-game-data)\//.test(u) || ABS.has(u)) return;
+  ABS.add(u); absT ||= setTimeout(revoir, 31000);
+  clearTimeout(absD); absD = setTimeout(draw, 30);
+}, true);
+// Un seul essai à la fois, chacun son tour, de plus en plus espacés (deux minutes au plus) : s'il passe, on les redemande tous.
+async function revoir() {
+  if (document.hidden) return document.addEventListener("visibilitychange", revoir, { once: true });
+  const [u] = ABS;
+  ABS.delete(u); ABS.add(u);
+  if (await fetch(u).then(r => r.ok, () => false)) { absT = absN = 0; ABS.clear(); draw(); }
+  else absT = setTimeout(revoir, 31000 * Math.min(4, ++absN));
+}
+// Le nom écrit à la taille de l'image, sur deux lignes s'il y a une espace. w : la bande large de l'historique.
+function ecrit(n, w) {
+  if (n === null) return "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>`);
+  const l = n.length / 2, c = [...n.matchAll(/ /g)].map(m => m.index).sort((a, b) => Math.abs(a - l) - Math.abs(b - l))[0], t = c && !w ? [n.slice(0, c), n.slice(c + 1)] : [n];
+  const p = w ? 24 : Math.min(15.5, 130 / Math.max(1, ...t.map(x => x.length))), L = w || 60, H = w ? 72 : 60;
+  return "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${L}" height="${H}" viewBox="0 0 ${L} ${H}"><rect width="${L}" height="${H}" fill="#2a2429"/><g fill="#e6dbd0" font-family="Bahnschrift,Segoe UI" font-weight="600" font-size="${p}" style="font-stretch:condensed" ${w ? "" : `text-anchor="middle"`}>${t.map((x, i) => `<text x="${w ? 16 : 30}" y="${H / 2 + p * (.36 + 1.05 * (i - (t.length - 1) / 2))}">${esc(x)}</text>`).join("")}</g></svg>`);
+}
+const vue = (u, n, w) => ABS.has(u) ? ecrit(n, w) : u;
+const nom = id => (CH[id] || ["Champion"])[0], face = (id, n = nom(id)) => vue(`/icon/${id}`, n), por = (id, c = "", n) => `<img${c} src="${face(id, n)}" alt="${esc(nom(id))}" loading="lazy" draggable="false">`;
 // Les logos de Riot (rôles, runes) sont téléchargés par le programme. 1 : il est là, 0 : il manque.
 // Un logo qui manque laisse sa place au nom du rôle, ou à rien si le nom est déjà écrit à côté (texte = 0).
 const LOGO = {}, LOGOS = [...Object.values(ROLES).map(r => r[1]), "runes"];
@@ -844,12 +870,12 @@ function teinte(id) {
   if (!id) return NOIR;
   const c = CH[id] ||= ["Champion"];
   if (c[1]) return c[1];
-  moyenne(face(id)).then(m => { if (!m) return; c[1] = sombre(m); draw(); });
+  moyenne(`/icon/${id}`).then(m => { if (!m) return; c[1] = sombre(m); draw(); });
   return c[1] = NOIR;
 }
 const sombre = m => { const f = 17 / Math.max(1, (m[0] + m[1] + m[2]) / 3); return m.map(x => Math.round(Math.min(30, x * f))).join(" "); };
 // Le skin choisi pour un champion, son portrait et sa couleur. Sans choix : ceux d'origine.
-const monSkin = id => cfg.skins[id] || id * 1000, faceS = id => monSkin(id) % 1000 ? tuile(monSkin(id)) : face(id), TEINTES_S = {};
+const monSkin = id => cfg.skins[id] || id * 1000, faceS = id => monSkin(id) % 1000 ? vue(tuile(monSkin(id)), nom(id)) : face(id), TEINTES_S = {};
 function teinteS(id) {
   const s = monSkin(id);
   if (!(s % 1000)) return teinte(id);
@@ -894,7 +920,7 @@ function setFlash(i) {
 
 // ---------- Sorts ----------
 const SMITE = 11, FLASH = 4;
-const sort = id => spellList.find(s => s.id === id), sic = id => sort(id) ? `<img src="${esc(sort(id).icon)}" alt="">` : '<i class="vide"></i>', sn = id => id ? (sort(id) || {}).name || "" : "Celui de League";
+const sort = id => spellList.find(s => s.id === id), sic = id => sort(id) ? `<img src="${esc(vue(sort(id).icon, ""))}" alt="">` : '<i class="vide"></i>', sn = id => id ? (sort(id) || {}).name || "" : "Celui de League";
 // Ce qu'AFK Pick met sans choix de ta part : Saut éclair sur ta touche, Châtiment en jungle ; 0 : celui de League.
 function pair(key, id) {
   const own = cfg.spells[key + ":" + id];
@@ -909,7 +935,7 @@ const sps = (sp, open) => [0, 1].map(i => { const t = `${i ? "Deuxième" : "Prem
 const garde = (key, sp, x) => key === "JUNGLE" && sp[S.key] === SMITE && x !== SMITE && x !== sp[1 - S.key];
 const grilleSorts = (key, sp, aram = key === "FILL") => {
   const ok = s => aram ? ![SMITE, 12].includes(s.id) : ![32, 13].includes(s.id) && (key === "JUNGLE" || s.id !== SMITE);
-  return `<div class="grid">${spellList.filter(ok).map(s => { const g = garde(key, sp, s.id); return `<button data-s="${s.id}" ${g ? "disabled" : ""} class="${sp[S.key] === s.id ? "on" : ""}" title="${esc(s.name)}${g ? ", la jungle garde Châtiment" : ""}" aria-label="${esc(s.name)}"><img src="${esc(s.icon)}" alt=""></button>`; }).join("")}</div>`;
+  return `<div class="grid">${spellList.filter(ok).map(s => { const g = garde(key, sp, s.id); return `<button data-s="${s.id}" ${g ? "disabled" : ""} class="${sp[S.key] === s.id ? "on" : ""}" title="${esc(s.name)}${g ? ", la jungle garde Châtiment" : ""}" aria-label="${esc(s.name)}"><img src="${esc(vue(s.icon, ""))}" alt=""></button>`; }).join("")}</div>`;
 };
 // Choisir le sort de l'autre case échange les deux.
 function prendSort(key, id, sp, v) {
@@ -963,14 +989,14 @@ const recFor = (l, r) => l && (l.find(x => x.id === r.rec) || l[0]);
 function runeBtn(id, pos) {
   const r = runeFor(id), jeu = cfg.runes_on && !r.page && !r.name && pos ? recFor(recs(id, pos), r) : null;
   const n = !cfg.runes_on ? "Runes à la main" : r.page ? r.page.name : r.name || (jeu ? jeu.p[0][0] : "Runes du jeu");
-  if (jeu) return `<button class="ru ${S.menu === "ru" ? "op" : ""}" data-m="ru" title="Changer les runes"><img src="${esc(jeu.p[0][1])}" alt=""><span>${esc(n)}</span></button>`;
-  return `<button class="ru ${S.menu === "ru" ? "op" : ""}" data-m="ru" title="Changer les runes">${cfg.runes_on && r.page ? `<img src="${esc(r.page.icon)}" alt="">` : logo("runes")}<span>${esc(n)}</span></button>`;
+  if (jeu) return `<button class="ru ${S.menu === "ru" ? "op" : ""}" data-m="ru" title="Changer les runes"><img src="${esc(vue(jeu.p[0][1], null))}" alt=""><span>${esc(n)}</span></button>`;
+  return `<button class="ru ${S.menu === "ru" ? "op" : ""}" data-m="ru" title="Changer les runes">${cfg.runes_on && r.page ? `<img src="${esc(vue(r.page.icon, null))}" alt="">` : logo("runes")}<span>${esc(n)}</span></button>`;
 }
 function runeMenu(id, pos) {
-  const r = runeFor(id), on = cfg.runes_on, li = (pid, n, icon, sel) => `<button class="li ${sel ? "on" : ""}" data-u="${pid}">${icon ? `<img src="${esc(icon)}" alt="">` : logo("runes")}<span>${esc(n)}</span></button>`;
+  const r = runeFor(id), on = cfg.runes_on, li = (pid, n, icon, sel) => `<button class="li ${sel ? "on" : ""}" data-u="${pid}">${icon ? `<img src="${esc(vue(icon, null))}" alt="">` : logo("runes")}<span>${esc(n)}</span></button>`;
   const l = pos ? recs(id, pos) : [];
   if (!l || l.length) {
-    const vu = on && !r.page && !r.name ? recFor(l, r) : null, im = ([n, i], c = "") => `<img ${c} src="${esc(i)}" alt="" title="${esc(n)}">`;
+    const vu = on && !r.page && !r.name ? recFor(l, r) : null, im = ([n, i], c = "") => `<img ${c} src="${esc(vue(i, null))}" alt="" title="${esc(n)}">`;
     const jeu = (l || []).map(x => `<button data-rec="${esc(x.id)}" class="${x === vu ? "on" : ""}">${im(x.p[0], 'class="ks"')}<b>${esc(x.p[0][0])}</b><em>avec ${ARBRES[x.b] || "un autre arbre"}</em><span class="pr">${x.p.slice(1).map(p => im(p)).join("")}</span></button>`).join("");
     return `<div class="pop runes trio"><h3>Runes du jeu</h3><div class="rgs">${jeu}</div>${runePages && runePages.length ? `<h3>Tes pages</h3><div class="pgs">${runePages.map(p => li(p.id, p.name, p.icon, on && r.page === p)).join("")}</div>` : ""}</div>`;
   }
@@ -1085,7 +1111,7 @@ PAGES.play = () => {
   if (S.menu === "sp" && id) h += `<div class="pop spells ${S.key ? "k1" : ""}"><h3>Sorts de ${esc(n)}${cfg.spells[k + ":" + id] ? `<button data-do="def">Remettre par défaut</button>` : ""}</h3>${grilleSorts(k, sp)}<div class="fl"><span>Saut éclair pour tous les champions</span>${[0, 1].map(i => `<button data-fl="${i}" aria-pressed="${cfg.flash === "DF"[i]}" class="${cfg.flash === "DF"[i] ? "on" : ""}">${"DF"[i]}</button>`).join("")}</div></div>`;
   if (S.menu === "ru" && id) h += runeMenu(id);
   if (S.menu === "mode") { const m = modesOuverts(), cur = modeActuel(); h += `<div class="pop modes">${m.map(x => `<button class="li ${cur === x.id ? "on" : ""}" data-mo="${x.id}"><span>${esc(modeNom(x.id) || x.name)}</span></button>`).join("") || `<p class="vm">Tous les modes sont éteints dans les réglages.</p>`}</div>`; }
-  if (S.menu === "add") h += `<div class="adds"><h3>${ban ? "Ajouter un ban" : "Ajouter un champion"}</h3>${l.length + hz > 5 ? `<button class="fx" data-x aria-label="Fermer" title="Fermer">${XX}</button>` : ""}<input placeholder="Chercher un champion" aria-label="Chercher un champion" value="${esc(S.find)}"><div class="gr">${aAjouter().map(i => `<button data-add="${i}" data-key="a${i}" title="${esc(nom(i))}">${por(i)}<span>${esc(nom(i))}</span></button>`).join("")}</div></div>`;
+  if (S.menu === "add") h += `<div class="adds"><h3>${ban ? "Ajouter un ban" : "Ajouter un champion"}</h3>${l.length + hz > 5 ? `<button class="fx" data-x aria-label="Fermer" title="Fermer">${XX}</button>` : ""}<input placeholder="Chercher un champion" aria-label="Chercher un champion" value="${esc(S.find)}"><div class="gr">${aAjouter().map(i => `<button data-add="${i}" data-key="a${i}" title="${esc(nom(i))}">${por(i, "", "")}<span>${esc(nom(i))}</span></button>`).join("")}</div></div>`;
   return { c: (!auto ? "off" : "") + (ban && auto ? " ban" : "") + (S.menu === "add" ? " gt-on" : "") + (enFile() ? " file" : ""), k: fond, h: h + file() + whoM() };
 };
 // ---------- Skin choisi sur l'accueil ----------
@@ -1173,7 +1199,7 @@ function amisSoon() {
   }, Math.max(0, amisAt + 2000 - Date.now()));
 }
 async function fAct(o, quiet) { const r = await post("/api/f", JSON.stringify(o), quiet); if (r && !r.error) amisAt = 0; return r; }
-const av = i => `<img class="av" src="/lol-game-data/assets/v1/profile-icons/${i > 0 ? i : 29}.jpg" alt="" loading="lazy" draggable="false">`;
+const av = i => `<img class="av" src="${vue(`/lol-game-data/assets/v1/profile-icons/${i > 0 ? i : 29}.jpg`, "")}" alt="" loading="lazy" draggable="false">`;
 const dansGroupe = a => F.gr.some(m => m.p === a.p), plein = () => F.gr.length >= (F.max || 5), peutInviter = () => F.gr.length ? (F.chef || F.peut) && !plein() : true;
 const tri = l => l.sort((a, b) => a.s - b.s || a.n.localeCompare(b.n, "fr"));
 const VIDE = { dos: [], amis: [], gr: [], inv: [], rec: [], chef: true, peut: true };
@@ -1397,7 +1423,7 @@ function lame(p, k, en) {
   const me = p.me, { n, r, veut, t1, su, petit, dore } = textes(p, en);
   const w = en || me ? [] : G.cs.swaps.filter(w => w.cell === p.cell), sw = w.length > 0, open = S.menu === "ech" + p.cell;
   const on = open || w.some(x => x.state !== "AVAILABLE"), tag = sw ? "button" : "div";
-  return `<${tag} data-key="${en ? "e" : "a"}${p.cell}" class="lm ${en ? "en" : ""} ${p.champ ? p.locked ? "" : "pre" : "vid"} ${me ? "me" : ""} ${dore ? "tour" : ""}" style="top:${LY(k)}px" ${sw ? `data-ech="${p.cell}" aria-expanded="${open}"` : ""} title="${sw ? `Échanger avec ${esc(qui(p))}` : esc(n) + (n && !p.locked ? " (pas verrouillé)" : "")}"><span class="fd">${p.champ ? `<img class="fa" src="${tuile(me && p.locked && G.cs.skin ? G.cs.skin : p.champ * 1000)}" alt="">` : ""}</span><span class="tx2">${t1 ? `<b${petit ? ` class="lg"` : ""}>${veut ? "<i>Veut</i> " : ""}${esc(t1)}</b>` : ""}${su || ROLES[r] ? `<small${ROLES[r] ? ` title="${ROLES[r][0]}"` : ""}>${ri(r)}${su ? `<span>${esc(su)}</span>` : ""}</small>` : ""}</span>${sw ? `<i class="ex ${on ? "on" : ""}">${X2}</i>` : ""}</${tag}>`;
+  return `<${tag} data-key="${en ? "e" : "a"}${p.cell}" class="lm ${en ? "en" : ""} ${p.champ ? p.locked ? "" : "pre" : "vid"} ${me ? "me" : ""} ${dore ? "tour" : ""}" style="top:${LY(k)}px" ${sw ? `data-ech="${p.cell}" aria-expanded="${open}"` : ""} title="${sw ? `Échanger avec ${esc(qui(p))}` : esc(n) + (n && !p.locked ? " (pas verrouillé)" : "")}"><span class="fd">${p.champ ? `<img class="fa" src="${vue(tuile(me && p.locked && G.cs.skin ? G.cs.skin : p.champ * 1000), null)}" alt="">` : ""}</span><span class="tx2">${t1 ? `<b${petit ? ` class="lg"` : ""}>${veut ? "<i>Veut</i> " : ""}${esc(t1)}</b>` : ""}${su || ROLES[r] ? `<small${ROLES[r] ? ` title="${ROLES[r][0]}"` : ""}>${ri(r)}${su ? `<span>${esc(su)}</span>` : ""}</small>` : ""}</span>${sw ? `<i class="ex ${on ? "on" : ""}">${X2}</i>` : ""}</${tag}>`;
 }
 function bansHTML(k) {
   const b = G.cs.bans, l = b[k ? "enemy" : "ally"];
@@ -1450,7 +1476,7 @@ function skinsHTML(id, L, cur, vu) {
     const w = Math.max(96, Math.min(150, 860 / L.length)), sl = 24;
     h += `<div class="sks"><div style="width:${w * L.length + sl}px">${L.map((k, i) => {
       const on = k === s, p = `polygon(${i ? sl + "px 0" : "0 0"},100% 0,${i === L.length - 1 ? "100%" : `calc(100% - ${sl}px)`} 100%,0 100%)`;
-      return `<button class="sk ${on ? "on" : ""}" data-skin="${k.id}" title="${esc(skinNom(k, id))}" aria-label="${esc(skinNom(k, id))}" style="left:${i * w}px;width:${w + sl + (on ? 0 : -4)}px"><span style="clip-path:${p}"><span style="clip-path:${p}"><img src="${tuile(k.id)}" alt="" loading="lazy"></span></span></button>`;
+      return `<button class="sk ${on ? "on" : ""}" data-skin="${k.id}" title="${esc(skinNom(k, id))}" aria-label="${esc(skinNom(k, id))}" style="left:${i * w}px;width:${w + sl + (on ? 0 : -4)}px"><span style="clip-path:${p}"><span style="clip-path:${p}"><img src="${vue(tuile(k.id), null)}" alt="" loading="lazy"></span></span></button>`;
     }).join("")}</div></div>`;
   }
   return { h, s, chroma: !!v };
@@ -1594,7 +1620,7 @@ async function loadPlayers(id) {
 const skinDe = g => Math.floor(g.skin / 1000) === g.champ ? g.skin : g.champ * 1000;
 const resOf = g => g.remake ? "remake" : g.win ? "won" : "lost", tc = g => g.remake ? "r" : g.win ? "w" : "l";
 const signed = n => (n < 0 ? "−" : "+") + Math.abs(n), kd = p => `${p.k} / ${p.d} / ${p.a}`, mil = n => String(n).replace(/\B(?=(\d{3})+$)/g, "\u202f");
-const its = l => !l ? "<span></span>" : `<span class="its">${l.map(i => i ? `<img src="/item/${i}" alt="${esc(items[i] || "Objet")}" title="${esc(items[i] || "")}" loading="lazy" draggable="false">` : "<i></i>").join("")}</span>`;
+const its = l => !l ? "<span></span>" : `<span class="its">${l.map(i => i ? `<img src="${vue(`/item/${i}`, null)}" alt="${esc(items[i] || "Objet")}" title="${esc(items[i] || "")}" loading="lazy" draggable="false">` : "<i></i>").join("")}</span>`;
 const nt = (g, t = "Ta note") => g.grade ? `<span class="nt n${g.grade === "S+" ? "Sp" : esc(g.grade[0])}" title="${t}">${esc(g.grade[0])}${g.grade[1] ? `<sup>${g.grade[1] === "-" ? "−" : "+"}</sup>` : ""}</span>` : "<span></span>";
 // Une partie compte pour le jour où elle a commencé.
 const dayOf = g => { const d = new Date(g.at), z = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
@@ -1630,7 +1656,7 @@ function vs(g) {
   return `<div class="vs">${tet(A, true)}${tet(F, false)}${A.map((p, i) => cote(p, true) + cote(F[i], false)).join("")}</div>`;
 }
 const det = (g, on) => `<div class="det ${tc(g)}${on ? " on" : ""}" data-key="d${g.id}"><div>${vs(g)}</div></div>`;
-const ligne = g => `<button class="g ${tc(g)}" data-g="${g.id}" data-key="g${g.id}" aria-expanded="${g.id === S.game}"><img src="${tuile(skinDe(g))}" alt="${esc(nom(g.champ))}" loading="lazy" draggable="false"><b class="${resOf(g)}">${{ remake: "Remake", won: "Victoire", lost: "Défaite" }[resOf(g)]}</b><span class="q">${Math.round(g.duration / 60)} min</span><span class="q">${esc(modeOf(g))}</span>${its(g.items)}<span class="k">${kd(g)}</span><span class="cs">${g.cs} CS</span>${chez ? "" : `${nt(g)}<span class="lp${g.lp ? g.lp.delta < 0 ? " lpm" : " lpp" : ""}" ${g.lp ? `title="${esc(`${rankName(g.lp.after)}, ${g.lp.after.lp} LP après la partie`)}"` : ""}>${g.lp ? signed(g.lp.delta) + " LP" : ""}</span>`}</button>${g.id === S.game ? det(g, 1) : ""}`;
+const ligne = g => `<button class="g ${tc(g)}" data-g="${g.id}" data-key="g${g.id}" aria-expanded="${g.id === S.game}"><img src="${vue(tuile(skinDe(g)), nom(g.champ), 230)}" alt="${esc(nom(g.champ))}" loading="lazy" draggable="false"><b class="${resOf(g)}">${{ remake: "Remake", won: "Victoire", lost: "Défaite" }[resOf(g)]}</b><span class="q">${Math.round(g.duration / 60)} min</span><span class="q">${esc(modeOf(g))}</span>${its(g.items)}<span class="k">${kd(g)}</span><span class="cs">${g.cs} CS</span>${chez ? "" : `${nt(g)}<span class="lp${g.lp ? g.lp.delta < 0 ? " lpm" : " lpp" : ""}" ${g.lp ? `title="${esc(`${rankName(g.lp.after)}, ${g.lp.after.lp} LP après la partie`)}"` : ""}>${g.lp ? signed(g.lp.delta) + " LP" : ""}</span>`}</button>${g.id === S.game ? det(g, 1) : ""}`;
 PAGES.hist = () => {
   let h = nav();
   const k = "13 17 28";
@@ -1768,7 +1794,7 @@ function finHonneurs() {
 }
 function honneurs() {
   if (!H) return hAtt ? `<section class="hon"><h1>Fin de partie</h1><p>Un instant…</p></section>` : "";
-  const n = hReste(), carte = p => `<button class="hc ${H.done.includes(p.p) ? "on" : ""}" data-hn="${esc(p.p)}" data-key="h${esc(p.p)}" ${n < 1 || H.done.includes(p.p) ? "disabled" : ""}><img src="${tuile(p.c * 1000)}" alt="${esc(nom(p.c))}" draggable="false">${COEUR}${p.g ? `<i>${nt({ grade: p.g }, "Sa note")}</i>` : ""}<span><b>${esc(p.n || nom(p.c))}</b>${p.k == null ? "" : `<em>${kd(p)}</em>`}</span></button>`;
+  const n = hReste(), carte = p => `<button class="hc ${H.done.includes(p.p) ? "on" : ""}" data-hn="${esc(p.p)}" data-key="h${esc(p.p)}" ${n < 1 || H.done.includes(p.p) ? "disabled" : ""}><img src="${vue(tuile(p.c * 1000), nom(p.c))}" alt="${esc(nom(p.c))}" draggable="false">${COEUR}${p.g ? `<i>${nt({ grade: p.g }, "Sa note")}</i>` : ""}<span><b>${esc(p.n || nom(p.c))}</b>${p.k == null ? "" : `<em>${kd(p)}</em>`}</span></button>`;
   const rang = (l, t, c) => l.length ? `<h3 class="${c}">${t}</h3><div class="hr">${l.map(carte).join("")}</div>` : "";
   return `<section class="hon"><h1>Qui mérite un honneur ?</h1><p>${n < 1 ? "C'est envoyé." : `Il te reste ${pls(n, "vote")}.`}</p>${rang(H.ally, "Ton équipe", "")}${rang(H.foe, "Équipe adverse", "en")}<div class="hf"><button class="b2" data-do="honfin" ${n < 1 ? "disabled" : ""}>${H.done.length ? "Terminer" : "Passer"}</button><span>Les votes gardés servent à la partie suivante.</span></div></section>`;
 }

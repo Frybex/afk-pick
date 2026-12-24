@@ -643,7 +643,7 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
             let id = p["/icon/".len()..].split('.').next().and_then(|x| x.parse::<i64>().ok());
             match id.and_then(|id| crate::images::champion_icon(id, lcu)) {
                 Some(img) => send_static(out, rq, &img.bytes, img.ctype, &img.etag),
-                None => write_resp(out, 404, "text/plain", &[], "", rq.close),
+                None => write_resp(out, 404, "text/plain", &[], "Cache-Control:no-store\r\n", rq.close),
             }
         }
         // Illustrations : /splash/ID, /tile/ID, /chroma/ID (numéros de skin) et /item/ID.
@@ -657,14 +657,14 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
             });
             match found {
                 Some(img) => send_static(out, rq, &img.bytes, img.ctype, &img.etag),
-                None => write_resp(out, 404, "text/plain", &[], "", rq.close),
+                None => write_resp(out, 404, "text/plain", &[], "Cache-Control:no-store\r\n", rq.close),
             }
         }
         ("GET", p) if p.starts_with("/lol-game-data/assets/") => {
             let safe = p.bytes().all(|c| c.is_ascii_alphanumeric() || b"/_-.".contains(&c)) && !p.contains("..");
             match safe.then(|| crate::images::game_asset(p, lcu)).flatten() {
                 Some(img) => send_static(out, rq, &img.bytes, img.ctype, &img.etag),
-                None => write_resp(out, 404, "text/plain", &[], "", rq.close),
+                None => write_resp(out, 404, "text/plain", &[], "Cache-Control:no-store\r\n", rq.close),
             }
         }
 
