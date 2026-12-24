@@ -61,6 +61,41 @@ qui ne vient pas de l'auteur.
 Tu préfères décider ? Éteins « Installer les mises à jour automatiquement » dans les réglages (la roue crantée) :
 AFK Pick ne cherche alors plus rien tout seul, et le bouton « Chercher une mise à jour » reste là.
 
+## Désinstaller
+
+1. Dans les réglages (la roue crantée), éteins « Lancer AFK Pick au démarrage du PC » et « Ouvrir AFK Pick quand League se lance »,
+   si tu les avais allumés.
+2. Clic droit sur l'icône du trône près de l'horloge, puis **Quitter**.
+3. Supprime le dossier d'installation (`%LOCALAPPDATA%\Programs\AFK Pick`, sauf si tu en as choisi un autre)
+   et les raccourcis « AFK Pick » du menu Démarrer et du bureau.
+4. Pour effacer aussi tes réglages et les images gardées : supprime `%APPDATA%\AFK Pick` et `%LOCALAPPDATA%\AFK Pick`.
+   Les images que tu as enregistrées restent dans ton dossier Images, sous « AFK Pick ».
+
+## Confidentialité
+
+AFK Pick n'a ni compte, ni publicité, ni statistiques, et n'envoie rien à son auteur. Il parle au client League et au
+Riot Client installés sur ton PC, et se connecte à deux services sur Internet :
+
+- `raw.communitydragon.org`, pour télécharger les noms, les images, les logos de rôles et les sons du jeu ;
+- `github.com`, pour chercher et télécharger les mises à jour (la recherche automatique s'éteint dans les réglages).
+  GitHub envoie les fichiers depuis son adresse `release-assets.githubusercontent.com`.
+
+« Signaler un bug » ouvre une page de GitHub dans ton navigateur, avec le numéro de version d'AFK Pick déjà rempli.
+
+Comme tout site, ces services voient ton adresse IP. Voir la [politique de confidentialité de GitHub](https://docs.github.com/fr/site-policy/privacy-policies/github-general-privacy-statement).
+
+## Code signing policy
+
+Le `.exe` n'a pas encore de signature Windows. Une candidature au programme gratuit de
+[SignPath Foundation](https://signpath.org/) pour les projets open source est en préparation : rien n'est accordé à ce jour.
+
+Si la candidature est acceptée, voici ce qui s'appliquera :
+
+> Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)
+
+- Auteur, relecteur et responsable des signatures : [Frybex](https://github.com/Frybex)
+- Confidentialité : voir ci-dessus
+
 ## Un bug, une idée ?
 
 [Signale un bug](https://github.com/Frybex/afk-pick/issues/new?template=bug.yml) ou [propose une idée](https://github.com/Frybex/afk-pick/issues/new/choose).
@@ -87,4 +122,6 @@ cargo test --release
 cargo build --release          # target\release\afk-pick.exe (lance-le avec --here pour sauter l'installation)
 ```
 
-Les polices Inter, Cinzel et Barlow Condensed (`assets/*.woff2`) sont sous licence SIL Open Font License 1.1, voir `assets/INTER-OFL.txt`, `assets/CINZEL-OFL.txt` et `assets/BARLOW-OFL.txt`. Les logos des rôles sont ceux du jeu (copie publique de CommunityDragon), rangés dans le programme. Aucun son n'est fourni : ils sont téléchargés une fois depuis cette même copie publique des fichiers du jeu, et appartiennent à Riot Games.
+Les polices Inter, Cinzel et Barlow Condensed (`assets/*.woff2`) sont sous licence SIL Open Font License 1.1, voir `assets/INTER-OFL.txt`, `assets/CINZEL-OFL.txt` et `assets/BARLOW-OFL.txt`. Les icônes de l'engrenage et du dossier viennent de [Lucide](https://lucide.dev) (licence ISC, voir `assets/LUCIDE-ISC.txt`).
+
+Aucune image, aucun logo et aucun son de Riot Games n'est rangé dans le programme. Les logos des rôles, les images et les sons du jeu viennent du client League ou de sa copie publique, CommunityDragon. Ils sont téléchargés à l'usage, gardés sur ton PC, et appartiennent à Riot Games. Sans réseau, AFK Pick montre ses propres dessins à la place des logos de rôles.

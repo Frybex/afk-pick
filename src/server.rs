@@ -622,9 +622,13 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
         // ---- Images optimisées (WIC + cache RAM/disque + ETag) ----
         ("GET", p) if p.starts_with("/role/") => {
             let name = p["/role/".len()..].trim_end_matches(".svg");
-            match crate::images::role_svg(name) {
-                Some(svg) => send_static(out, rq, svg, "image/svg+xml", EMBEDDED),
+            match crate::images::role_drawing(name) {
                 None => write_resp(out, 404, "text/plain", &[], "", rq.close),
+                Some(drawing) => match crate::images::role_icon(name) {
+                    Some(img) => send_static(out, rq, &img.bytes, img.ctype, &img.etag),
+                    // Pas gardé par la page : le vrai logo revient avec le réseau.
+                    None => write_resp(out, 200, "image/svg+xml", drawing.as_bytes(), "Cache-Control:no-store\r\n", rq.close),
+                },
             }
         }
         ("GET", p) if p.starts_with("/icon/") => {
