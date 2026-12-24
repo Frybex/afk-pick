@@ -359,8 +359,8 @@ pub struct Inner {
     pub queue: String,
     /// Identifiant de ce mode (0 hors salon), pour cocher le bon dans le menu des modes.
     pub queue_id: i64,
-    /// Secondes passées en file et temps estimé, pendant la recherche.
-    pub queue_time: Option<(f64, f64)>,
+    /// Début de la file et temps estimé (secondes), pendant la recherche. Le début, pas la durée : elle vieillirait ici.
+    pub queue_time: Option<(std::time::Instant, f64)>,
     /// Pendant la sélection : les équipes, les bans et les échanges (voir `bot::cs_view`).
     pub cs: Option<Value>,
     /// Tu as pris la main pendant cette sélection : pour le ban, pour le choix.
@@ -595,7 +595,7 @@ impl Shared {
             s.queue_id,
             s.lobby_roles.as_ref(),
             s.leader.as_deref(),
-            s.queue_time,
+            s.queue_time.map(|(since, estimate)| (since.elapsed().as_secs_f64(), estimate)),
             s.cs.as_ref(),
             s.champions_rev,
             hv,
@@ -758,11 +758,16 @@ mod tests {
         // Seul le chrono de file a bougé : quelques octets, sans l'état ni les réglages.
         {
             let mut s = sh.lock();
-            s.queue_time = Some((3.0, 60.0));
+            s.queue_time = Some((std::time::Instant::now() - Duration::from_secs(3), 60.0));
             s.state_rev += 1;
         }
         let delta = sh.state_binary(rev, cfg_rev, 0).unwrap();
         assert_eq!(delta[0], 0x02);
+        // Un état renvoyé plus tard pour autre chose (un ami se connecte) donne le temps du moment, pas celui d'avant.
+        assert_eq!(delta[delta.len() - 2], 3);
+        std::thread::sleep(Duration::from_millis(1100));
+        let later = sh.state_binary(rev, cfg_rev, 0).unwrap();
+        assert_eq!(later[later.len() - 2], 4);
         assert!(delta.len() <= 8, "{} octets", delta.len());
         // Le statut change : l'état revient, pas les réglages.
         sh.set_status("En file");

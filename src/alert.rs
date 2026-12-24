@@ -89,12 +89,19 @@ pub fn set_volume(volume: u8) {
 }
 
 /// Télécharge d'avance les sons qui manquent : en pleine sélection, ils arriveraient en retard.
+/// Launcher affiché : seul le son de rappel (`YOUR_PICK`, ~100 Ko) sert ; les 22 autres ne sont
+/// téléchargés que si « Cacher le launcher LoL » est activé (économie de 1,25 Mo et 22 requêtes).
 pub fn prepare() {
-    std::thread::spawn(|| {
+    let _ = std::thread::Builder::new().stack_size(128 * 1024).spawn(|| {
         let Some((sh, _)) = CTX.get() else { return };
         // Le rappel d'avant la 1.2 : un seul son, converti par la page.
         let _ = std::fs::remove_file(sh.file("rappel.wav"));
-        EVENTS.iter().map(|e| e.1).chain(OTHERS).for_each(|name| drop(game_sound(sh, name)));
+        let all = sh.lock().config.hide_league;
+        if all {
+            EVENTS.iter().map(|e| e.1).chain(OTHERS).for_each(|name| drop(game_sound(sh, name)));
+        } else {
+            let _ = game_sound(sh, YOUR_PICK);
+        }
     });
 }
 

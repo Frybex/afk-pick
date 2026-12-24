@@ -374,8 +374,11 @@ pub struct Bot {
     /// Caches valables toute la durée d'une sélection (évite 2 appels LCU par seconde).
     cs_pickable: Option<HashSet<i64>>,
     cs_bannable: Option<HashSet<i64>>,
-    /// Session déjà lue pour la partie en cours (évite de relire 30 Ko toutes les 2 s pendant 30 min).
-    in_game_session_done: bool,
+    /// Session déjà lue pour la phase en cours (évite de relire 30 Ko pendant toute la partie ou sélection).
+    phase_session_done: bool,
+    /// Dernière lecture de `/lol-matchmaking/v1/search` (la page compte elle-même les secondes).
+    search_at: Option<Instant>,
+    search_cached: Option<(Instant, f64)>,
 }
 
 impl Bot {
@@ -685,9 +688,9 @@ impl Bot {
                 self.lobby_done = None;
             }
             self.found = None;
-            if !in_game_now {
-                self.in_game_session_done = false;
-            }
+            self.phase_session_done = false;
+            self.search_at = None;
+            self.search_cached = None;
             sh.lock().lobby_roles = None;
             // Fenêtre réduite pendant la partie ; à la fin, elle revient sur l'historique de cette partie.
             let in_game = |p: &str| matches!(p, "GameStart" | "InProgress" | "Reconnect");
@@ -747,14 +750,14 @@ impl Bot {
             return self.ready_check(api, sh, sh.config().0.accept);
         }
 
-        // Lecture unique de /lol-gameflow/v1/session (partagée entre queue_info et history::Tracker,
-        // et sautée pendant InProgress une fois lue → économise ~54 Mo par partie !).
-        let need_session = matches!(phase.as_str(), "Lobby" | "Matchmaking" | "ChampSelect")
-            || (in_game_now && !self.in_game_session_done);
+        // Lecture unique de /lol-gameflow/v1/session par phase (partagée entre queue_info et history::Tracker,
+        // et jamais relue en boucle pendant InProgress ou ChampSelect → économise ~54 Mo par partie).
+        let need_session = matches!(phase.as_str(), "Lobby" | "Matchmaking")
+            || ((in_game_now || phase == "ChampSelect") && !self.phase_session_done);
         let session = if need_session {
             let s = soft(api.get("/lol-gameflow/v1/session"))?;
-            if in_game_now && s.is_some() {
-                self.in_game_session_done = true;
+            if (in_game_now || phase == "ChampSelect") && s.is_some() {
+                self.phase_session_done = true;
             }
             s
         } else {
@@ -824,9 +827,18 @@ impl Bot {
             self.lobby_queue = qid;
         }
         let time = if phase == "Matchmaking" {
-            api.get("/lol-matchmaking/v1/search")?.and_then(|s| {
-                Some((s["timeInQueue"].as_f64()?, s["estimatedQueueTime"].as_f64().unwrap_or(0.0)))
-            })
+            // La page incrémente elle-même le chrono : on ne relit `/lol-matchmaking/v1/search`
+            // qu'à l'entrée en file puis toutes les 25 s (ou sans WebSocket).
+            let need = !api.live() || self.search_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(25));
+            if need {
+                self.search_cached = api.get("/lol-matchmaking/v1/search")?.and_then(|s| {
+                    let spent = Duration::try_from_secs_f64(s["timeInQueue"].as_f64()?).ok()?;
+                    let now = Instant::now();
+                    Some((now.checked_sub(spent).unwrap_or(now), s["estimatedQueueTime"].as_f64().unwrap_or(0.0)))
+                });
+                self.search_at = Some(Instant::now());
+            }
+            self.search_cached
         } else {
             None
         };
@@ -848,7 +860,8 @@ impl Bot {
             }
             let same_qt = match (s.queue_time, time) {
                 (None, None) => true,
-                (Some((a1, b1)), Some((a2, b2))) => (a1 as u64) == (a2 as u64) && (b1 as u64) == (b2 as u64),
+                // Le client arrondit : un écart d'une seconde n'est pas un changement.
+                (Some((a, x)), Some((b, y))) => a.max(b) - a.min(b) < Duration::from_millis(1500) && x as u64 == y as u64,
                 _ => false,
             };
             if !same_qt {
@@ -2477,7 +2490,7 @@ mod tests {
     fn partie_acceptee_meme_si_la_session_repond_500() {
         let (api, sh) = broken("ReadyCheck", true);
         // Restes de la file : la page doit les voir disparaître.
-        (sh.lock().queue_time, sh.lock().leader) = (Some((12.0, 60.0)), Some("Ami".into()));
+        (sh.lock().queue_time, sh.lock().leader) = (Some((Instant::now(), 60.0)), Some("Ami".into()));
         let mut bot = Bot::default();
         bot.tick(&api, &sh).unwrap();
         assert_eq!(api.count("/accept"), 1);

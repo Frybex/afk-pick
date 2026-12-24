@@ -38,7 +38,7 @@ static WAITING: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Le client ne répond pas depuis ce temps-là : League a peut-être quelque chose à dire, on le montre.
 const GIVE_UP: Duration = Duration::from_secs(60);
-const APPLY: u32 = WM_APP + 1;
+pub const APPLY: u32 = WM_APP + 20;
 const STYLES: isize = (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) as isize;
 
 /// League tourne-t-il sans fenêtre, exprès ? (Son absence ne veut alors pas dire qu'il est fermé.)
@@ -236,39 +236,40 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, event: u32, w: HWND, object
     }
 }
 
-/// Le fil des écoutes : ne se réveille que si Windows crée une fenêtre, et seulement si l'option sert.
-pub fn run(sh: Arc<Shared>, lcu: Arc<Lcu>) {
+/// Écoute des fenêtres de League sur le fil Win32 courant (partage sa boucle avec la fenêtre : zéro fil en plus).
+pub struct Hook(HWINEVENTHOOK);
+
+pub fn init_on_current_thread(sh: Arc<Shared>, lcu: Arc<Lcu>) -> Hook {
     let _ = CTX.set(Ctx { sh, lcu });
-    // SAFETY: le fil qui pose les écoutes lit ses messages jusqu'à la fin du programme.
-    unsafe {
-        let mut msg: MSG = std::mem::zeroed();
-        // Crée la file de messages avant de donner l'adresse du fil.
-        PeekMessageW(&mut msg, null_mut(), WM_USER, WM_USER, PM_NOREMOVE);
-        THREAD.store(GetCurrentThreadId(), Ordering::Relaxed);
-        let mut hook: HWINEVENTHOOK = null_mut();
-        let mut first = true;
-        loop {
-            if std::mem::take(&mut first) || (msg.hwnd.is_null() && msg.message == APPLY) {
-                if on() {
-                    if hook.is_null() {
-                        hook = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, null_mut(), Some(on_event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
-                    }
-                    let open = windows();
-                    open.iter().for_each(|w| conceal(*w));
-                    if !open.is_empty() {
-                        close();
-                    }
-                } else if !hook.is_null() {
-                    UnhookWinEvent(hook);
-                    hook = null_mut();
-                    windows().into_iter().for_each(reveal);
-                    std::thread::spawn(open);
+    THREAD.store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed);
+    Hook(null_mut())
+}
+
+impl Hook {
+    pub fn apply(&mut self) {
+        unsafe {
+            if on() {
+                if self.0.is_null() {
+                    self.0 = SetWinEventHook(
+                        EVENT_OBJECT_CREATE,
+                        EVENT_OBJECT_SHOW,
+                        null_mut(),
+                        Some(on_event),
+                        0,
+                        0,
+                        WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+                    );
                 }
-            } else {
-                DispatchMessageW(&msg);
-            }
-            if GetMessageW(&mut msg, null_mut(), 0, 0) <= 0 {
-                return;
+                let open = windows();
+                open.iter().for_each(|w| conceal(*w));
+                if !open.is_empty() {
+                    close();
+                }
+            } else if !self.0.is_null() {
+                UnhookWinEvent(self.0);
+                self.0 = null_mut();
+                windows().into_iter().for_each(reveal);
+                std::thread::spawn(open);
             }
         }
     }

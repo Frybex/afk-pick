@@ -83,6 +83,10 @@ fn main() {
     journal::start(config.parent().unwrap_or(&dir));
     let shared = Arc::new(state::Shared::new(config));
     let lcu = Arc::new(lcu::Lcu::new());
+    // Serveur HTTP lancé tout de suite : la fenêtre charge la page sans attendre le registre ni le disque.
+    server::spawn(server, shared.clone(), lcu.clone());
+    // Mode EcoQoS Windows : le processus en arrière-plan utilise les cœurs basse consommation.
+    mem::enable_eco_qos();
     alert::init(shared.clone(), lcu.clone());
     app::resize(shared.config().0.window);
 
@@ -93,10 +97,17 @@ fn main() {
         shared.log("Installé : tape « AFK Pick » dans Windows pour le rouvrir");
     }
     // Copie de test (--here) : on ne touche pas au démarrage de Windows de la vraie copie.
-    let guard = (!has("--here")).then(|| {
-        autostart::refresh(shared.config().0.with_league);
-        watch::start()
-    });
+    let here = has("--here");
+    let guard = (!here).then(watch::start);
+    if !here {
+        let wl = shared.config().0.with_league;
+        let _ = std::thread::Builder::new().stack_size(128 * 1024).spawn(move || {
+            autostart::refresh(wl);
+            update::cleanup();
+        });
+    } else {
+        update::cleanup();
+    }
     // « Ouvrir League quand AFK Pick se lance » (pas après une mise à jour ou l'installation).
     if shared.config().0.launch_league && !has("--updated") && !has("--installed") && !lcu::league_running() {
         match riot::launch_league() {
@@ -104,24 +115,17 @@ fn main() {
             Err(e) => shared.log(e),
         }
     }
-    update::cleanup();
     update::spawn(shared.clone());
-    server::spawn(server, shared.clone(), lcu.clone());
     {
         let shared = shared.clone();
-        std::thread::spawn(move || bot::preload_names(&shared));
+        let _ = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || bot::preload_names(&shared));
     }
     {
         let (shared, lcu) = (shared.clone(), lcu.clone());
-        std::thread::spawn(move || bot::run(&lcu, &shared, guard));
+        let _ = std::thread::Builder::new().stack_size(512 * 1024).spawn(move || bot::run(&lcu, &shared, guard));
     }
     history::spawn(shared.clone(), lcu.clone());
-    std::thread::spawn(tray::run);
-    {
-        let (shared, lcu) = (shared.clone(), lcu.clone());
-        std::thread::spawn(move || hide::run(shared, lcu));
-    }
-    app::run(has("--show") || (!has("--no-browser") && !has("--updated")));
+    app::run(has("--show") || (!has("--no-browser") && !has("--updated")), Some((shared, lcu)));
 }
 
 /// Réglages dans %APPDATA%\AFK Pick, pas à côté du .exe (souvent posé sur le bureau).

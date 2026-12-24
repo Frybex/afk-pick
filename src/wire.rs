@@ -1026,6 +1026,143 @@ pub fn encode_game(v: &Value) -> Vec<u8> {
     buf
 }
 
+/// Amis, dossiers, groupe et invitations en binaire pour `GET /api/f` (~5,5× plus léger que JSON).
+pub fn encode_social(v: &Value) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(512);
+    let fl = ((v["peut"] != false) as u8) | (((v["chef"] != false) as u8) << 1);
+    buf.push(fl);
+    buf.push(v["max"].as_u64().unwrap_or(0).min(255) as u8);
+
+    let dos = v["dos"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    put_uleb(&mut buf, dos.len() as u64);
+    for d in dos {
+        put_uleb(&mut buf, d["id"].as_i64().unwrap_or(0).max(0) as u64);
+        buf.push((d["fix"] == true) as u8);
+        put_str(&mut buf, d["n"].as_str().unwrap_or(""));
+    }
+
+    let amis = v["amis"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    put_uleb(&mut buf, amis.len() as u64);
+    for a in amis {
+        put_str(&mut buf, a["id"].as_str().unwrap_or(""));
+        put_uuid_or_str(&mut buf, a["p"].as_str().unwrap_or(""));
+        put_str(&mut buf, a["n"].as_str().unwrap_or(""));
+        put_str(&mut buf, a["t"].as_str().unwrap_or(""));
+        put_uleb(&mut buf, a["i"].as_i64().unwrap_or(0).max(0) as u64);
+        buf.push(a["s"].as_u64().unwrap_or(5).min(255) as u8);
+        put_uleb(&mut buf, a["d"].as_i64().unwrap_or(0).max(0) as u64);
+    }
+
+    let gr = v["gr"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    put_uleb(&mut buf, gr.len() as u64);
+    for m in gr {
+        put_uuid_or_str(&mut buf, m["p"].as_str().unwrap_or(""));
+        put_str(&mut buf, m["n"].as_str().unwrap_or(""));
+        put_uleb(&mut buf, m["i"].as_i64().unwrap_or(0).max(0) as u64);
+        buf.push((m["me"] == true) as u8);
+    }
+
+    let inv = v["inv"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    put_uleb(&mut buf, inv.len() as u64);
+    for p in inv {
+        put_uuid_or_str(&mut buf, p.as_str().unwrap_or(""));
+    }
+
+    let rec = v["rec"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    put_uleb(&mut buf, rec.len() as u64);
+    for r in rec {
+        put_str(&mut buf, r["id"].as_str().unwrap_or(""));
+        put_str(&mut buf, r["n"].as_str().unwrap_or(""));
+        put_uleb(&mut buf, r["i"].as_i64().unwrap_or(0).max(0) as u64);
+        put_uleb(&mut buf, r["q"].as_i64().unwrap_or(0).max(0) as u64);
+    }
+    buf
+}
+
+/// Noms des objets en binaire pour `GET /api/i`.
+pub fn encode_items(items: &[(i64, String)]) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(items.len() * 18 + 4);
+    put_uleb(&mut buf, items.len() as u64);
+    for (id, name) in items {
+        put_uleb(&mut buf, (*id).max(0) as u64);
+        put_str(&mut buf, name);
+    }
+    buf
+}
+
+/// Postes conseillés par champion en binaire pour `GET /api/ro` (~70× plus léger que JSON : 1 octet de masque par champion).
+pub fn encode_positions(v: &Value) -> Vec<u8> {
+    let Some(map) = v.as_object() else { return vec![0] };
+    let mut entries: Vec<(u64, u8)> = Vec::with_capacity(map.len());
+    for (k, val) in map {
+        let Ok(id) = k.parse::<u64>() else { continue };
+        let mut mask = 0u8;
+        for p in val["recommendedPositions"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            if let Some(i) = ROLES.iter().position(|r| *r == p) {
+                mask |= 1 << i;
+            }
+        }
+        if mask != 0 {
+            entries.push((id, mask));
+        }
+    }
+    let mut buf = Vec::with_capacity(entries.len() * 3 + 4);
+    put_uleb(&mut buf, entries.len() as u64);
+    for (id, mask) in entries {
+        put_uleb(&mut buf, id);
+        buf.push(mask);
+    }
+    buf
+}
+
+/// Skins et chromas d'un champion en binaire pour `GET /api/k`.
+pub fn encode_skins(list: &[Value]) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(list.len() * 24 + 4);
+    put_uleb(&mut buf, list.len() as u64);
+    for s in list {
+        put_uleb(&mut buf, s["id"].as_i64().unwrap_or(0).max(0) as u64);
+        put_str(&mut buf, s["n"].as_str().unwrap_or(""));
+        let chromas = s["c"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        put_uleb(&mut buf, chromas.len() as u64);
+        for c in chromas {
+            put_uleb(&mut buf, c["id"].as_i64().unwrap_or(0).max(0) as u64);
+            put_str(&mut buf, c["n"].as_str().unwrap_or(""));
+            let cols = c["k"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            buf.push(cols.len().min(4) as u8);
+            for col in cols.iter().take(4) {
+                put_str(&mut buf, col.as_str().unwrap_or(""));
+            }
+        }
+    }
+    buf
+}
+
+/// Propositions de runes du jeu en binaire pour `GET /api/rg` (préfixe commun supprimé).
+pub fn encode_rec_runes(list: &[Value]) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(256);
+    let take = list.len().min(3);
+    buf.push(take as u8);
+    for r in list.iter().take(take) {
+        put_str(&mut buf, r["recommendationId"].as_str().unwrap_or(""));
+        put_uleb(&mut buf, r["primaryPerkStyleId"].as_i64().unwrap_or(0).max(0) as u64);
+        put_uleb(&mut buf, r["secondaryPerkStyleId"].as_i64().unwrap_or(0).max(0) as u64);
+        let perks = r["perks"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let np = perks.len().min(6);
+        buf.push(np as u8);
+        for p in perks.iter().take(np) {
+            put_str(&mut buf, p["name"].as_str().unwrap_or(""));
+            let icon = p["iconPath"].as_str().unwrap_or("");
+            if let Some(rest) = icon.strip_prefix(RUNE_PREFIX) {
+                put_str(&mut buf, rest);
+            } else {
+                let prefixed = format!("!{icon}");
+                put_str(&mut buf, &prefixed);
+            }
+        }
+    }
+    buf
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1164,5 +1301,19 @@ mod tests {
         // Les parties personnalisées portent le numéro 0.
         assert!(apply_config_patch(&mut c, &[0x08, 0, 1]).is_some());
         assert!(Config::parse(&c.to_json()).hidden_modes.contains(&0));
+    }
+
+    #[test]
+    fn nouveaux_encodeurs_binaires_compacts() {
+        use serde_json::json;
+        let soc = json!({
+            "dos": [{"id": 0, "n": "Général", "fix": true}],
+            "amis": [{"id": "a@x", "p": "0a1b2c3d-4e5f-5a6b-8c7d-9e0f1a2b3c4d", "n": "Léa", "t": "EUW", "i": 29, "s": 0, "d": 0}],
+            "gr": [], "max": 5, "peut": true, "chef": true, "inv": [], "rec": []
+        });
+        assert!(encode_social(&soc).len() * 2 < soc.to_string().len());
+        let pos = json!({"64": {"recommendedPositions": ["JUNGLE", "TOP"]}, "103": {"recommendedPositions": ["MIDDLE"]}});
+        assert_eq!(encode_positions(&pos).len(), 5);
+        assert!(encode_items(&[(3078, "Force de la trinité".into())]).len() < 30);
     }
 }

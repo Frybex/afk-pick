@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AFK Pick</title>
-<link rel="icon" href="/logo.png">
+<link rel="icon" href="/logo.svg">
 <style>
 @font-face{font-family:Barlow;src:url(/barlow7.woff2);font-weight:700}
 @font-face{font-family:Barlow;src:url(/barlow8.woff2);font-weight:800}
@@ -85,12 +85,12 @@ img[src^="/icon/"]{object-view-box:inset(7%)}
 .go.q{color:#fbf3ea;background:linear-gradient(180deg,rgb(255 255 255/.24),rgb(255 255 255/.12));box-shadow:inset 0 1px 0 rgb(255 255 255/.25),0 8px 20px rgb(0 0 0/.35)}.go.q:hover{background:linear-gradient(180deg,rgb(255 255 255/.32),rgb(255 255 255/.19))}
 .mode{left:388px;bottom:73px;height:44px;display:flex;align-items:center;font-size:19px;font-weight:600;text-shadow:0 1px 8px rgb(0 0 0/.7)}
 button.mode{color:#d3c7bd}button.mode:hover,button.mode.op{color:#fff}
-/* Automatique */
+/* Automatique : le titre reste en bas, on ouvre et on ferme au même endroit. */
 .auto{right:44px;bottom:44px;width:304px;border-radius:18px;overflow:hidden;background:linear-gradient(180deg,color-mix(in srgb,rgb(var(--k)) 86%,#fff),color-mix(in srgb,rgb(var(--k)) 94%,#fff));box-shadow:inset 0 1px 0 rgb(255 255 255/.2),0 18px 36px rgb(0 0 0/.5)}
 .auto .ah{width:100%;height:50px;padding:0 18px 0 20px;display:flex;align-items:center;gap:10px;text-align:left}.auto .ah:hover{background:rgb(255 255 255/.06)}
 .auto h2{font:600 19px/1 Cinzel;color:#f1cf8c}.auto .ac{margin-left:auto;font:600 17px/1 Inter;font-variant-numeric:tabular-nums;color:#bdb2a9;opacity:0;transition:opacity .16s ease-out}.auto .ac.on{color:#5fe0d2}.auto.min .ac{opacity:1}
 .auto .ah svg.i{color:#d3c7bd;flex:none;transition:transform .16s ease-out}.auto.min .ah svg.i{transform:rotate(180deg)}
-.auto .ab{display:grid;grid-template-rows:1fr;transition:grid-template-rows .16s ease-out}.auto.min .ab{grid-template-rows:0fr}.auto .ab>div{overflow:hidden;min-height:0;padding:0 18px 10px 20px;transition:padding .16s ease-out}.auto.min .ab>div{padding-bottom:0}
+.auto .ab{display:grid;grid-template-rows:1fr;transition:grid-template-rows .16s ease-out}.auto.min .ab{grid-template-rows:0fr}.auto .ab>div{overflow:hidden;min-height:0;padding:10px 18px 0 20px;transition:padding .16s ease-out}.auto.min .ab>div{padding-top:0}
 .auto .ab button{width:100%;height:44px;display:flex;align-items:center;justify-content:space-between;font-size:18px;font-weight:600}
 .auto .ab button[aria-checked=false]{color:#bdb2a9}
 .tg{position:relative;width:54px;height:30px;border-radius:15px;flex:none;background:linear-gradient(#0b0b0e,#2b2a2f);box-shadow:inset 0 2px 5px rgb(0 0 0/.6),0 1px 0 rgb(255 255 255/.14)}
@@ -230,17 +230,17 @@ button.mode{color:#d3c7bd}button.mode:hover,button.mode.op{color:#fff}
 /* ---------- Sélection ---------- */
 #w.sel .bg{left:0;top:0;transition:filter .18s}#w.sel.ch-on .bg{filter:brightness(.2) saturate(.6) blur(6px)}
 #w.sel .sh{inset:0;width:auto;height:auto;transform:none;background:linear-gradient(0deg,rgb(var(--k)) 90px,rgb(var(--k)/.85) 260px,rgb(var(--k)/0) 520px),linear-gradient(180deg,rgb(var(--k)/.92) 60px,rgb(var(--k)/.5) 130px,rgb(var(--k)/0) 230px),linear-gradient(90deg,rgb(var(--k)/.94) 180px,rgb(var(--k)/.5) 400px,rgb(var(--k)/0) 620px),linear-gradient(270deg,rgb(var(--k)/.94) 120px,rgb(var(--k)/.5) 330px,rgb(var(--k)/0) 540px)}
-.haut{left:0;right:0;top:0;height:54px;display:flex;align-items:center;padding:0 18px 0 28px;gap:6px;z-index:6}
-.haut .logo{width:28px;height:28px;margin-right:20px}.haut i{flex:1}.haut .ic{width:40px;height:44px;display:grid;place-items:center;opacity:.8}.haut .ic:hover{opacity:1}.haut .sep{flex:none;width:12px}
+.haut{left:0;right:0;top:0;height:64px;display:flex;align-items:center;padding:0 18px 0 28px;gap:6px;z-index:6}
+.haut .logo{width:28px;height:28px;margin-right:26px}.haut [data-p]{height:44px;margin-right:26px;opacity:.72}.haut [data-p]:hover{opacity:1}.haut i{flex:1}.haut .ic{width:40px;height:44px;display:grid;place-items:center;opacity:.8}.haut .ic:hover{opacity:1}.haut .sep{flex:none;width:12px}
 /* Les bans de chaque équipe, au-dessus de son premier joueur, du début à la fin */
 .bans{left:28px;top:76px;max-width:460px;display:flex;gap:8px;z-index:3}.bans.en{left:auto;right:28px}
 .bn{width:54px;height:54px;border-radius:10px;flex:0 1 54px;background:rgb(255 255 255/.07);box-shadow:inset 0 2px 5px rgb(0 0 0/.45);overflow:hidden}.bn img{width:54px;height:54px;filter:grayscale(1) brightness(1.05)}
 .bn.x{animation:bnin .28s cubic-bezier(.22,1,.36,1) backwards}@keyframes bnin{from{opacity:0;transform:scale(1.35)}}
 /* Le moment : rouge pendant les bans, doré à ton tour. Trois battements quand c'est à toi, puis la lueur reste. */
-.aura{inset:0;pointer-events:none;z-index:2;--a:229 50 58;box-shadow:inset 0 0 130px rgb(var(--a)/.24)}.aura.moi{box-shadow:inset 0 0 0 3px rgb(var(--a)/.75),inset 0 0 180px rgb(var(--a)/.42);animation:bat .7s ease-in-out 3}.aura.or{--a:241 190 100}.aura.or.moi{box-shadow:inset 0 0 0 3px rgb(var(--a)/.7),inset 0 0 170px rgb(var(--a)/.34)}
+.aura{inset:0;pointer-events:none;z-index:2;contain:strict;--a:229 50 58;box-shadow:inset 0 0 130px rgb(var(--a)/.24)}.aura.moi{box-shadow:inset 0 0 0 3px rgb(var(--a)/.75),inset 0 0 180px rgb(var(--a)/.42);animation:bat .7s ease-in-out 3}.aura.or{--a:241 190 100}.aura.or.moi{box-shadow:inset 0 0 0 3px rgb(var(--a)/.7),inset 0 0 170px rgb(var(--a)/.34)}
 @keyframes bat{50%{opacity:.15}}
 /* Ton équipe à gauche, les adversaires à droite, comme dans League */
-.lm{left:0;width:calc(268px + var(--n));transition:width .2s ease-out;height:96px;text-align:left;border-radius:0 14px 14px 0!important;background:linear-gradient(90deg,color-mix(in srgb,rgb(var(--k)) 86%,#fff),color-mix(in srgb,rgb(var(--k)) 93%,#fff) 70%,rgb(var(--k)/.7));z-index:3}
+.lm{left:0;width:calc(268px + var(--n));transition:width .2s ease-out;height:96px;text-align:left;border-radius:0 14px 14px 0!important;background:linear-gradient(90deg,color-mix(in srgb,rgb(var(--k)) 86%,#fff),color-mix(in srgb,rgb(var(--k)) 93%,#fff) 70%,rgb(var(--k)/.7));z-index:3;contain:layout style}
 .lm.en{left:auto;right:0;border-radius:14px 0 0 14px!important;background:linear-gradient(270deg,color-mix(in srgb,rgb(var(--k)) 86%,#fff),color-mix(in srgb,rgb(var(--k)) 93%,#fff) 70%,rgb(var(--k)/.7))}
 .fd{position:absolute;inset:0;overflow:hidden;border-radius:inherit}.lm .fa{position:absolute;max-width:none;height:250px;top:-28px;left:-138px;-webkit-mask:linear-gradient(90deg,#000 63%,#0000 73%);mask:linear-gradient(90deg,#000 63%,#0000 73%)}
 .lm.en .fa{left:auto;right:-138px;-webkit-mask:linear-gradient(270deg,#000 63%,#0000 73%);mask:linear-gradient(270deg,#000 63%,#0000 73%)}
@@ -257,8 +257,8 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 @keyframes swpO{from{transform:translateY(var(--dy))}to{transform:none}}
 @keyframes swpF{from{opacity:.45;transform:scale(.9)}to{opacity:1;transform:none}}
 .lm.swp-o{animation:swpO .22s cubic-bezier(.22,1,.36,1)}.lm.swp-r .ri,.lm.swp-c .fa{animation:swpF .2s ease-out}
-/* Le chrono, en haut au milieu */
-.et{left:500px;width:600px;top:22px;text-align:center;z-index:5;display:flex;flex-direction:column;align-items:center}
+/* Le chrono, en haut au milieu (isolé pour éviter de repeindre tout l'écran chaque seconde) */
+.et{left:500px;width:600px;top:22px;text-align:center;z-index:5;display:flex;flex-direction:column;align-items:center;contain:layout style}
 .et span{font:600 21px/28px Inter;white-space:nowrap;text-shadow:0 1px 8px rgb(0 0 0/.7)}
 .et b{font:800 66px/62px Barlow;font-variant-numeric:tabular-nums;color:transparent;background:linear-gradient(#fff8e6 16%,#f0d090 60%,#d19e4b 86%);-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 3px 0 rgb(0 0 0/.5));margin-top:2px}
 .et.app b{background-image:linear-gradient(#e2fffb 16%,#5fe0d2 60%,#14a89b 86%)}#w.bans-on .et b{background-image:linear-gradient(#ffe9e6 16%,#ff8a86 60%,#d9363e 86%)}
@@ -353,7 +353,7 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 .amh h2{font:600 19px/1 Cinzel;color:#f1cf8c}.amh .acnt{font:600 17px/1 Inter;font-variant-numeric:tabular-nums;color:#d3c7bd;padding-top:1px}
 .amh svg.i{margin-left:auto;color:#d3c7bd;flex:none;transition:transform .16s ease-out}.amcol.open .amh svg.i{transform:rotate(180deg)}
 .amp{padding:0 18px 8px 20px}.amp2{display:grid;grid-template-rows:0fr;transition:grid-template-rows .16s ease-out}.amcol.tall .amp2{grid-template-rows:1fr}.amp2>div{overflow:hidden;min-height:0}
-.am.sm{height:48px;gap:11px;padding-right:0;font-size:17px}.am.sm .av{width:36px;height:36px}.am.sm button:not(.qui){height:34px;padding:0 12px;border-radius:10px;font-size:17px}
+.am.sm{height:48px;gap:11px;padding-right:0;font-size:17px}.am.sm.op{margin:0 -8px;padding:0 8px;border-radius:12px;background:rgb(255 255 255/.08)}.am.sm .av{width:36px;height:36px}.am.sm button:not(.qui){height:34px;padding:0 12px;border-radius:10px;font-size:17px}
 .videA{padding:2px 20px 16px;font:500 17px/22px Inter;color:#d3c7bd}
 .amb{flex:1;min-height:0;display:flex;flex-direction:column;padding:4px 8px 0 20px}
 .amcol .inv{position:static;width:auto;margin:12px 14px 2px;padding:12px;border-radius:13px;box-shadow:inset 0 1px 0 rgb(255 255 255/.2);background:rgb(255 255 255/.1);flex:none}
@@ -662,6 +662,59 @@ function decGame(buf) {
   }
   return out;
 }
+function decSocial(buf) {
+  const r = new BinR(buf), fl = r.u8(), max = r.u8() || null;
+  const nd = r.uleb(), dos = new Array(nd);
+  for (let i = 0; i < nd; i++) dos[i] = { id: r.uleb(), fix: !!r.u8(), n: r.str() };
+  const na = r.uleb(), amis = new Array(na);
+  for (let i = 0; i < na; i++) amis[i] = { id: r.str(), p: r.uuid(), n: r.str(), t: r.str(), i: r.uleb(), s: r.u8(), d: r.uleb() };
+  const ng = r.uleb(), gr = new Array(ng);
+  for (let i = 0; i < ng; i++) gr[i] = { p: r.uuid(), n: r.str(), i: r.uleb(), me: !!r.u8() };
+  const ni = r.uleb(), inv = new Array(ni);
+  for (let i = 0; i < ni; i++) inv[i] = r.uuid();
+  const nr = r.uleb(), rec = new Array(nr);
+  for (let i = 0; i < nr; i++) rec[i] = { id: r.str(), n: r.str(), i: r.uleb(), q: r.uleb() };
+  return { dos, amis, gr, max, peut: !!(fl & 1), chef: !!(fl & 2), inv, rec };
+}
+function decItems(buf) {
+  const r = new BinR(buf), n = r.uleb(), out = {};
+  for (let i = 0; i < n; i++) out[r.uleb()] = r.str();
+  return out;
+}
+function decPositions(buf) {
+  const r = new BinR(buf), n = r.uleb(), out = {};
+  for (let i = 0; i < n; i++) {
+    const id = r.uleb(), m = r.u8(), a = [];
+    for (let j = 0; j < 5; j++) if (m & (1 << j)) a.push(RK[j]);
+    out[id] = a;
+  }
+  return out;
+}
+function decSkins(buf) {
+  const r = new BinR(buf), n = r.uleb(), out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const id = r.uleb(), nm = r.str(), nc = r.uleb(), c = new Array(nc);
+    for (let j = 0; j < nc; j++) {
+      const cid = r.uleb(), cn = r.str(), nk = r.u8(), k = new Array(nk);
+      for (let t = 0; t < nk; t++) k[t] = r.str();
+      c[j] = { id: cid, n: cn, k };
+    }
+    out[i] = { id, n: nm, c };
+  }
+  return out;
+}
+function decRecRunes(buf) {
+  const r = new BinR(buf), n = r.u8(), out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const id = r.str(), a = r.uleb(), b = r.uleb(), np = r.u8(), p = new Array(np);
+    for (let j = 0; j < np; j++) {
+      const nm = r.str(), ic = r.str();
+      p[j] = [nm, ic.startsWith("!") ? ic.slice(1) : RUNE_PRE + ic];
+    }
+    out[i] = { id, p, a, b };
+  }
+  return out;
+}
 
 // Nom et couleur sombre de chaque champion. Les noms viennent ensuite du client ; une couleur qui manque est tirée du portrait.
 const CH = {"266":["Aatrox","22 12 13"],"103":["Ahri","12 15 25"],"84":["Akali","21 12 16"],"32":["Amumu","20 13 11"],"22":["Ashe","9 16 27"],"53":["Blitzcrank","19 12 18"],"201":["Braum","12 15 21"],"51":["Caitlyn","14 15 19"],"164":["Camille","13 16 14"],"122":["Darius","23 11 14"],"131":["Diana","15 14 20"],"60":["Elise","11 15 24"],"81":["Ezreal","16 14 19"],"86":["Garen","16 14 18"],"59":["Jarvan IV","23 13 7"],"24":["Jax","12 15 23"],"202":["Jhin","19 14 11"],"222":["Jinx","16 13 21"],"145":["Kai'Sa","16 13 24"],"43":["Karma","12 16 19"],"121":["Kha'Zix","16 14 18"],"64":["Lee Sin","18 14 13"],"89":["Leona","22 13 7"],"99":["Lux","19 13 13"],"57":["Maokai","9 17 21"],"11":["Maître Yi","12 16 15"],"25":["Morgana","27 7 24"],"111":["Nautilus","16 16 9"],"516":["Ornn","23 10 18"],"555":["Pyke","9 18 16"],"235":["Senna","12 16 16"],"517":["Sylas","14 14 20"],"412":["Thresh","6 21 19"],"254":["Vi","22 12 12"],"234":["Viego","11 17 18"],"498":["Xayah","20 13 14"],"5":["Xin Zhao","17 13 18"],"157":["Yasuo","12 16 17"],"154":["Zac","8 20 11"],"238":["Zed","19 14 10"],"1":["Annie","24 13 10"],"2":["Olaf","12 18 18"],"3":["Galio","13 15 19"],"4":["Twisted Fate","19 14 15"],"6":["Urgot","17 18 13"],"7":["LeBlanc","23 12 13"],"8":["Vladimir","24 13 11"],"9":["Fiddlesticks","17 15 16"],"10":["Kayle","18 15 15"],"12":["Alistar","17 16 15"],"13":["Ryze","11 11 26"],"14":["Sion","21 12 14"],"15":["Sivir","19 15 13"],"16":["Soraka","23 12 14"],"17":["Teemo","16 16 16"],"18":["Tristana","20 14 14"],"19":["Warwick","16 20 12"],"20":["Nunu et Willump","11 16 21"],"21":["Miss Fortune","13 18 17"],"23":["Tryndamere","13 17 18"],"26":["Zilean","14 17 16"],"27":["Singed","15 21 12"],"28":["Evelynn","13 12 22"],"29":["Twitch","10 21 17"],"30":["Karthus","11 16 21"],"31":["Cho'Gath","14 15 19"],"33":["Rammus","18 16 14"],"34":["Anivia","9 14 25"],"35":["Shaco","19 13 17"],"36":["Dr. Mundo","15 15 18"],"37":["Sona","16 15 17"],"38":["Kassadin","15 12 21"],"39":["Irelia","19 13 17"],"40":["Janna","11 17 20"],"41":["Gangplank","12 18 18"],"42":["Corki","21 14 13"],"44":["Taric","14 13 21"],"45":["Veigar","15 11 22"],"48":["Trundle","11 17 20"],"50":["Swain","21 14 13"],"54":["Malphite","22 13 13"],"55":["Katarina","17 15 16"],"56":["Nocturne","13 13 23"],"58":["Renekton","25 14 8"],"61":["Orianna","16 13 19"],"62":["Wukong","20 15 12"],"63":["Brand","31 11 7"],"67":["Vayne","13 12 22"],"68":["Rumble","25 14 9"],"69":["Cassiopeia","22 16 10"],"72":["Skarner","15 16 17"],"74":["Heimerdinger","22 12 15"],"75":["Nasus","15 14 19"],"76":["Nidalee","15 19 14"],"77":["Udyr","14 15 19"],"78":["Poppy","17 14 18"],"79":["Gragas","20 14 14"],"80":["Pantheon","18 16 15"],"82":["Mordekaiser","13 18 17"],"83":["Yorick","15 16 18"],"85":["Kennen","12 14 23"],"90":["Malzahar","15 10 23"],"91":["Talon","12 15 21"],"92":["Riven","19 17 12"],"96":["Kog'Maw","17 15 16"],"98":["Shen","14 13 21"],"101":["Xerath","11 15 23"],"102":["Shyvana","16 15 17"],"104":["Graves","17 16 15"],"105":["Fizz","14 16 18"],"106":["Volibear","13 15 20"],"107":["Rengar","14 17 16"],"110":["Varus","14 14 21"],"112":["Viktor","13 16 19"],"113":["Sejuani","12 15 21"],"114":["Fiora","14 14 19"],"115":["Ziggs","23 14 11"],"117":["Lulu","18 16 14"],"119":["Draven","15 13 20"],"120":["Hecarim","10 16 22"],"126":["Jayce","23 14 11"],"127":["Lissandra","9 17 22"],"133":["Quinn","17 13 17"],"134":["Syndra","15 13 21"],"136":["Aurelion Sol","11 12 25"],"141":["Kayn","15 16 17"],"142":["Zoé","17 13 18"],"143":["Zyra","25 13 11"],"147":["Séraphine","18 14 17"],"150":["Gnar","26 13 9"],"161":["Vel'Koz","15 11 23"],"163":["Taliyah","23 14 11"],"166":["Akshan","20 16 12"],"200":["Bel'Veth","13 12 23"],"203":["Kindred","18 15 15"],"221":["Zeri","17 17 15"],"223":["Tahm Kench","12 20 17"],"233":["Briar","14 15 19"],"236":["Lucian","19 13 17"],"240":["Kled","19 15 14"],"245":["Ekko","13 18 16"],"246":["Qiyana","23 14 11"],"267":["Nami","9 18 21"],"268":["Azir","21 15 12"],"350":["Yuumi","20 14 14"],"360":["Samira","19 15 14"],"420":["Illaoi","15 18 15"],"421":["Rek'Sai","17 14 17"],"427":["Ivern","18 16 14"],"429":["Kalista","10 18 21"],"432":["Bard","22 14 12"],"497":["Rakan","19 15 14"],"518":["Neeko","12 16 20"],"523":["Aphelios","14 14 19"],"526":["Rell","16 16 16"],"711":["Vex","13 13 22"],"777":["Yone","12 18 19"],"799":["Ambessa","16 16 16"],"800":["Mel","21 13 14"],"804":["Yunara","14 14 20"],"805":["Locke","13 14 21"],"875":["Sett","18 15 14"],"876":["Lillia","16 13 19"],"887":["Gwen","11 16 21"],"888":["Renata Glasc","15 18 15"],"893":["Aurora","14 15 19"],"895":["Nilah","16 15 17"],"897":["K'Santé","18 15 15"],"901":["Smolder","15 16 18"],"902":["Milio","15 18 15"],"904":["Zaahen","19 14 16"],"910":["Hwei","15 16 17"],"950":["Naafiri","19 15 14"]};
@@ -748,6 +801,9 @@ function tick() {
   if (S.page === "sel") {
     const at = G.cs && cible();
     if (at) { set(".et b", reste(at)); wait = ((at - now) % 1000 + 1000) % 1000 + 15; }
+  } else if (C) {
+    const at = cible();
+    if (at) { set("[data-cs]", reste(at)); wait = ((at - now) % 1000 + 1000) % 1000 + 15; }
   } else if (phase() === "Matchmaking" && G.queue_time) {
     set("[data-qt]", mmss((now - G.queue_time.since) / 1000)); wait = 1000 - (now - G.queue_time.since) % 1000 + 15;
   } else if (phase() === "ReadyCheck" && !accepte()) {
@@ -880,7 +936,7 @@ function recs(id, pos) {
   const k = id + ":" + pos;
   if (!(k in RG)) {
     RG[k] = null;
-    fetch(`/api/rg?c=${id}&p=${pos.toLowerCase()}`).then(r => r.ok ? r.json() : []).catch(() => []).then(l => {
+    fetch(`/api/rg?c=${id}&p=${pos.toLowerCase()}`).then(r => r.ok ? r.arrayBuffer().then(decRecRunes) : []).catch(() => []).then(l => {
       RG[k] = l.filter(r => r.p.length === 6);
       // Le client n'a pas répondu : on redemandera un peu plus tard.
       if (!RG[k].length) setTimeout(() => delete RG[k], 5000);
@@ -956,7 +1012,10 @@ function file() {
     : `<div class="et fi"><span>Partie trouvée, à toi d'accepter</span><b data-qt>${reste(foundAt + 10000)}</b></div>`;
 }
 const fenetre = `<button class="ic" data-win="min" aria-label="Réduire" title="Réduire">${MOINS}</button><button class="ic" data-win="close" aria-label="Fermer" title="Fermer (AFK Pick continue près de l'horloge)">${XX}</button>`;
-const nav = () => `<div class="nav"><img class="logo" src="/logo.png" alt=""><button class="${S.page === "play" ? "on" : ""}" data-p="play">Jouer</button><button class="${S.page === "hist" ? "on" : ""}" data-p="hist">Historique</button><span class="sp"></span>${enFile() && S.page !== "play" ? `<button class="ouv enf" data-p="play">${phase() === "ReadyCheck" ? "Partie trouvée" : `En file <b data-qt>${mmss(G.queue_time ? (Date.now() - G.queue_time.since) / 1000 : 0)}</b>`}</button>` : ""}${rouvrir()}${S.page === "play" ? "" : `<button data-m="ami">Amis</button>`}<button data-m="who">${esc(G.connected && G.summoner || "Compte")}</button><span class="ics"><button class="ic ${S.page === "set" ? "on" : ""}" data-p="set" aria-label="Réglages" title="Réglages">${GEAR}</button>${fenetre}</span></div>`;
+const onglets = () => `<button class="${S.page === "play" ? "on" : ""}" data-p="play">Jouer</button><button class="${S.page === "hist" ? "on" : ""}" data-p="hist">Historique</button>`;
+// Pendant la sélection, on peut aller voir ailleurs : le chrono reste sous les yeux et ramène à la sélection.
+const chronoSel = () => { const at = cible(); return `<b data-cs>${at ? reste(at) : ""}</b>`; };
+const nav = () => `<div class="nav"><img class="logo" src="/logo.svg" alt="">${onglets()}<span class="sp"></span>${C && S.page !== "play" ? `<button class="ouv enf" data-p="sel">Sélection ${chronoSel()}</button>` : ""}${enFile() && S.page !== "play" ? `<button class="ouv enf" data-p="play">${phase() === "ReadyCheck" ? "Partie trouvée" : `En file <b data-qt>${mmss(G.queue_time ? (Date.now() - G.queue_time.since) / 1000 : 0)}</b>`}</button>` : ""}${rouvrir()}${S.page === "play" ? "" : `<button data-m="ami">Amis</button>`}<button data-m="who">${esc(G.connected && G.summoner || "Compte")}</button><span class="ics"><button class="ic ${S.page === "set" ? "on" : ""}" data-p="set" aria-label="Réglages" title="Réglages">${GEAR}</button>${fenetre}</span></div>`;
 // Changer de compte ferme League : demandé une deuxième fois, au même endroit.
 const whoM = () => S.menu === "ami" ? panneau() : S.menu === "who" ? `<div class="pop who">${S.sur ? `<p>League va se fermer et te déconnecter.</p><button class="li" data-do="compte">Changer de compte</button><button class="li" data-x>Annuler</button>` : `<button class="li" data-do="sur">Changer de compte</button><button class="li" data-do="riot">Ouvrir le Riot Client</button>`}</div>` : S.page !== "play" && !S.menu ? carte() : "";
 
@@ -972,6 +1031,7 @@ function lancer() {
   const id = modeActuel(), n = esc((["Lobby", "Matchmaking", "ReadyCheck"].includes(ph) && !MODES[id] && G.queue) || modeNom(id));
   if (ph === "ReadyCheck") return accepte() || repondu ? off(repondu === 2 ? "Refusée" : "Acceptée", n) : `<button class="go" data-do="oui">Accepter</button><button class="b9 rf" data-do="non">Refuser</button>`;
   if (ph === "Matchmaking") return `<button class="go q" data-do="stop">Annuler la file</button>` + txt(n);
+  if (C) return `<button class="go" data-p="sel">Voir la sélection</button>` + txt(`${esc(phrase(etape(), nom(affiche())))}&nbsp;${chronoSel()}`);
   if (ph === "Reconnect") return `<button class="go" data-do="retour">Revenir en partie</button>`;
   if (["GameStart", "InProgress"].includes(ph)) return off("En partie");
   if (ph === "Lobby" && !chef()) return off(`<span class="cut">${esc(G.leader || "Le chef")}</span> lance la file`, n);
@@ -1005,7 +1065,7 @@ PAGES.play = () => {
   else h += `<h1 class="m">${ban ? "À toi de bannir" : "À toi de choisir"}</h1><p class="hint">${ban ? "AFK Pick ne bannit personne à ta place." : cfg.runes_when_off ? "Tes sorts et tes runes se mettent quand même tout seuls." : "AFK Pick ne choisit personne à ta place."}</p>`;
   if (auto) h += `<div class="row ${hz ? "hz" : ""} ${S.menu === "add" && l.length + hz > 5 ? "cut" : ""}">${hz ? `<button class="de ${tous ? "on" : ""}" data-c="-1" aria-label="Au hasard" title="Au hasard">${DE}</button>` : ""}${l.map((c, i) => `<button draggable="${!hz}" data-c="${i}" class="${i === S.sel ? "on" : ""} ${!ban && notOwned.has(c) ? "no" : ""}" title="${i === S.sel && !ban && !notOwned.has(c) ? "Changer de skin" : esc(nom(c))}"><img src="${ban ? face(c) : faceS(c)}" alt="${esc(nom(c))}" draggable="false">${hz ? "" : `<span class="n">${i + 1}</span>`}${i !== S.sel || ban || notOwned.has(c) ? "" : `<span class="ed">${CRAYON}</span>`}<span class="rm" data-rm="${i}" title="Retirer">${XX}</span></button>`).join("")}${l.length < 12 ? `<button class="add ${S.menu === "add" ? "op" : ""}" data-m="add" aria-label="Ajouter un champion" title="${S.menu === "add" ? "Fermer" : "Ajouter un champion"}">${PL}</button>` : ""}</div>`;
   const am = S.amin || S.aopen && !S.deux, an = ["accept", "ban", "pick", "hide_league"].filter(x => cfg[x]).length;
-  h += lancer() + groupe() + amisCol() + `<section class="auto ${am ? "min" : ""}"><button class="ah" data-sx="amin" aria-expanded="${!am}"><h2>Automatique</h2><em class="ac ${an ? "on" : ""}">${an} sur 4</em>${V}</button><div class="ab" ${am ? "inert" : ""}><div>${sw("accept", "Accepter la partie")}${sw("ban", "Bannir")}${sw("pick", "Choisir mon champion")}${sw("hide_league", "Cacher le launcher LoL")}</div></div></section>`;
+  h += lancer() + groupe() + amisCol() + `<section class="auto ${am ? "min" : ""}"><div class="ab" ${am ? "inert" : ""}><div>${sw("accept", "Accepter la partie")}${sw("ban", "Bannir")}${sw("pick", "Choisir mon champion")}${sw("hide_league", "Cacher le launcher LoL")}</div></div><button class="ah" data-sx="amin" aria-expanded="${!am}"><h2>Automatique</h2><em class="ac ${an ? "on" : ""}">${an} sur 4</em>${V}</button></section>`;
   if (S.menu && S.menu !== "add") h += `<div class="veil" data-x></div>`;
   if (S.menu === "role") h += `<div class="pop roles"><h3>${S.tab ? "Deuxième rôle" : "Premier rôle"}</h3><div>${RK.map(r => `<button class="r ${r === k ? "on" : ""}" data-r="${r}">${ri(r, "")}${ROLES[r][0]}</button>`).join("")}</div>${cfg.pick ? `<button class="li" role="switch" aria-checked="${cfg.random.includes(k)}" data-do="rnd">Prendre un champion au hasard dans ma liste<i class="tg"></i></button>` : ""}</div>`;
   if (S.menu === "sp" && id) h += `<div class="pop spells ${S.key ? "k1" : ""}"><h3>Sorts de ${esc(n)}${cfg.spells[k + ":" + id] ? `<button data-do="def">Remettre par défaut</button>` : ""}</h3>${grilleSorts(k, sp)}<div class="fl"><span>Saut éclair pour tous les champions</span>${[0, 1].map(i => `<button data-fl="${i}" aria-pressed="${cfg.flash === "DF"[i]}" class="${cfg.flash === "DF"[i] ? "on" : ""}">${"DF"[i]}</button>`).join("")}</div></div>`;
@@ -1019,7 +1079,7 @@ PAGES.play = () => {
 let mesSkins = {};
 async function loadMesSkins(id) {
   const all = mesSkins, r = await fetch(`/api/k?c=${id}&m=2`).catch(() => null);
-  if (r && r.ok) { all[id] = await r.json(); draw(); vaAuSkin(); }
+  if (r && r.ok) { all[id] = decSkins(await r.arrayBuffer()); draw(); vaAuSkin(); }
   else if (S.menu === "sk" && all === mesSkins && G.connected && liste(cle())[S.sel] === id) setTimeout(() => loadMesSkins(id), 3000);
 }
 const vaAuSkin = () => $("#w.skm .sk.on")?.scrollIntoView({ block: "nearest", inline: "center" });
@@ -1093,7 +1153,7 @@ function amisSoon() {
   amisT = setTimeout(async () => {
     amisT = 0; amisAt = Date.now();
     const rev = G.social, r = await fetch("/api/f").catch(() => null);
-    if (r && r.ok) { F = await r.json(); amisVu = rev; for (const p of envoyes) if (F.inv.includes(p) || F.gr.some(m => m.p === p)) envoyes.delete(p); draw(); }
+    if (r && r.ok) { F = decSocial(await r.arrayBuffer()); amisVu = rev; for (const p of envoyes) if (F.inv.includes(p) || F.gr.some(m => m.p === p)) envoyes.delete(p); draw(); }
     else amisVu = rev;
     if (G.social !== rev) amisSoon();
   }, Math.max(0, amisAt + 2000 - Date.now()));
@@ -1129,14 +1189,14 @@ function listeA() {
   const nouveau = S.newd ? `<div class="db" data-key="dbnew"><div class="dhd"><input class="di ${S.err?.k === "new" ? "ko" : ""}" data-new data-key="new" placeholder="Nom du dossier" aria-label="Nom du nouveau dossier" maxlength="24" value="${esc(S.newv)}">${S.err?.k === "new" ? `<p class="err">${S.err.m}</p>` : ""}</div></div>` : "";
   return ajout + nouveau + F.dos.map(dossier).join("") + (hl.length ? `<div class="db" data-key="dbhl">${titre("hl", "Hors ligne", hl.length, clh)}${clh ? "" : hl.map(a => ami(a, 1)).join("")}</div>` : "");
 }
-// Le menu d'un ami (le changer de dossier) ou d'un dossier (le renommer, le supprimer).
+// Le menu d'un ami (son historique, le changer de dossier ; dans la colonne réduite, l'historique seul) ou d'un dossier (le renommer, le supprimer).
 function menuDos() {
   const a = S.dm && F.amis.find(x => x.id === S.dm), g = S.dg != null && F.dos.find(d => d.id === S.dg);
-  const m = a ? `<p>Ranger dans</p>${F.dos.map(d => `<button class="li ${a.d === d.id ? "on" : ""}" data-sx="mv:${esc(a.id)}:${d.id}" title="${esc(d.n)}"><span>${esc(d.n)}</span></button>`).join("")}<button class="li newf" data-sx="newf:${esc(a.id)}">Nouveau dossier</button>`
+  const m = a ? `<button class="li" data-sx="vu:${esc(a.id)}">Voir son historique</button>` + (S.page === "play" && !S.aopen ? "" : `<p>Ranger dans</p>${F.dos.map(d => `<button class="li ${a.d === d.id ? "on" : ""}" data-sx="mv:${esc(a.id)}:${d.id}" title="${esc(d.n)}"><span>${esc(d.n)}</span></button>`).join("")}<button class="li newf" data-sx="newf:${esc(a.id)}">Nouveau dossier</button>`)
     : g ? `<button class="li" data-sx="rn:${g.id}">Renommer</button><button class="li supd" data-sx="del:${g.id}">Supprimer</button>` : "";
   return m && `<div class="dveil" data-sx="dmc"></div><div class="pop dpop" style="top:${S.dmy || 60}px">${m}</div>`;
 }
-const blocGroupe = () => F.gr.length ? `<div class="tg1"><h3>Ton groupe<button class="bq" data-sx="quit">Quitter</button></h3>${F.gr.map((m, i) => `<div class="am">${av(m.i)}<span title="${esc(m.n)}">${esc(m.n)}</span>${i === 0 ? "<em>Chef</em>" : F.chef ? `<button data-sx="ret:${esc(m.p)}" aria-label="Retirer ${esc(m.n)}">Retirer</button>` : ""}</div>`).join("")}</div>` : "";
+const blocGroupe = () => F.gr.length ? `<div class="tg1"><h3>Ton groupe<button class="bq" data-sx="quit">Quitter</button></h3>${F.gr.map((m, i) => `<div class="am" data-key="${esc(m.p)}">${av(m.i)}<span title="${esc(m.n)}">${esc(m.n)}</span>${i === 0 ? "<em>Chef</em>" : F.chef ? `<button data-sx="ret:${esc(m.p)}" aria-label="Retirer ${esc(m.n)}">Retirer</button>` : ""}</div>`).join("")}</div>` : "";
 const DP = '<svg class="i" viewBox="0 0 24 24"><path d="M12 10v6M9 13h6M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/></svg>';
 const corps = () => blocGroupe() + `<div class="top">${tiree ? `<div class="zn" data-drop="new">${DP}Nouveau dossier</div>` : `<input data-key="fa" data-fa placeholder="Chercher ou ajouter" aria-label="Chercher ou ajouter un ami" value="${esc(fa)}"><button class="nvd" data-sx="new" title="Nouveau dossier" aria-label="Nouveau dossier">${DP}</button>`}</div><div class="lis ${tiree ? "gl" : ""}">${listeA()}</div>`;
 function apercu() {
@@ -1144,13 +1204,13 @@ function apercu() {
   if (!F) return `<p class="videA"></p>`;
   const l = tri(F.amis.filter(a => a.s < 5 && !dansGroupe(a)));
   if (!l.length) return `<p class="videA">Personne en ligne</p>`;
-  const n1 = F.rec.length ? 6 : 9, n2 = F.rec.length ? 10 : 13, row = a => `<div class="am sm" data-key="${esc(a.p)}">${av(a.i)}${nomA(a)}${act(a)}</div>`, r2 = l.slice(n1, n2);
+  const n1 = F.rec.length ? 6 : 9, n2 = F.rec.length ? 10 : 13, row = a => `<div class="am sm ${S.dm === a.id ? "op" : ""}" data-key="${esc(a.p)}">${av(a.i)}${nomA(a)}${act(a)}</div>`, r2 = l.slice(n1, n2);
   return `<div class="amp">${l.slice(0, n1).map(row).join("")}${r2.length ? `<div class="amp2" ${S.amin ? "" : "inert"}><div>${r2.map(row).join("")}</div></div>` : ""}</div>`;
 }
 function amisCol() {
   const ok = F && G.connected, open = S.aopen && ok;
   const hd = `<button class="amh" data-sx="aopen" aria-expanded="${!!open}" ${ok ? "" : "disabled"}><h2>Amis</h2><span class="acnt">${ok ? F.amis.filter(a => a.s < 5).length : ""}</span>${ok ? V : ""}</button>`;
-  return `<section class="amcol ${open ? S.deux ? "open court" : "open" : S.amin ? "tall" : ""} ${open && (S.dm || S.dg != null) ? "up" : ""}">${carte()}<div class="amhd">${hd}</div>${open ? `<div class="amb">${corps()}</div>${menuDos()}` : apercu()}</section>`;
+  return `<section class="amcol ${open ? S.deux ? "open court" : "open" : S.amin ? "tall" : ""} ${ok && (S.dm || S.dg != null) ? "up" : ""}">${carte()}<div class="amhd">${hd}</div>${open ? `<div class="amb">${corps()}</div>` : apercu()}${ok ? menuDos() : ""}</section>`;
 }
 const panneau = () => `<div class="pop amis">${F && G.connected ? carte() + corps() + menuDos() : `<p class="vm">Ouvre League pour voir tes amis.</p>`}</div>`;
 // Sur l'accueil : le groupe au-dessus du bouton qui lance, avec les pseudos, seulement quand on n'est pas seul.
@@ -1193,17 +1253,21 @@ async function deplaceAmi(id, d) {
 }
 // Ouvrir, fermer ou réduire la colonne : même mouvement dans les deux sens.
 // deux : Amis et Automatique ouverts ensemble, la liste d'amis raccourcit juste de la place prise.
+// Un clic pendant le mouvement repart de la hauteur affichée : on n'attend jamais la fin.
+let colT = 0;
 function colonne(open, min, deux = false) {
   const c = $(".amcol"), h0 = c?.offsetHeight, was = S.aopen;
+  clearTimeout(colT); calm = 0; last = "";
   S.aopen = open; S.amin = min; S.deux = deux; ls.set("amin", min);
   // La liste reste ouverte : on garde la recherche et ce qui est en cours.
   if (was && open) S.dm = S.dg = null; else { fa = ""; range(); }
   draw();
+  if (c) c.style.height = "";
   if (!c || was === open || matchMedia("(prefers-reduced-motion:reduce)").matches) return;
   c.style.transition = "none"; const h1 = c.offsetHeight;
   c.style.height = h0 + "px"; c.offsetHeight; c.style.transition = ""; c.style.height = h1 + "px";
   calm = performance.now() + 190; last = "";
-  setTimeout(() => c.style.height = "", 180);
+  colT = setTimeout(() => c.style.height = "", 180);
 }
 // Le menu s'ouvre juste sous la ligne cliquée, ou au-dessus s'il n'y a pas la place.
 function pose(b) {
@@ -1231,6 +1295,14 @@ const AMIS = {
   delno() { S.del = null; draw(); },
   async delok(v) { const d = +v; S.del = S.err = null; if (await fAct({ do: "supprimer", d })) { F.amis.forEach(a => { if (a.d === d) a.d = 0; }); F.dos = F.dos.filter(x => x.id !== d); } draw(); },
   dm(id, b) { range(); S.dm = id; pose(b); },
+  // Depuis une autre page : « Retour » y ramène.
+  vu(id) {
+    const a = F.amis.find(x => x.id === id), page = S.page;
+    if (!a) return AMIS.dmc();
+    if (page === "hist") { S.menu = null; fa = ""; range(); } else aller("hist");
+    if (chez && hist.account.puuid === a.p) return draw();
+    return visite(a.p, { nom: a.n, icone: a.i }, page);
+  },
   dmc() { S.dm = S.dg = null; draw(); },
   mv(id, d) { S.dm = null; deplaceAmi(id, +d); draw(); },
 };
@@ -1297,12 +1369,14 @@ function textes(p, en) {
 const REGLE = document.createElement("canvas").getContext("2d");
 const mesure = (t, f) => { REGLE.font = f + " Inter"; return REGLE.measureText(t).width; };
 function largeur() {
+  if (C.lRef === G.cs && C.large) return C.large;
   const { ally, enemy } = G.cs, l = (p, en) => {
     const t = textes(p, en), px = t.petit ? "16px" : "19px";
     return Math.max((t.veut ? mesure("Veut ", "500 " + px) : 0) + mesure(t.t1, (t.dore ? "700 " : "600 ") + px), (t.su ? mesure(t.su, "500 16px") + 7 : 0) + (ROLES[t.r] ? 20 : 0), en && !p.champ ? mesure("Pas encore choisi", "500 16px") : 0);
   };
   const max = v => Math.min(190, Math.ceil(Math.max(0, ...v)) + 1), n = [max(ally.map(p => l(p))), max(enemy.map(p => l(p, 1)))];
   if (!document.fonts.check("600 19px Inter")) return n;
+  C.lRef = G.cs;
   return C.large = [...ally, ...enemy].every(p => p.locked) ? n : n.map((x, i) => Math.max(C.large ? C.large[i] : 0, x));
 }
 function lame(p, k, en) {
@@ -1340,7 +1414,7 @@ async function loadSkins(id) {
   if (!id || C.skins[id]) return;
   const c = C; c.skins[id] = [];
   const r = await fetch(`/api/k?c=${id}&m=1`).catch(() => null);
-  if (r && r.ok) { c.skins[id] = await r.json(); draw(); } else setTimeout(() => { if (C === c) { delete c.skins[id]; draw(); } }, 3000);
+  if (r && r.ok) { c.skins[id] = decSkins(await r.arrayBuffer()); draw(); } else setTimeout(() => { if (C === c) { delete c.skins[id]; draw(); } }, 3000);
 }
 const TEINTES = {};
 // Couleurs d'un chroma ; pour le skin sans chroma, le jeu n'en donne pas : la moyenne de son image.
@@ -1385,7 +1459,7 @@ PAGES.sel = () => {
   if (fin) loadSkins(id);
   const sk = fin && id ? skinsHTML(id, skinsDe(id), C.skin || cs.skin || id * 1000, C.survol) : { h: "" }, at = cible(), rouge = ban || cs.step === "ban", tour = ban || ph === "choix";
   let h = (id ? `<img class="bg" src="/splash/${sk.s ? sk.s.id : ban ? id * 1000 : monSkin(id)}" alt="" draggable="false">` : "") + `<div class="sh"></div>${rouge || tour ? `<div class="aura ${rouge ? "" : "or"} ${tour ? "moi" : ""}" data-key="au${rouge}${tour}"></div>` : ""}<div class="bans" data-key="bans0">${bansHTML(0)}</div><div class="bans en" data-key="bans1">${bansHTML(1)}</div>
-  <div class="haut"><img class="logo" src="/logo.png" alt=""><i></i>${rouvrir()}<span class="sep"></span>${fenetre}</div>
+  <div class="haut"><img class="logo" src="/logo.svg" alt="">${onglets()}<i></i>${rouvrir()}<span class="sep"></span>${fenetre}</div>
   ${cs.ally.slice(0, 7).map((p, k) => lame(p, k)).join("")}${cs.enemy.slice(0, 7).map((p, k) => lame(p, k, 1)).join("")}
   <div class="et ${agit() && cs.act[1] && !fin ? "app" : ""}"><span>${esc(phrase(ph, n))}</span><b>${at ? reste(at) : ""}</b></div>`;
   if (cs.rerolls) C.rel = true;
@@ -1454,7 +1528,7 @@ Object.assign(GESTES, {
 });
 async function loadPostes() {
   const r = await fetch("/api/ro").catch(() => null);
-  if (r && r.ok) { const d = await r.json(); POSTES = Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.recommendedPositions || []])); draw(); }
+  if (r && r.ok) { POSTES = decPositions(await r.arrayBuffer()); draw(); }
 }
 async function prendSkin(id) { C.skin = id; C.survol = null; draw(); const c = C; if (!await csPost({ do: "skin", id }) && C === c) { C.skin = null; draw(); } }
 async function swap(kind, id, action) { S.menu = null; draw(); return post("/api/swap", JSON.stringify({ kind, id: +id, action })); }
@@ -1464,7 +1538,7 @@ const survole = i => { const o = S.page === "sel" ? C : S; if (o && o.survol !==
 let hist = null, histKey = "", histFor = null, histDirty = true;
 Object.assign(S, { compte: null, shown: 20, hm: "all", game: 0, im: ls.get("im") ? 1 : 0, jour: null });
 let joueurs = {};
-// L'historique d'un autre joueur, ouvert depuis une partie. « pile » : ce qu'on retrouve avec Retour, le tien tout en bas.
+// L'historique d'un autre joueur, ouvert depuis une partie ou la liste d'amis. « pile » : ce qu'on retrouve avec Retour, le tien tout en bas.
 let chez = null, pile = [];
 let fini = +(location.hash.match(/^#fin=(\d+)$/) || [])[1] || 0;
 const modeOf = g => MODES[g.queue] || g.mode;
@@ -1487,7 +1561,7 @@ async function loadHistory() {
   // Une demande plus récente est partie (autre compte) : celle-ci ne compte plus.
   if (!b || n !== demande_h) return;
   if (pile.length) pile[0].hist = decHistory(b); else hist = decHistory(b);
-  if (!Object.keys(items).length) fetch("/api/i").then(r => r.ok ? r.json() : {}).then(d => { items = d; draw(); }).catch(() => {});
+  if (!Object.keys(items).length) fetch("/api/i").then(r => r.ok ? r.arrayBuffer().then(decItems) : {}).then(d => { items = d; draw(); }).catch(() => {});
   // Leurs noms servent à reconnaître les modes éteints.
   if (!modes && G.connected) loadModes();
   draw(); ouvreFinie();
@@ -1562,8 +1636,8 @@ PAGES.hist = () => {
   const lignes = games.map((g, i) => { const d = dayOf(g); return (i && dayOf(games[i - 1]) === d ? "" : jourH(d, g)) + ligne(g); }).join(""), suite = list.length > S.shown ? `<button class="more" data-do="plus">Parties plus anciennes</button>` : "";
   if (chez) {
     const n = hist.account.name || chez.nom;
-    return { c: "hist chez", k, h: h + `<div class="cz"><button class="b2" data-do="rentre"><svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>Retour</button>${por(chez.champ)}<h2>Historique ${/^[aeiouy]/.test(norm(n)) ? "d'" : "de "}${esc(n)}</h2><div class="stat">${bilan(list, only)}</div></div>
-  <div class="list" data-key="v${esc(hist.account.puuid)}">${chez.att ? COURONNE : lignes + suite || `<p class="o">${esc(chez.err || "League ne montre aucune partie de ce joueur.")}</p>`}${seg}</div>` + (S.menu === "share" ? `<div class="veil" data-x></div>` + partage() : "") + honneurs() };
+    return { c: "hist chez", k, h: h + `<div class="cz"><button class="b2" data-do="rentre"><svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>Retour</button>${chez.icone != null ? av(chez.icone) : por(chez.champ)}<h2>Historique ${/^[aeiouy]/.test(norm(n)) ? "d'" : "de "}${esc(n)}</h2><div class="stat">${bilan(list, only)}</div></div>
+  <div class="list" data-key="v${esc(hist.account.puuid)}">${chez.att ? COURONNE : lignes + suite || `<p class="o">${esc(chez.err || "League ne montre aucune partie de ce joueur.")}</p>`}${seg}</div>` + (S.menu ? `<div class="veil" data-x></div>` : "") + (S.menu === "share" ? partage() : "") + whoM() + honneurs() };
   }
   h += `<div class="pills">${plus ? `<button data-m="acc" aria-haspopup="true">${esc(hist.account.name || "Compte")}${V}</button>` : `<span class="un">${esc(hist.account.name)}</span>`}${seg}<div class="stat">${bilan(list, only)}</div></div>
   <div class="list">${lignes || `<p class="o">${hist.loading ? "Lecture des parties dans League…" : hist.games.length ? "Tous les modes de tes parties sont éteints dans les réglages." : "Aucune partie pour l'instant."}</p>`}${suite || (hist.loading && games.length ? `<p class="o">Tes autres parties arrivent dans quelques minutes.</p>` : "")}</div>`;
@@ -1575,12 +1649,13 @@ PAGES.hist = () => {
 // Le logo en morceaux : le socle, les deux pointes puis le joyau se posent, tiennent un instant et repartent.
 const DEGRADES = `<defs><linearGradient id="co" gradientUnits="userSpaceOnUse" x1="0" y1="39" x2="0" y2="172"><stop offset="0" stop-color="#f9e5ba"/><stop offset=".45" stop-color="#ecca88"/><stop offset="1" stop-color="#d2a255"/></linearGradient><linearGradient id="ct" gradientUnits="userSpaceOnUse" x1="0" y1="56" x2="0" y2="131"><stop offset="0" stop-color="#2cc4b4"/><stop offset="1" stop-color="#1ba698"/></linearGradient></defs>`;
 const COURONNE = `<div class="chg" role="status" aria-label="Lecture de son historique"><div>${[["s", "o", "M40 149H152V177H40Z", "M40 145H152V172.5H40Z"], ["g", "o", "M15 43 65.5 80 86 137.5H40.5Z", "M15 39 65.5 76 86 133.5H39.5Z"], ["d", "o", "M177 43 126.5 80 106 137.5H151.5Z", "M177 39 126.5 76 106 133.5H152.5Z"], ["j", "t", "M96 11 120 67 96 135.5 72 67Z", "M96 7 120 63 96 131.5 72 63Z"]].map(([c, f, o, d]) => `<svg class="c${c}" viewBox="0 0 192 192">${c === "s" ? DEGRADES : ""}<path fill="${f === "o" ? "#9c6d2e" : "#0a5f57"}" d="${o}"/><path fill="url(#c${f})" d="${d}"/></svg>`).join("")}</div></div>`;
-async function visite(id) {
+// `ami` : ouvert depuis la liste d'amis, `page` celle où l'on était.
+async function visite(id, ami, page) {
   // Déjà ouvert plus bas (toi, ou un joueur d'où l'on vient) : on y retourne.
-  const i = pile.findIndex(x => x.hist.account.puuid === id);
-  if (i >= 0) { pile.length = i + 1; return rentre(); }
-  const j = joueurs[S.game].find(p => p.id === id), v = { nom: j.name || nom(j.champ), champ: j.champ, att: true, err: "" };
-  pile.push({ hist, joueurs, chez, game: S.game, shown: S.shown, hm: S.hm, y: $(".list").scrollTop });
+  const i = pile.findIndex(x => x.hist?.account?.puuid === id);
+  if (i >= 0) { pile.length = i + 1; pile[i].page = "hist"; return rentre(); }
+  const j = ami ? { name: ami.nom } : joueurs[S.game].find(p => p.id === id), v = { nom: j.name || nom(j.champ), champ: j.champ, icone: ami?.icone, att: true, err: "" };
+  pile.push({ hist, joueurs, chez, game: S.game, shown: S.shown, hm: S.hm, y: $(".list")?.scrollTop || 0, page: page || "hist" });
   chez = v; joueurs = {}; hist = { account: { puuid: id, name: j.name }, accounts: [], ranks: {}, games: [] };
   S.game = 0; S.shown = 20; S.hm = "all"; fini = 0; calm = 0; cancelAnimationFrame(glis); draw();
   const r = await fetch("/api/v?p=" + encodeURIComponent(id)).catch(() => null), b = r && r.ok && await r.arrayBuffer().catch(() => null);
@@ -1596,7 +1671,9 @@ function rentre(tout) {
   const b = tout ? pile[0] : pile.pop();
   if (tout) pile = [];
   ({ hist, joueurs, chez } = b); S.game = b.game; S.shown = b.shown; S.hm = b.hm;
-  calm = 0; cancelAnimationFrame(glis); draw();
+  calm = 0; cancelAnimationFrame(glis);
+  if (!tout && b.page !== "hist") return aller(b.page === "sel" && !C ? "play" : b.page);
+  draw();
   const l = $(".list"); if (l) l.scrollTop = b.y;
 }
 function compteVu(p) { S.compte = p; S.shown = 20; S.hm = "all"; S.game = 0; S.menu = null; for (const id in joueurs) delete joueurs[id]; const l = $(".list"); if (l) l.scrollTop = 0; return loadHistory(); }
@@ -1706,7 +1783,7 @@ function jour(l) {
   const lp = c.length && new Set(c.map(g => g.queue)).size === 1;
   const [nb, u] = lp ? [(t > 0 ? "+" : t < 0 ? "−" : "") + Math.abs(t), "LP"] : [v, (ok ? "victoire" : "défaite") + (v > 1 ? "s" : "")];
   const date = new Date(l[0].at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
-  return { p, n, ok, cl: c.length, tot: `<div class="xt ${ok ? "" : "bas"}"><b>${nb}</b><small>${u}</small></div>`, qui: `<div class="xq"><img src="/logo.png" alt=""><span>${esc(hist.account.name || (chez ? chez.nom : ""))}<small>${date}</small></span></div>` };
+  return { p, n, ok, cl: c.length, tot: `<div class="xt ${ok ? "" : "bas"}"><b>${nb}</b><small>${u}</small></div>`, qui: `<div class="xq"><img src="/logo.svg" alt=""><span>${esc(hist.account.name || (chez ? chez.nom : ""))}<small>${date}</small></span></div>` };
 }
 const kda=g=>[g.k,g.d,g.a].join("<i>/</i>"),large=p=>Math.max(...p.map(g=>[g.k,g.d,g.a].join("").length*.45+1.05)); // largeur d'un KDA, en part de sa taille
 function lames(l){
@@ -1818,6 +1895,7 @@ const ferme = () => { S.menu = null; S.sur = false; S.find = ""; if (C) C.fc = "
 addEventListener("click", e => {
   const rm = e.target.closest("[data-rm]"), b = rm || e.target.closest("button,[data-x],[data-sx]");
   if (!b) {
+    if ((S.dm || S.dg != null) && !e.target.closest(".dpop")) return AMIS.dmc();
     // Un clic à côté referme la grille ou l'échange.
     if (/^(ech|tous|add$|sk$)/.test(S.menu || "") && !e.target.closest(".gt,.ech,.adds,.sks,.chrs")) ferme();
     return;
@@ -1849,7 +1927,7 @@ addEventListener("click", e => {
     return;
   }
   const id = sel ? affiche() : liste(cle())[S.sel], k = sel ? cleSel() : cle();
-  if (d.s) { if (C) { C.sorts = Date.now(); setTimeout(draw, 4100); } prendSort(k, id, sel ? pairSel(id) : pair(k, id), +d.s); }
+  if (d.s) { if (sel) { C.sorts = Date.now(); setTimeout(draw, 4100); } prendSort(k, id, sel ? pairSel(id) : pair(k, id), +d.s); }
   else if (d.u) prendRune(id, +d.u);
   // La première est celle qu'AFK Pick met sans choix de ta part.
   else if (d.rec) prendRune(id, 0, d.rec === RG[id + ":" + moi().pos]?.[0].id ? "" : d.rec);
@@ -1892,8 +1970,12 @@ addEventListener("input", e => {
 });
 addEventListener("change", e => { if ("vol" in (e.target.dataset || {})) patchCfg([12, cfg.volume = +e.target.value]); });
 addEventListener("focusout", e => { if ("new" in (e.target.dataset || {})) return cree(1); if (e.target.dataset?.rn) renomme(+e.target.dataset.rn, e.target.value, 1); });
-// Clic droit sur un ami ou un dossier : le même menu.
-addEventListener("contextmenu", e => { const b = e.target.closest?.(".lis .db .am,.lis .dhd.m")?.querySelector(".qui,.plusd"); if (b) { e.preventDefault(); b.click(); } });
+// Clic droit sur un ami (liste, colonne réduite ou groupe) ou un dossier : le même menu.
+addEventListener("contextmenu", e => {
+  const l = e.target.closest?.(".amcol .am,.amis .am"), a = l && F?.amis.find(x => x.p === l.dataset.key);
+  if (a) { e.preventDefault(); AMIS.dm(a.id, l); }
+});
+addEventListener("contextmenu", e => { const b = e.target.closest?.(".lis .dhd.m")?.querySelector(".plusd"); if (b) { e.preventDefault(); b.click(); } });
 addEventListener("keydown", e => {
   const t = e.target, d = t.dataset || {};
   if (e.key === "Enter") {
@@ -1992,7 +2074,7 @@ function recoit(s) {
   // La sélection prend l'écran dès qu'elle commence, et le rend quand elle finit.
   const on = !!(s.connected && s.phase === "ChampSelect" && s.cs);
   if (on && !C) { C = nouvelle(); S.menu = null; S.aopen = false; range(); S.page = "sel"; win("tab-play"); loadRunes(); }
-  if (!on && C) { C = null; S.menu = null; if (S.page === "sel") S.page = "play"; }
+  if (!on && C) { C = null; if (S.page === "sel") { S.page = "play"; S.menu = null; } }
   if (C) {
     const c = C.choix, ph = etape();
     if (c && (c.ph !== (ph === "ban" ? "ban" : "pick") || ph === "fin" || (!c.ici && !s.cs.act[0] && (ph === "ban" ? s.cs.hover : moi().champ || s.cs.hover) === c.id))) C.choix = null;
@@ -2005,6 +2087,8 @@ function recoit(s) {
     // Ton ban vient de passer : la page le dit.
     if (C.et === "ban" && ph !== "ban" && s.cs.bans.ally.includes(C.vise)) C.banni = C.vise;
     if (C.envoi !== ph) C.envoi = "";
+    // C'est à toi et AFK Pick ne joue pas à ta place : la sélection revient. Un court délai, le temps qu'il dise s'il s'en charge.
+    if (S.page !== "sel" && ph !== C.et && ["ban", "choix"].includes(ph)) setTimeout(() => { if (C && S.page !== "sel" && etape() === ph && !agit()) aller("sel"); }, 700);
     C.et = ph;
     if (/^ech/.test(S.menu || "") && !s.cs.swaps.some(w => "ech" + w.cell === S.menu)) S.menu = null;
   }

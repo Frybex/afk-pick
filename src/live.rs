@@ -12,11 +12,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 const PHASE: usize = 0;
-/// Adresses suivies, et âge au-delà duquel on relit quand même la valeur dans le client.
+/// Adresses suivies, et âge au-delà duquel on relit quand même la valeur dans le client (une alerte peut se perdre).
 const FOLLOWED: [(&str, Duration); 5] = [
     ("/lol-gameflow/v1/gameflow-phase", Duration::from_millis(3500)),
-    ("/lol-gameflow/v1/session", Duration::from_secs(60)),
-    ("/lol-lobby/v2/lobby", Duration::from_secs(60)),
+    ("/lol-gameflow/v1/session", Duration::from_secs(120)),
+    ("/lol-lobby/v2/lobby", Duration::from_secs(120)),
     ("/lol-matchmaking/v1/ready-check", Duration::from_millis(1500)),
     ("/lol-champ-select/v1/session", Duration::from_millis(3500)),
 ];
@@ -82,7 +82,34 @@ impl Live {
         Ok(v)
     }
 
-    /// AFK Pick vient de changer quelque chose dans le client : tout est à relire.
+    /// AFK Pick vient de changer quelque chose dans le client : on oublie seulement l'adresse concernée
+    /// (évite de relire 30 Ko de `/lol-gameflow/v1/session` à chaque PATCH de sélection).
+    pub fn forget_for(&self, path: &str) {
+        let mut slots = self.slots();
+        let target = if path.starts_with("/lol-champ-select/") {
+            Some(4)
+        } else if path.starts_with("/lol-matchmaking/v1/ready-check") {
+            Some(3)
+        } else if path.starts_with("/lol-lobby/") {
+            Some(2)
+        } else {
+            None
+        };
+        match target {
+            Some(i) => {
+                slots[i].seen = None;
+                slots[i].seq += 1;
+            }
+            None => {
+                for s in slots.iter_mut() {
+                    s.seen = None;
+                    s.seq += 1;
+                }
+            }
+        }
+    }
+
+    /// Oublie tout (reconnexion WebSocket).
     pub fn forget(&self) {
         for s in self.slots().iter_mut() {
             s.seen = None;
@@ -102,7 +129,18 @@ impl Live {
         if crate::social::TOPICS.iter().any(|t| msg.starts_with(format!("[8,\"{}\"", topic(t)).as_bytes())) {
             return !self.social.swap(true, Ordering::Relaxed);
         }
-        let Ok(Value::Array(mut m)) = serde_json::from_slice(msg) else { return false };
+        // Parse léger : pour les gros événements WAMP (session 30 Ko, lobby 12 Ko, champ-select),
+        // ne garde que les champs utiles + l'enveloppe WAMP (`data`, `eventType`, `uri`).
+        let parsed = if msg.starts_with(b"[8,\"OnJsonApiEvent_lol-gameflow_v1_session\"") {
+            crate::slim::only(msg, &["data", "eventType", "uri", "gameData", "gameId", "queue", "id", "description", "shortName", "map", "name"])
+        } else if msg.starts_with(b"[8,\"OnJsonApiEvent_lol-lobby_v2_lobby\"") {
+            crate::slim::only(msg, &["data", "eventType", "uri", "gameConfig", "queueId", "showPositionSelector", "maxLobbySize", "localMember", "isLeader", "allowedInviteOthers", "firstPositionPreference", "secondPositionPreference", "puuid", "members", "isBot", "summonerName", "summonerIconId", "summonerId", "invitations", "toPuuid", "state"])
+        } else if msg.starts_with(b"[8,\"OnJsonApiEvent_lol-champ-select_v1_session\"") {
+            crate::slim::only(msg, &["data", "eventType", "uri", "id", "gameId", "localPlayerCellId", "myTeam", "theirTeam", "cellId", "championId", "championPickIntent", "assignedPosition", "gameName", "nameVisibilityType", "spell1Id", "spell2Id", "selectedSkinId", "bans", "myTeamBans", "theirTeamBans", "actions", "actorCellId", "completed", "isAllyAction", "isInProgress", "type", "timer", "phase", "adjustedTimeLeftInPhase", "internalNowInEpochMs", "trades", "pickOrderSwaps", "positionSwaps", "state", "benchEnabled", "benchChampions", "allowRerolling", "rerollsRemaining"])
+        } else {
+            serde_json::from_slice(msg).ok()
+        };
+        let Some(Value::Array(mut m)) = parsed else { return false };
         let Some(e) = m.get_mut(2) else { return false };
         if e["uri"] == SOUNDS {
             crate::alert::notified(&e["data"]);

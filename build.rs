@@ -10,6 +10,7 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-changed=assets/afk-pick.rc");
     println!("cargo:rerun-if-changed=assets/icon.ico");
+    println!("cargo:rerun-if-changed=assets/logo.svg");
     println!("cargo:rerun-if-changed=ui.html");
     println!("cargo:rerun-if-changed=setup.html");
     // Outils de mesure gardés hors du dépôt : ajoutés aux tests seulement s'ils sont sur ce PC.
@@ -22,6 +23,9 @@ fn main() {
     // Les DLL de Windows viennent de System32, jamais du dossier du .exe : une fausse DLL posée dans
     // « Téléchargements » n'est pas chargée (LOAD_LIBRARY_SEARCH_SYSTEM32).
     println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+    // Fusionne les fonctions/tables identiques (COMDAT folding) et supprime les sections inutilisées.
+    println!("cargo:rustc-link-arg-bins=/OPT:REF");
+    println!("cargo:rustc-link-arg-bins=/OPT:ICF=5");
 
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     compress_html("ui.html", &out_dir.join("ui.html.gz"));
@@ -45,8 +49,7 @@ fn main() {
     }
 }
 
-/// Minification conservatrice (supprime les commentaires HTML/CSS/JS pleine ligne et l'indentation)
-/// puis compression gzip niveau 9 dans OUT_DIR.
+/// Minification sûre (HTML, CSS et JS) puis compression gzip niveau 9 dans OUT_DIR.
 fn compress_html(src: &str, dst: &Path) {
     let raw = std::fs::read_to_string(src).expect("lecture html");
     let min = minify_html(&raw);
@@ -56,76 +59,232 @@ fn compress_html(src: &str, dst: &Path) {
     std::fs::write(dst, gz).expect("ecriture html.gz");
 }
 
-fn minify_html(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut in_style = false;
-    let mut in_script = false;
-    let mut in_block_comment = false;
-
-    for raw_line in s.lines() {
-        let mut line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if line.starts_with("<style") {
-            in_style = true;
-        } else if line.starts_with("</style>") {
-            in_style = false;
-        } else if line.starts_with("<script") {
-            in_script = true;
-        } else if line.starts_with("</script>") {
-            in_script = false;
-        }
-
-        if in_style {
-            let mut stripped = String::with_capacity(line.len());
-            let bytes = line.as_bytes();
-            let mut i = 0;
-            while i < bytes.len() {
-                if in_block_comment {
-                    if i + 1 < bytes.len() && bytes[i] == b'*' && bytes[i + 1] == b'/' {
-                        in_block_comment = false;
-                        i += 2;
-                    } else {
-                        i += 1;
-                    }
-                } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
-                    in_block_comment = true;
-                    i += 2;
-                } else {
-                    let ch = line[i..].chars().next().unwrap();
-                    stripped.push(ch);
-                    i += ch.len_utf8();
-                }
-            }
-            let t = stripped.trim();
-            if !t.is_empty() {
-                out.push_str(t);
-                out.push('\n');
-            }
-            continue;
-        }
-
-        if in_script {
-            // Supprime uniquement les lignes de commentaires JS pures (ne touche jamais aux littéraux).
-            if line.starts_with("//") {
+fn minify_css(css: &str) -> String {
+    // 1. Supprime tous les commentaires /* ... */ (hors chaînes entre guillemets).
+    let bytes = css.as_bytes();
+    let mut no_comm = String::with_capacity(css.len());
+    let mut i = 0;
+    let mut quote: u8 = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if quote != 0 {
+            let ch = css[i..].chars().next().unwrap();
+            no_comm.push(ch);
+            if b == b'\\' && i + 1 < bytes.len() {
+                i += 1;
+                let ch2 = css[i..].chars().next().unwrap();
+                no_comm.push(ch2);
+                i += ch2.len_utf8();
                 continue;
             }
-            out.push_str(line);
-            out.push('\n');
+            if b == quote {
+                quote = 0;
+            }
+            i += ch.len_utf8();
+        } else if b == b'"' || b == b'\'' {
+            quote = b;
+            no_comm.push(b as char);
+            i += 1;
+        } else if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+        } else {
+            let ch = css[i..].chars().next().unwrap();
+            no_comm.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    // 2. Réduit les espaces inutiles autour des ponctuations CSS sans casser calc() ni les sélecteurs.
+    let mut out = String::with_capacity(no_comm.len());
+    let nb = no_comm.as_bytes();
+    let mut i = 0;
+    quote = 0;
+    let mut pending_space = false;
+    while i < nb.len() {
+        let b = nb[i];
+        if quote != 0 {
+            let ch = no_comm[i..].chars().next().unwrap();
+            out.push(ch);
+            if b == b'\\' && i + 1 < nb.len() {
+                i += 1;
+                let ch2 = no_comm[i..].chars().next().unwrap();
+                out.push(ch2);
+                i += ch2.len_utf8();
+                continue;
+            }
+            if b == quote {
+                quote = 0;
+            }
+            i += ch.len_utf8();
             continue;
         }
-
-        // HTML hors style/script : enlève les commentaires mono-ligne.
-        if line.starts_with("<!--") && line.ends_with("-->") {
+        if b.is_ascii_whitespace() {
+            pending_space = !out.is_empty();
+            i += 1;
             continue;
         }
-        // Collapse indentation uniquement.
-        line = line.trim();
-        out.push_str(line);
-        out.push('\n');
+        if b == b'"' || b == b'\'' {
+            if pending_space && !matches!(out.as_bytes().last(), Some(b'{' | b'}' | b';' | b':' | b',' | b'(')) {
+                out.push(' ');
+            }
+            pending_space = false;
+            quote = b;
+            out.push(b as char);
+            i += 1;
+            continue;
+        }
+        // Supprime le ';' juste avant '}'.
+        if b == b'}' && out.ends_with(';') {
+            out.pop();
+        }
+        if pending_space {
+            let prev = out.as_bytes().last().copied().unwrap_or(0);
+            // Garde l'espace avant '(' (ex. `and (`) et autour de '+'/'-' (ex. `calc(100% - 50px)`).
+            let drop_space = matches!(b, b'{' | b'}' | b';' | b':' | b',' | b'>' | b'~' | b')')
+                || matches!(prev, b'{' | b'}' | b';' | b':' | b',' | b'>' | b'~' | b'(');
+            if !drop_space {
+                out.push(' ');
+            }
+            pending_space = false;
+        }
+        let ch = no_comm[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
     }
     out
+}
+
+/// Supprime les commentaires JS pleine ligne et de fin de ligne hors chaînes/littéraux/regex.
+fn strip_js_line_comment(line: &str) -> &str {
+    let b = line.as_bytes();
+    let mut i = 0;
+    let mut quote: u8 = 0;
+    let mut in_regex = false;
+    let mut in_class = false;
+    while i < b.len() {
+        let c = b[i];
+        if quote != 0 {
+            if c == b'\\' {
+                i += 2;
+                continue;
+            }
+            if c == quote {
+                quote = 0;
+            }
+            i += 1;
+            continue;
+        }
+        if in_regex {
+            if c == b'\\' {
+                i += 2;
+                continue;
+            }
+            if c == b'[' {
+                in_class = true;
+            } else if c == b']' {
+                in_class = false;
+            } else if c == b'/' && !in_class {
+                in_regex = false;
+            }
+            i += 1;
+            continue;
+        }
+        if c == b'/' && i + 1 < b.len() && b[i + 1] == b'/' {
+            return line[..i].trim_end();
+        }
+        if matches!(c, b'"' | b'\'' | b'`') {
+            quote = c;
+            i += 1;
+            continue;
+        }
+        // Détection conservatrice d'un littéral regex : `/` précédé d'un opérateur/délimiteur.
+        if c == b'/' {
+            let prev = line[..i].trim_end().as_bytes().last().copied().unwrap_or(b'(');
+            if matches!(prev, b'(' | b'=' | b',' | b':' | b'?' | b'!' | b'&' | b'|' | b'[' | b'{' | b';' | b'\n') {
+                in_regex = true;
+                i += 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    line
+}
+
+fn minify_html(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while !rest.is_empty() {
+        let next_style = rest.find("<style");
+        let next_script = rest.find("<script");
+        let pick_style = match (next_style, next_script) {
+            (Some(st), Some(sc)) => st < sc,
+            (Some(_), None) => true,
+            _ => false,
+        };
+        if pick_style {
+            let st = next_style.unwrap();
+            minify_html_fragment(&rest[..st], &mut out);
+            let after = &rest[st..];
+            let open_end = after.find('>').expect("style tag") + 1;
+            out.push_str(&after[..open_end]);
+            let body = &after[open_end..];
+            let close = body.find("</style>").expect("style close");
+            out.push_str(&minify_css(&body[..close]));
+            out.push_str("</style>");
+            rest = &body[close + "</style>".len()..];
+        } else if let Some(sc) = next_script {
+            minify_html_fragment(&rest[..sc], &mut out);
+            let after = &rest[sc..];
+            let open_end = after.find('>').expect("script tag") + 1;
+            out.push_str(&after[..open_end]);
+            let body = &after[open_end..];
+            let close = body.find("</script>").expect("script close");
+            for raw in body[..close].lines() {
+                let t = raw.trim();
+                if t.is_empty() || t.starts_with("//") {
+                    continue;
+                }
+                let cleaned = strip_js_line_comment(t);
+                if !cleaned.is_empty() {
+                    out.push_str(cleaned);
+                    out.push('\n');
+                }
+            }
+            out.push_str("</script>");
+            rest = &body[close + "</script>".len()..];
+        } else {
+            minify_html_fragment(rest, &mut out);
+            break;
+        }
+    }
+    out
+}
+
+fn minify_html_fragment(frag: &str, out: &mut String) {
+    let mut rest = frag;
+    while let Some(c0) = rest.find("<!--") {
+        append_trimmed_lines(&rest[..c0], out);
+        if let Some(c1) = rest[c0 + 4..].find("-->") {
+            rest = &rest[c0 + 4 + c1 + 3..];
+        } else {
+            return;
+        }
+    }
+    append_trimmed_lines(rest, out);
+}
+
+fn append_trimmed_lines(s: &str, out: &mut String) {
+    for raw in s.lines() {
+        let t = raw.trim();
+        if !t.is_empty() {
+            out.push_str(t);
+            out.push('\n');
+        }
+    }
 }
 
 /// rc.exe du Windows SDK le plus récent (ou celui donné par la variable RC).

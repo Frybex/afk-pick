@@ -70,8 +70,8 @@ fn add(hwnd: HWND) {
     unsafe { Shell_NotifyIconW(NIM_ADD, &nid) };
 }
 
-/// Crée l'icône et traite ses messages, sur son propre fil.
-pub fn run() {
+/// Crée l'icône sur le fil Win32 courant (partage sa boucle de messages avec la fenêtre : zéro fil en plus).
+pub fn init_on_current_thread() {
     // SAFETY: appels Win32 classiques sur ce seul fil ; chaînes valides pendant les appels.
     unsafe {
         let instance = GetModuleHandleW(null());
@@ -93,12 +93,6 @@ pub fn run() {
         // Si l'Explorateur Windows redémarre, il faut remettre l'icône.
         TASKBAR_CREATED.store(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()), Ordering::SeqCst);
         add(hwnd);
-
-        let mut msg: MSG = std::mem::zeroed();
-        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
     }
 }
 

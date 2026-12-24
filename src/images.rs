@@ -1,17 +1,27 @@
-//! Cache d'images sur le disque (la page garde aussi les siennes : rien en mémoire ici) + transcodage natif Windows (WIC, zéro crate image).
-//! - Icônes de rôles : SVG officiels embarqués (0 requête réseau, ~1,5 Ko total).
+//! Cache d'images compact en fichier pack unique (`imgcache-v2.pak`, zéro perte de clusters NTFS 4 Ko)
+//! + transcodage natif Windows WIC (qualité JPEG 4:2:0 réglée + filtre PNG adaptatif, zéro crate image).
+//! - Icônes de rôles : SVG officiels minifiés embarqués (0 requête réseau, ~1,2 Ko total).
 //! - Icônes de champions (PNG ~27 Ko) → JPEG à la même taille, 120 px au plus (~4× plus léger).
-//! - Icônes de runes (256×256 RGBA PNG ~46 Ko) → PNG 128×128 (net même en plein écran, ~3× plus léger).
-//! - Icônes de sorts (64×64 PNG ~4,5 Ko) → JPEG 48×48 (~1,5 Ko, ~3× plus léger).
+//! - Vignettes et illustrations de skins : déjà en JPEG, gardées telles quelles.
+//! - Icônes de runes (256×256 PNG ~46 Ko) → PNG 128×128 adaptatif (net même en plein écran).
+//! - Icônes d'objets / profil / sorts → JPEG 48–96 px.
 
 use crate::lcu::{Api, Lcu};
 use serde_json::{Value, json};
-use std::io::Write;
+use std::collections::HashMap;
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// Durée de vie d'une image gardée sur le disque.
-const DISK_KEEP: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
+/// Durée de vie d'une image gardée sur le disque (30 jours).
+const DISK_KEEP_SECS: u64 = 30 * 24 * 3600;
+const PAK_MAGIC: &[u8; 4] = b"AFKI";
+const PAK_MAX_BYTES: u64 = 24 * 1024 * 1024;
+/// Ce qui reste après un ménage : assez de place libre pour ne pas recommencer à chaque image.
+const PAK_KEEP_BYTES: u64 = 18 * 1024 * 1024;
+/// Réglage par défaut de Windows : les icônes sont petites, plus bas la perte se voit.
+const JPEG_QUALITY: f32 = 0.9;
 
 pub struct CachedImg {
     pub bytes: Vec<u8>,
@@ -19,39 +29,32 @@ pub struct CachedImg {
     pub etag: String,
 }
 
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
 impl CachedImg {
     fn new(bytes: Vec<u8>, ctype: &'static str) -> CachedImg {
-        // Empreinte FNV-1a 64 bits rapide pour ETag / 304 Not Modified.
-        let mut h: u64 = 0xcbf29ce484222325;
-        for &b in &bytes {
-            h ^= b as u64;
-            h = h.wrapping_mul(0x100000001b3);
-        }
-        let etag = format!("\"{h:016x}\"");
+        let etag = format!("\"{:016x}\"", fnv1a(&bytes));
         CachedImg { bytes, ctype, etag }
     }
 }
 
-/// Logos officiels des 5 rôles (CommunityDragon, minifiés, sans lien CSS mort) : 0 requête HTTPS, marche hors-ligne.
+/// Logos officiels des 5 rôles (CommunityDragon, minifiés) : 0 requête HTTPS, marche hors-ligne.
 pub fn role_svg(name: &str) -> Option<&'static [u8]> {
     Some(match name {
-        "top" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path opacity=".5" fill="#785a28" fill-rule="evenodd" d="M21,14H14v7h7V14Zm5-3V26L11.014,26l-4,4H30V7.016Z"/><polygon fill="#c8aa6e" points="4 4 4.003 28.045 9 23 9 9 23 9 28.045 4.003 4 4"/></svg>"##,
-        "jungle" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path fill="#c8aa6e" fill-rule="evenodd" d="M25,3c-2.128,3.3-5.147,6.851-6.966,11.469A42.373,42.373,0,0,1,20,20a27.7,27.7,0,0,1,1-3C21,12.023,22.856,8.277,25,3ZM13,20c-1.488-4.487-4.76-6.966-9-9,3.868,3.136,4.422,7.52,5,12l3.743,3.312C14.215,27.917,16.527,30.451,17,31c4.555-9.445-3.366-20.8-8-28C11.67,9.573,13.717,13.342,13,20Zm8,5a15.271,15.271,0,0,1,0,2l4-4c0.578-4.48,1.132-8.864,5-12C24.712,13.537,22.134,18.854,21,25Z"/></svg>"##,
-        "middle" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path opacity=".5" fill="#785a28" fill-rule="evenodd" d="M30,12.968l-4.008,4L26,26H17l-4,4H30ZM16.979,8L21,4H4V20.977L8,17,8,8h8.981Z"/><polygon fill="#c8aa6e" points="25 4 4 25 4 30 9 30 30 9 30 4 25 4"/></svg>"##,
-        "bottom" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path opacity=".5" fill="#785a28" fill-rule="evenodd" d="M13,20h7V13H13v7ZM4,4V26.984l3.955-4L8,8,22.986,8l4-4H4Z"/><polygon fill="#c8aa6e" points="29.997 5.955 25 11 25 25 11 25 5.955 29.997 30 30 29.997 5.955"/></svg>"##,
-        "utility" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path fill="#c8aa6e" fill-rule="evenodd" d="M26,13c3.535,0,8-4,8-4H23l-3,3,2,7,5-2-3-4h2ZM22,5L20.827,3H13.062L12,5l5,6Zm-5,9-1-1L13,28l4,3,4-3L18,13ZM11,9H0s4.465,4,8,4h2L7,17l5,2,2-7Z"/></svg>"##,
+        "top" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path opacity=".5" fill="#785a28" fill-rule="evenodd" d="M21 14h-7v7h7zm5-3v15H11l-4 4h23V7z"/><polygon fill="#c8aa6e" points="4 4 4 28 9 23 9 9 23 9 28 4"/></svg>"##,
+        "jungle" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path fill="#c8aa6e" fill-rule="evenodd" d="M25 3c-2.1 3.3-5.1 6.9-7 11.5a42 42 0 0 1 2 5.5 28 28 0 0 1 1-3c0-5 1.9-8.7 4-14zM13 20c-1.5-4.5-4.8-7-9-9 3.9 3.1 4.4 7.5 5 12l3.7 3.3C14.2 27.9 16.5 30.5 17 31c4.6-9.4-3.4-20.8-8-28 2.7 6.6 4.7 10.3 4 17zm8 5a15 15 0 0 1 0 2l4-4c.6-4.5 1.1-8.9 5-12-5.3 2.5-7.9 7.9-9 14z"/></svg>"##,
+        "middle" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path opacity=".5" fill="#785a28" fill-rule="evenodd" d="M30 13l-4 4v9h-9l-4 4h17zM17 8l4-4H4v17l4-4V8z"/><polygon fill="#c8aa6e" points="25 4 4 25 4 30 9 30 30 9 30 4"/></svg>"##,
+        "bottom" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path opacity=".5" fill="#785a28" fill-rule="evenodd" d="M13 20h7v-7h-7zM4 4v23l4-4V8h15l4-4z"/><polygon fill="#c8aa6e" points="30 6 25 11 25 25 11 25 6 30 30 30"/></svg>"##,
+        "utility" => br##"<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34"><path fill="#c8aa6e" fill-rule="evenodd" d="M26 13c3.5 0 8-4 8-4H23l-3 3 2 7 5-2-3-4zm-4-8-1.2-2H13.1L12 5l5 6zm-5 9-1-1-3 15 4 3 4-3-3-15zM11 9H0s4.5 4 8 4h2l-3 4 5 2 2-7z"/></svg>"##,
         _ => return None,
     })
-}
-
-fn cache_dir() -> Option<PathBuf> {
-    static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
-    DIR.get_or_init(|| {
-        let dir = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("AFK Pick").join("imgcache-v1"))?;
-        let _ = std::fs::create_dir_all(&dir);
-        Some(dir)
-    })
-    .clone()
 }
 
 fn ctype_from_magic(b: &[u8]) -> &'static str {
@@ -62,30 +65,157 @@ fn ctype_from_magic(b: &[u8]) -> &'static str {
     }
 }
 
-fn disk_key(key: &str) -> String {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for &b in key.as_bytes() {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x100000001b3);
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+// ---------- Pack binaire unique `imgcache-v2.pak` (zéro perte NTFS, un seul descripteur) ----------
+
+struct Pack {
+    path: PathBuf,
+    file: File,
+    /// hash(clé) -> (offset payload, taille, mtime_secs)
+    index: HashMap<u64, (u64, u32, u64)>,
+    end: u64,
+}
+
+impl Pack {
+    fn open(base: &Path) -> Option<Pack> {
+        let _ = std::fs::create_dir_all(base);
+        let path = base.join("imgcache-v2.pak");
+        let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path).ok()?;
+        let len = file.metadata().ok()?.len();
+        let mut index = HashMap::new();
+        let mut pos = 0u64;
+        let mut hdr = [0u8; 24];
+        while pos + 24 <= len {
+            if file.seek(SeekFrom::Start(pos)).is_err() || file.read_exact(&mut hdr).is_err() {
+                break;
+            }
+            if &hdr[..4] != PAK_MAGIC {
+                break;
+            }
+            let key = u64::from_le_bytes(hdr[4..12].try_into().unwrap());
+            let mtime = u64::from_le_bytes(hdr[12..20].try_into().unwrap());
+            let sz = u32::from_le_bytes(hdr[20..24].try_into().unwrap());
+            let next = pos + 24 + sz as u64;
+            if next > len || sz > 4 * 1024 * 1024 {
+                break;
+            }
+            index.insert(key, (pos + 24, sz, mtime));
+            pos = next;
+        }
+        if pos < len {
+            let _ = file.set_len(pos);
+        }
+        Some(Pack { path, file, index, end: pos })
     }
-    format!("{h:016x}.img")
+
+    fn get(&mut self, key: u64) -> Option<(Vec<u8>, bool)> {
+        let &(off, sz, mtime) = self.index.get(&key)?;
+        let fresh = now_secs().saturating_sub(mtime) < DISK_KEEP_SECS;
+        if self.file.seek(SeekFrom::Start(off)).is_err() {
+            return None;
+        }
+        let mut buf = vec![0u8; sz as usize];
+        self.file.read_exact(&mut buf).ok()?;
+        Some((buf, fresh))
+    }
+
+    fn put(&mut self, key: u64, data: &[u8]) {
+        if data.len() > 4 * 1024 * 1024 {
+            return;
+        }
+        let mtime = now_secs();
+        let mut hdr = [0u8; 24];
+        hdr[..4].copy_from_slice(PAK_MAGIC);
+        hdr[4..12].copy_from_slice(&key.to_le_bytes());
+        hdr[12..20].copy_from_slice(&mtime.to_le_bytes());
+        hdr[20..24].copy_from_slice(&(data.len() as u32).to_le_bytes());
+        if self.file.seek(SeekFrom::Start(self.end)).is_ok()
+            && self.file.write_all(&hdr).is_ok()
+            && self.file.write_all(data).is_ok()
+        {
+            self.index.insert(key, (self.end + 24, data.len() as u32, mtime));
+            self.end += 24 + data.len() as u64;
+            if self.end > PAK_MAX_BYTES {
+                self.compact();
+            }
+        }
+    }
+
+    /// Réécrit le pack avec les images les plus récentes, au plus `PAK_KEEP_BYTES`.
+    fn compact(&mut self) {
+        let tmp_path = self.path.with_extension("pak.tmp");
+        let Ok(mut out) = File::create(&tmp_path) else { return };
+        let now = now_secs();
+        let mut new_idx = HashMap::with_capacity(self.index.len());
+        let mut pos = 0u64;
+        // La plus récente d'abord : à date égale, la dernière rangée est la plus loin dans le fichier.
+        let mut all: Vec<_> = self.index.iter().map(|(&key, &(off, sz, mtime))| (mtime, off, sz, key)).collect();
+        all.sort_unstable_by(|a, b| b.cmp(a));
+        for (mtime, off, sz, key) in all {
+            if now.saturating_sub(mtime) >= DISK_KEEP_SECS || pos + 24 + sz as u64 > PAK_KEEP_BYTES {
+                break;
+            }
+            if self.file.seek(SeekFrom::Start(off)).is_err() {
+                continue;
+            }
+            let mut buf = vec![0u8; sz as usize];
+            if self.file.read_exact(&mut buf).is_err() {
+                continue;
+            }
+            let mut hdr = [0u8; 24];
+            hdr[..4].copy_from_slice(PAK_MAGIC);
+            hdr[4..12].copy_from_slice(&key.to_le_bytes());
+            hdr[12..20].copy_from_slice(&mtime.to_le_bytes());
+            hdr[20..24].copy_from_slice(&sz.to_le_bytes());
+            if out.write_all(&hdr).is_err() || out.write_all(&buf).is_err() {
+                drop(out);
+                let _ = std::fs::remove_file(&tmp_path);
+                return;
+            }
+            new_idx.insert(key, (pos + 24, sz, mtime));
+            pos += 24 + sz as u64;
+        }
+        drop(out);
+        if let Ok(reopened) = OpenOptions::new().read(true).write(true).open(&tmp_path) {
+            drop(reopened);
+            if std::fs::rename(&tmp_path, &self.path).is_ok()
+                && let Ok(f) = OpenOptions::new().read(true).write(true).open(&self.path)
+            {
+                self.file = f;
+                self.index = new_idx;
+                self.end = pos;
+            }
+        }
+    }
+}
+
+fn pack() -> Option<&'static Mutex<Pack>> {
+    static PAK: OnceLock<Option<Mutex<Pack>>> = OnceLock::new();
+    PAK.get_or_init(|| {
+        let base = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("AFK Pick"))?;
+        // Le cache des versions d'avant (une image par fichier) ne sert plus.
+        let old = base.join("imgcache-v1");
+        if old.is_dir() {
+            std::thread::spawn(move || std::fs::remove_dir_all(old));
+        }
+        Pack::open(&base).map(Mutex::new)
+    })
+    .as_ref()
 }
 
 fn get_or_fetch(key: &str, target_px: u32, as_jpeg: bool, fetch: impl FnOnce() -> Option<Vec<u8>>) -> Option<CachedImg> {
     let keep = |bytes: Vec<u8>, ctype: &'static str| Some(CachedImg::new(bytes, ctype));
-    let disk = cache_dir().map(|d| d.join(disk_key(key)));
-    let saved = disk.as_ref().and_then(|path| std::fs::read(path).ok()).filter(|b| b.len() > 16);
-    // Copie trop vieille : on la redemande (Riot refait parfois une icône).
-    let fresh = disk.as_ref().is_some_and(|path| {
-        std::fs::metadata(path).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age < DISK_KEEP))
-    });
-    if fresh && let Some(bytes) = saved {
+    let kh = fnv1a(key.as_bytes());
+    let saved = pack().and_then(|m| m.lock().unwrap_or_else(|e| e.into_inner()).get(kh));
+    if let Some((bytes, true)) = saved {
         let ctype = ctype_from_magic(&bytes);
         return keep(bytes, ctype);
     }
     let Some(raw) = fetch() else {
-        // Ni client ni internet : la vieille copie vaut mieux que rien.
-        let bytes = saved?;
+        let (bytes, _) = saved?;
         let ctype = ctype_from_magic(&bytes);
         return keep(bytes, ctype);
     };
@@ -96,8 +226,8 @@ fn get_or_fetch(key: &str, target_px: u32, as_jpeg: bool, fetch: impl FnOnce() -
             (raw, ctype)
         }
     };
-    if let Some(path) = &disk {
-        let _ = std::fs::write(path, &bytes);
+    if let Some(m) = pack() {
+        m.lock().unwrap_or_else(|e| e.into_inner()).put(kh, &bytes);
     }
     keep(bytes, ctype)
 }
@@ -116,7 +246,7 @@ pub fn champion_icon(id: i64, lcu: &Lcu) -> Option<CachedImg> {
     })
 }
 
-/// Image du jeu (`/lol-game-data/assets/...` : runes 256×256 → 128×128 PNG, sorts 64×64 → 48×48 JPEG).
+/// Image du jeu (`/lol-game-data/assets/...` : runes 128 px PNG, sorts 48 px, objets 64 px et profil 96 px JPEG).
 pub fn game_asset(path: &str, lcu: &Lcu) -> Option<CachedImg> {
     let lower = path.to_ascii_lowercase();
     let (target_px, as_jpeg) = if lower.contains("spells/icons2d/") {
@@ -130,7 +260,6 @@ pub fn game_asset(path: &str, lcu: &Lcu) -> Option<CachedImg> {
     } else {
         (96, false)
     };
-    // La taille fait partie de la clé : une copie gardée en plus petit n'est pas resservie.
     get_or_fetch(&format!("{target_px}:{lower}"), target_px, as_jpeg, || {
         lcu.raw(path).or_else(|| {
             let rest = &lower["/lol-game-data/assets/".len()..];
@@ -141,10 +270,10 @@ pub fn game_asset(path: &str, lcu: &Lcu) -> Option<CachedImg> {
 }
 
 /// Une image du jeu telle quelle (grande illustration, vignette, chroma), par son adresse dans le client.
-fn untouched(path: &str, lcu: &Lcu) -> Option<CachedImg> {
+fn untouched(path: &str, accept: &str, lcu: &Lcu) -> Option<CachedImg> {
     let lower = path.to_ascii_lowercase();
-    // Déjà en JPEG à la bonne taille : aucun réglage ne la rendrait plus légère sans l'abîmer.
-    get_or_fetch(&lower, 0, false, || lcu.raw(path).or_else(|| public(&lower, "image/jpeg", 3 * 1024 * 1024)))
+    // Déjà à la bonne taille : la réencoder l'abîmerait.
+    get_or_fetch(&lower, 0, false, || lcu.raw(path).or_else(|| public(&lower, accept, 3 * 1024 * 1024)))
 }
 
 /// La copie publique d'un fichier du jeu (CommunityDragon), quand League est fermé.
@@ -153,9 +282,20 @@ fn public(lower: &str, accept: &str, max: usize) -> Option<Vec<u8>> {
     crate::http::get_url(&format!("https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/{rest}"), accept, max)
 }
 
-/// Un fichier de données du jeu en français : le client, sinon la copie publique. Gardé tant qu'AFK Pick tourne.
+static SEEN: Mutex<Vec<(String, Arc<Value>)>> = Mutex::new(Vec::new());
+
+/// Libère les JSON de champions/objets en RAM quand la fenêtre est fermée.
+pub fn clear_cache() {
+    let mut list = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if !list.is_empty() {
+        list.clear();
+        list.shrink_to_fit();
+        crate::mem::soil();
+    }
+}
+
+/// Un fichier de données du jeu en français : le client, sinon la copie publique. Gardé tant que la fenêtre sert.
 fn data(name: &str, lcu: &Lcu) -> Option<Arc<Value>> {
-    static SEEN: Mutex<Vec<(String, Arc<Value>)>> = Mutex::new(Vec::new());
     let seen = || SEEN.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(hit) = seen().iter().find(|(n, _)| n == name) {
         return Some(hit.1.clone());
@@ -170,8 +310,7 @@ fn data(name: &str, lcu: &Lcu) -> Option<Arc<Value>> {
     if let Some(hit) = list.iter().find(|(n, _)| n == name) {
         return Some(hit.1.clone());
     }
-    // Une vingtaine de champions suffit : une journée ou une sélection n'en montre pas plus.
-    if list.len() >= 24 {
+    if list.len() >= 8 {
         list.remove(0);
     }
     list.push((name.into(), v.clone()));
@@ -186,16 +325,16 @@ fn skins(champ: i64, lcu: &Lcu) -> Option<Arc<Value>> {
 pub fn skin_image(id: i64, key: &str, lcu: &Lcu) -> Option<CachedImg> {
     let champ = skins(id / 1000, lcu)?;
     let list = champ["skins"].as_array()?;
-    // Un chroma n'a pas d'illustration à lui : celle de son skin.
     let owns = |s: &&Value| s["id"] == id || s["chromas"].as_array().is_some_and(|c| c.iter().any(|c| c["id"] == id));
-    untouched(list.iter().find(owns).or(list.first())?[key].as_str()?, lcu)
+    // Un chroma n'a pas d'illustration à lui : celle de son skin.
+    untouched(list.iter().find(owns).or(list.first())?[key].as_str()?, "image/jpeg", lcu)
 }
 
 /// Le champion avec ce chroma (272 × 304).
 pub fn chroma_image(id: i64, lcu: &Lcu) -> Option<CachedImg> {
     let champ = skins(id / 1000, lcu)?;
     let found = champ["skins"].as_array()?.iter().filter_map(|s| s["chromas"].as_array()).flatten().find(|c| c["id"] == id)?["chromaPath"].as_str()?;
-    untouched(found, lcu)
+    untouched(found, "image/png", lcu)
 }
 
 /// Icône d'un objet du jeu.
@@ -204,10 +343,16 @@ pub fn item_icon(id: i64, lcu: &Lcu) -> Option<CachedImg> {
     game_asset(items.as_array()?.iter().find(|i| i["id"] == id)?["iconPath"].as_str()?, lcu)
 }
 
-/// Noms des objets : { "3078": "Force de la trinité" }.
-pub fn item_names(lcu: &Lcu) -> Option<Value> {
+/// Noms des objets : `[(id, nom)]`.
+pub fn item_names(lcu: &Lcu) -> Option<Vec<(i64, String)>> {
     let items = data("items.json", lcu)?;
-    Some(items.as_array()?.iter().filter_map(|i| Some((i["id"].as_i64()?.to_string(), i["name"].clone()))).collect::<serde_json::Map<_, _>>().into())
+    Some(
+        items
+            .as_array()?
+            .iter()
+            .filter_map(|i| Some((i["id"].as_i64()?, i["name"].as_str()?.to_string())))
+            .collect(),
+    )
 }
 
 /// Skins d'un champion et leurs chromas : `[{ "id", "n", "c": [{ "id", "n", "k": ["#…"] }] }]`.
@@ -217,11 +362,9 @@ pub fn skin_list(champ: i64, which: Skins, lcu: &Lcu) -> Option<Value> {
     let live = match which {
         Skins::All => None,
         Skins::Playable => lcu.get("/lol-champ-select/v1/skin-carousel-skins").ok().flatten(),
-        // Sans réponse du client, on ne montre pas des skins que tu n'as peut-être pas.
         Skins::Owned => Some(owned(&lcu.get(&format!("/lol-champions/v1/inventories/{}/champions/{champ}/skins", summoner(lcu)?)).ok()??)),
     };
     let list = playable(&all, live.as_ref().and_then(Value::as_array).map(Vec::as_slice), champ);
-    // Vide juste après le verrouillage : le client montre encore le champion d'avant, la page redemande.
     (list.as_array().is_some_and(|l| !l.is_empty())).then_some(list)
 }
 
@@ -236,7 +379,6 @@ fn summoner(lcu: &Lcu) -> Option<u64> {
     lcu.get("/lol-summoner/v1/current-summoner").ok()??["summonerId"].as_u64().filter(|id| *id > 0)
 }
 
-/// L'inventaire du compte, dans la forme de la liste donnée pendant la sélection.
 fn owned(list: &Value) -> Value {
     let has = |s: &Value| s["ownership"]["owned"] == true || s["ownership"]["rental"]["rented"] == true;
     let one = |s: &Value| json!({ "id": s["id"], "unlocked": has(s), "disabled": s["disabled"] });
@@ -297,7 +439,6 @@ fn write_new(dir: &Path, day: &str, png: &[u8]) -> std::io::Result<()> {
         match std::fs::File::create_new(&path) {
             Ok(mut f) => {
                 return f.write_all(png).inspect_err(|_| {
-                    // Disque plein : pas de moitié d'image derrière nous.
                     let _ = std::fs::remove_file(&path);
                 });
             }
@@ -308,22 +449,23 @@ fn write_new(dir: &Path, day: &str, png: &[u8]) -> std::io::Result<()> {
     Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
-/// Redimensionne et ré-encode un PNG en mémoire via Windows Imaging Component (WIC).
-/// Aucune bibliothèque d'image embarquée dans le .exe.
-pub fn transcode_wic(png: &[u8], max_px: u32, as_jpeg: bool) -> Option<(Vec<u8>, &'static str)> {
+/// Redimensionne et ré-encode une image en mémoire via Windows Imaging Component (WIC).
+/// JPEG 4:2:0, ou PNG avec filtre adaptatif (sans perte, plus léger).
+pub fn transcode_wic(raw: &[u8], max_px: u32, as_jpeg: bool) -> Option<(Vec<u8>, &'static str)> {
     use windows::Win32::Graphics::Imaging::*;
-    use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
+    use windows::Win32::System::Com::StructuredStorage::{CreateStreamOnHGlobal, PROPBAG2};
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, IStream, STATFLAG_NONAME,
         STREAM_SEEK_SET,
     };
-    use windows::core::Interface;
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::core::{Interface, PWSTR, w};
 
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
         let in_stream = factory.CreateStream().ok()?;
-        in_stream.InitializeFromMemory(png).ok()?;
+        in_stream.InitializeFromMemory(raw).ok()?;
         let decoder = factory
             .CreateDecoderFromStream(&in_stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)
             .ok()?;
@@ -354,6 +496,24 @@ pub fn transcode_wic(png: &[u8], max_px: u32, as_jpeg: bool) -> Option<(Vec<u8>,
         let mut props = None;
         encoder.CreateNewFrame(&mut frame_enc, &mut props).ok()?;
         let frame_enc = frame_enc?;
+        if let Some(bag) = props.as_ref() {
+            if as_jpeg {
+                let names = [w!("ImageQuality"), w!("JpegYCrCbSubsampling")];
+                let bags = [
+                    PROPBAG2 { pstrName: PWSTR(names[0].as_ptr() as *mut _), ..Default::default() },
+                    PROPBAG2 { pstrName: PWSTR(names[1].as_ptr() as *mut _), ..Default::default() },
+                ];
+                // WICJpegYCrCbSubsampling420 = 3
+                let vals = [VARIANT::from(JPEG_QUALITY), VARIANT::from(3u8)];
+                let _ = bag.Write(2, bags.as_ptr(), vals.as_ptr());
+            } else {
+                let name = w!("FilterOption");
+                let b = PROPBAG2 { pstrName: PWSTR(name.as_ptr() as *mut _), ..Default::default() };
+                // WICPngFilterAdaptive = 6
+                let v = VARIANT::from(6u8);
+                let _ = bag.Write(1, &b, &v);
+            }
+        }
         frame_enc.Initialize(props.as_ref()).ok()?;
         frame_enc.WriteSource(&source, std::ptr::null()).ok()?;
         frame_enc.Commit().ok()?;
@@ -389,9 +549,46 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("2026-12-22.png")).unwrap(), b"a");
         assert_eq!(std::fs::read(dir.join("2026-12-22 (2).png")).unwrap(), b"b");
         let _ = std::fs::remove_dir_all(&dir);
-        // Ni un autre chemin, ni autre chose qu'un PNG.
         assert!(save_day("..\\..\\x.png", b"\x89PNG\r\n\x1a\n").is_err());
         assert!(save_day("2026-12-22", b"MZ").is_err());
+    }
+
+    #[test]
+    fn pack_binaire_aller_retour() {
+        let dir = std::env::temp_dir().join(format!("afk-pick-pak-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        {
+            let mut p = Pack::open(&dir).unwrap();
+            p.put(fnv1a(b"k1"), b"hello-jpeg");
+            p.put(fnv1a(b"k2"), b"world-png");
+        }
+        let mut p = Pack::open(&dir).unwrap();
+        assert_eq!(p.get(fnv1a(b"k1")).unwrap().0, b"hello-jpeg");
+        assert_eq!(p.get(fnv1a(b"k2")).unwrap().0, b"world-png");
+        assert!(p.get(fnv1a(b"missing")).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pack_plein_garde_les_dernieres_et_ne_se_reecrit_pas_a_chaque_image() {
+        let dir = std::env::temp_dir().join(format!("afk-pick-plein-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut p = Pack::open(&dir).unwrap();
+        let mut rewrites = 0;
+        for i in 0..400u64 {
+            let before = p.end;
+            p.put(i, &vec![i as u8; 100 * 1024]);
+            rewrites += (p.end < before) as u32;
+            assert!(p.end <= PAK_MAX_BYTES);
+        }
+        // 40 Mo d'images : le ménage passe trois fois, pas à chacune des 160 qui dépassent.
+        assert!((1..=4).contains(&rewrites), "{rewrites} réécritures");
+        drop(p);
+        let mut p = Pack::open(&dir).unwrap();
+        assert!(std::fs::metadata(dir.join("imgcache-v2.pak")).unwrap().len() <= PAK_MAX_BYTES);
+        assert_eq!(p.get(399).unwrap().0, vec![399u64 as u8; 100 * 1024]);
+        assert!(p.get(0).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

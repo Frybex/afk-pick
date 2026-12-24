@@ -132,7 +132,7 @@ impl Api for Lcu {
             return conn.live.get(path, ask);
         }
         let done = ask();
-        conn.live.forget();
+        conn.live.forget_for(path);
         done
     }
 

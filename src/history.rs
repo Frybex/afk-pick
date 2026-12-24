@@ -395,7 +395,7 @@ impl Tracker {
 
 /// Lit les parties dans le client, sur son propre fil : une page de 200 parties prend jusqu'à 20 s.
 pub fn spawn(sh: Arc<Shared>, lcu: Arc<Lcu>) {
-    std::thread::spawn(move || {
+    let _ = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || {
         let mut keeper = Keeper::default();
         loop {
             let seen = sh.lock().state_rev;
@@ -800,12 +800,9 @@ pub fn detail(sh: &Shared, api: Option<&(dyn Api + Sync)>, id: i64, wanted: Opti
     }
     let game = json!({ "players": players });
     {
-        let tmp = path.with_extension("json.tmp");
         let _ = std::fs::create_dir_all(&dir);
         let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
-        if std::fs::write(&tmp, game.to_string()).is_ok() {
-            let _ = std::fs::rename(&tmp, &path);
-        }
+        let _ = write_compact(&path, &game);
     }
     Some(seen_by(game, &account))
 }
@@ -920,14 +917,21 @@ fn known(dir: &Path) -> Vec<Account> {
     cache
         .get_or_insert_with(|| {
             let _lock = FILES.lock().unwrap_or_else(|e| e.into_inner());
+            let mut seen_ids = std::collections::HashSet::new();
             let mut l: Vec<Account> = std::fs::read_dir(dir)
                 .into_iter()
                 .flatten()
                 .flatten()
                 .filter_map(|e| {
                     let name = e.file_name().to_string_lossy().into_owned();
-                    let puuid = name.strip_suffix(".json").filter(|p| valid_puuid(p))?;
-                    Some(Account::from(puuid, &read(&e.path())))
+                    let puuid = name
+                        .strip_suffix(".lzms")
+                        .or_else(|| name.strip_suffix(".json"))
+                        .filter(|p| valid_puuid(p))?;
+                    if !seen_ids.insert(puuid.to_string()) {
+                        return None;
+                    }
+                    Some(Account::from(puuid, &read(&file(dir, puuid))))
                 })
                 .collect();
             l.sort_by_key(|a| std::cmp::Reverse(a.seen));
@@ -955,9 +959,7 @@ fn with_account(dir: &Path, puuid: &str, change: impl FnOnce(&mut Value)) -> boo
         }
         change(&mut acc);
         let _ = std::fs::create_dir_all(dir);
-        let tmp = path.with_extension("json.tmp");
-        let ok = serde_json::to_vec(&acc)
-            .is_ok_and(|text| std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, &path).is_ok());
+        let ok = write_compact(&path, &acc);
         (ok, Account::from(puuid, &acc))
     };
     if ok
@@ -970,7 +972,40 @@ fn with_account(dir: &Path, puuid: &str, change: impl FnOnce(&mut Value)) -> boo
     ok
 }
 
+/// Au-delà, `read` ne relirait pas le fichier compressé : on garde le JSON.
+const LZMS_MAX: usize = 16 * 1024 * 1024;
+
+/// Écrit en LZMS (4–10× plus léger sur disque via cabinet.dll), avec repli JSON si indisponible.
+fn write_compact(json_path: &Path, val: &Value) -> bool {
+    let Ok(raw) = serde_json::to_vec(val) else { return false };
+    let lzms_path = json_path.with_extension("lzms");
+    if raw.len() <= LZMS_MAX
+        && let Some(packed) = crate::mem::compress_lzms(&raw)
+        && packed.len() < raw.len()
+    {
+        let tmp = lzms_path.with_extension("lzms.tmp");
+        if std::fs::write(&tmp, &packed).is_ok() && std::fs::rename(&tmp, &lzms_path).is_ok() {
+            let _ = std::fs::remove_file(json_path);
+            return true;
+        }
+        let _ = std::fs::remove_file(&tmp);
+    }
+    let tmp = json_path.with_extension("json.tmp");
+    if std::fs::write(&tmp, raw).is_err() || std::fs::rename(&tmp, json_path).is_err() {
+        return false;
+    }
+    // Le fichier compressé est lu en premier : une version d'avant cacherait celle qu'on vient d'écrire.
+    std::fs::remove_file(&lzms_path).is_ok() || !lzms_path.exists()
+}
+
 fn read(path: &Path) -> Value {
+    let lzms = path.with_extension("lzms");
+    if let Ok(packed) = std::fs::read(&lzms)
+        && let Some(raw) = crate::mem::decompress_lzms(&packed, LZMS_MAX)
+        && let Ok(v) = serde_json::from_slice(&raw)
+    {
+        return v;
+    }
     std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({}))
 }
 
@@ -999,6 +1034,21 @@ fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_derniere_version_ecrite_est_celle_relue() {
+        let dir = std::env::temp_dir().join(format!("afk-pick-lzms-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.json");
+        // Assez long pour être compressé, puis trop court : le repli JSON ne reste pas caché derrière l'ancien.
+        let long = json!({ "v": "abc".repeat(500) });
+        assert!(write_compact(&path, &long));
+        assert!(path.with_extension("lzms").exists() && !path.exists());
+        assert_eq!(read(&path), long);
+        assert!(write_compact(&path, &json!({ "v": 2 })));
+        assert_eq!(read(&path), json!({ "v": 2 }));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn rank(tier: &str, division: &str, lp: i64) -> Rank {
         Rank { tier: tier.into(), division: division.into(), lp, games: 0 }
@@ -1080,14 +1130,18 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let sh = Shared::new(root.join("config.json"));
         let saved = root.join("history").join("games").join("7.json");
+        let remove_saved = || {
+            let _ = std::fs::remove_file(&saved);
+            let _ = std::fs::remove_file(saved.with_extension("lzms"));
+        };
 
         // La page ne demande plus les rangs : la partie est quand même gardée, et relue League fermé.
         let first = detail(&sh, Some(&Fake { ranked: true }), 7, Some(ME), false).unwrap();
         assert!(first["players"][1]["rank"].is_null());
         assert_eq!(detail(&sh, None, 7, Some(ME), false).unwrap()["players"][1]["me"], true);
-        std::fs::remove_file(&saved).unwrap();
+        remove_saved();
         assert!(detail(&sh, Some(&Fake { ranked: false }), 7, Some(ME), true).unwrap()["players"][1]["rank"].is_null());
-        std::fs::remove_file(&saved).unwrap();
+        remove_saved();
 
         detail(&sh, Some(&Fake { ranked: true }), 7, Some(ME), true).unwrap();
         // League fermé : relue sur le PC. Partie flex : c'est le rang flex.

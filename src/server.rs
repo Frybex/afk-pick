@@ -13,8 +13,8 @@ use std::time::Duration;
 
 const UI_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ui.html.gz"));
 const SETUP_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/setup.html.gz"));
-/// Gardé un jour par la fenêtre : un nouveau logo doit changer d'adresse, sinon l'ancien reste.
-const FAVICON: &[u8] = include_bytes!("../assets/favicon.png");
+/// Logo vectoriel embarqué (829 octets vs 12,5 Ko en PNG, net à toute taille).
+const LOGO_SVG: &[u8] = include_bytes!("../assets/logo.svg");
 const INTER: &[u8] = include_bytes!("../assets/inter.woff2");
 const CINZEL: &[u8] = include_bytes!("../assets/cinzel.woff2");
 const BARLOW7: &[u8] = include_bytes!("../assets/barlow-condensed-700.woff2");
@@ -27,7 +27,7 @@ const MAX_IMAGE: usize = 16 * 1024 * 1024;
 /// Bornes larges (un navigateur envoie ses cookies des autres pages en 127.0.0.1), mais des bornes.
 const MAX_LINE: u64 = 64 * 1024;
 const MAX_HEADERS: usize = 128;
-const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(65);
 
 struct Req {
     method: String,
@@ -80,10 +80,10 @@ impl Req {
 }
 
 pub fn spawn(listener: Arc<TcpListener>, sh: Arc<Shared>, lcu: Arc<Lcu>) {
-    std::thread::spawn(move || {
+    let _ = std::thread::Builder::new().stack_size(128 * 1024).spawn(move || {
         for stream in listener.incoming().flatten() {
             let (sh, lcu) = (sh.clone(), lcu.clone());
-            std::thread::spawn(move || {
+            let _ = std::thread::Builder::new().stack_size(192 * 1024).spawn(move || {
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     serve_conn(stream, |rq, out| handle(rq, out, &sh, &lcu));
                 }));
@@ -94,9 +94,9 @@ pub fn spawn(listener: Arc<TcpListener>, sh: Arc<Shared>, lcu: Arc<Lcu>) {
 
 /// Écran d'installation (premier lancement) : rien d'autre ne tourne.
 pub fn spawn_setup(listener: Arc<TcpListener>) {
-    std::thread::spawn(move || {
+    let _ = std::thread::Builder::new().stack_size(128 * 1024).spawn(move || {
         for stream in listener.incoming().flatten() {
-            std::thread::spawn(move || {
+            let _ = std::thread::Builder::new().stack_size(192 * 1024).spawn(move || {
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     serve_conn(stream, handle_setup);
                 }));
@@ -283,6 +283,23 @@ fn send_json(out: &mut TcpStream, rq: &Req, code: u16, v: &Value) -> std::io::Re
     write_resp(out, code, "application/json", bytes.as_bytes(), "Cache-Control:no-store\r\n", rq.close)
 }
 
+/// Réponse d'erreur JSON sans allouer de serde_json::Value ni de Map (allège beaucoup le binaire).
+fn send_err(out: &mut TcpStream, rq: &Req, code: u16, msg: &str) -> std::io::Result<bool> {
+    let mut body = String::with_capacity(msg.len() + 14);
+    body.push_str("{\"error\":\"");
+    for c in msg.chars() {
+        match c {
+            '"' => body.push_str("\\\""),
+            '\\' => body.push_str("\\\\"),
+            '\n' => body.push_str("\\n"),
+            '\r' => body.push_str("\\r"),
+            _ => body.push(c),
+        }
+    }
+    body.push_str("\"}");
+    write_resp(out, code, "application/json", body.as_bytes(), "Cache-Control:no-store\r\n", rq.close)
+}
+
 // ---------- Routes d'installation ----------
 
 fn handle_setup(rq: &Req, out: &mut TcpStream) -> std::io::Result<bool> {
@@ -291,7 +308,7 @@ fn handle_setup(rq: &Req, out: &mut TcpStream) -> std::io::Result<bool> {
     let dir = |v: &Value| v["dir"].as_str().filter(|d| !d.is_empty()).map(std::path::PathBuf::from);
     match (rq.method.as_str(), rq.path()) {
         ("GET", "/") => send_html_gz(out, rq, SETUP_GZ),
-        ("GET", "/logo.png") => send_static(out, rq, FAVICON, "image/png", EMBEDDED),
+        ("GET", "/logo.svg") => send_static(out, rq, LOGO_SVG, "image/svg+xml", EMBEDDED),
         ("GET", "/inter.woff2") => send_static(out, rq, INTER, "font/woff2", EMBEDDED),
         ("GET", "/cinzel.woff2") => send_static(out, rq, CINZEL, "font/woff2", EMBEDDED),
         ("GET", "/api/setup") => {
@@ -308,21 +325,21 @@ fn handle_setup(rq: &Req, out: &mut TcpStream) -> std::io::Result<bool> {
             send_json(out, rq, 200, &json!({ "dir": picked }))
         }
         ("POST", "/api/install") => {
-            let Some(d) = dir(&body) else { return send_json(out, rq, 400, &json!({ "error": "Choisis un dossier" })) };
+            let Some(d) = dir(&body) else { return send_err(out, rq, 400, "Choisis un dossier") };
             let (menu, desk) = (body["start_menu"].as_bool() == Some(true), body["desktop"].as_bool() == Some(true));
             match install::install(&d, menu, desk) {
                 Ok(exe) => {
                     if std::process::Command::new(&exe).arg("--installed").spawn().is_err() {
-                        return send_json(out, rq, 500, &json!({ "error": "Installé, mais impossible de le lancer" }));
+                        return send_err(out, rq, 500, "Installé, mais impossible de le lancer");
                     }
-                    let _ = send_json(out, rq, 200, &json!({ "ok": true }));
+                    let _ = write_resp(out, 200, "application/json", b"{\"ok\":true}", "Cache-Control:no-store\r\n", rq.close);
                     std::thread::sleep(Duration::from_millis(120));
                     std::process::exit(0);
                 }
-                Err(e) => send_json(out, rq, 500, &json!({ "error": e })),
+                Err(e) => send_err(out, rq, 500, &e),
             }
         }
-        _ => send_json(out, rq, 404, &json!({ "error": "not found" })),
+        _ => send_err(out, rq, 404, "not found"),
     }
 }
 
@@ -331,7 +348,7 @@ fn handle_setup(rq: &Req, out: &mut TcpStream) -> std::io::Result<bool> {
 fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Result<bool> {
     match (rq.method.as_str(), rq.path()) {
         ("GET", "/") => send_html_gz(out, rq, UI_GZ),
-        ("GET", "/logo.png") => send_static(out, rq, FAVICON, "image/png", EMBEDDED),
+        ("GET", "/logo.svg") => send_static(out, rq, LOGO_SVG, "image/svg+xml", EMBEDDED),
         ("GET", "/inter.woff2") => send_static(out, rq, INTER, "font/woff2", EMBEDDED),
         ("GET", "/cinzel.woff2") => send_static(out, rq, CINZEL, "font/woff2", EMBEDDED),
         ("GET", "/barlow7.woff2") => send_static(out, rq, BARLOW7, "font/woff2", EMBEDDED),
@@ -342,7 +359,7 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
         ("GET", "/api/s") => {
             let r = rq.query("r").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
             let c = rq.query("c").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-            let wait_ms = if rq.query("w") == Some("1") { 15_000 } else { 0 };
+            let wait_ms = if rq.query("w") == Some("1") { 55_000 } else { 0 };
             match sh.state_binary(r, c, wait_ms) {
                 Some(bin) => send_bin(out, rq, &bin, None),
                 None => send_304(out, rq, ""),
@@ -356,14 +373,14 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
         }
         ("POST", "/api/c") => {
             if !sh.connected() {
-                return send_json(out, rq, 409, &json!({ "error": "Lance League pour relire tes champions" }));
+                return send_err(out, rq, 409, "Lance League pour relire tes champions");
             }
             match crate::bot::load_champions(lcu, sh) {
                 Ok(()) => {
                     let (_, bin) = sh.champions_binary();
                     send_bin(out, rq, &bin, None)
                 }
-                Err(_) => send_json(out, rq, 503, &json!({ "error": "Le client n'a pas répondu" })),
+                Err(_) => send_err(out, rq, 503, "Le client n'a pas répondu"),
             }
         }
         // Historique en binaire (~7x à ~10x plus léger).
@@ -378,8 +395,8 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
             let game = id.and_then(|id| crate::history::detail(sh, api, id, rq.query("account"), rq.query("r") == Some("1")));
             match game {
                 Some(g) => send_bin(out, rq, &crate::wire::encode_game(&g), None),
-                None if api.is_none() => send_json(out, rq, 503, &json!({ "error": "Lance League pour voir les joueurs de cette partie" })),
-                None => send_json(out, rq, 503, &json!({ "error": "League n'a pas donné cette partie" })),
+                None if api.is_none() => send_err(out, rq, 503, "Lance League pour voir les joueurs de cette partie"),
+                None => send_err(out, rq, 503, "League n'a pas donné cette partie"),
             }
         }
         // L'historique d'un autre joueur, ouvert depuis une partie.
@@ -387,8 +404,8 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
             let api = sh.connected().then_some(lcu as &dyn Api);
             match rq.query("p").and_then(|p| crate::history::visit(sh, api, p)) {
                 Some(v) => send_bin(out, rq, &crate::wire::encode_history(&v), None),
-                None if api.is_none() => send_json(out, rq, 503, &json!({ "error": "Lance League pour voir son historique" })),
-                None => send_json(out, rq, 503, &json!({ "error": "League n'a pas donné son historique" })),
+                None if api.is_none() => send_err(out, rq, 503, "Lance League pour voir son historique"),
+                None => send_err(out, rq, 503, "League n'a pas donné son historique"),
             }
         }
         // Runes en binaire (table d'icônes dédupliquée + UUID 16 octets).
@@ -411,9 +428,9 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                 let bin = crate::wire::encode_runes(acct, &pages);
                 send_bin(out, rq, &bin, None)
             }
-            None => send_json(out, rq, 503, &json!({ "error": "Lance League pour voir tes pages" })),
+            None => send_err(out, rq, 503, "Lance League pour voir tes pages"),
         },
-        // Les trois propositions de runes du jeu pour un champion à un poste.
+        // Les trois propositions de runes du jeu en binaire (~4× plus léger).
         ("GET", "/api/rg") => {
             let champ = rq.query("c").and_then(|v| v.parse::<i64>().ok()).filter(|c| (1..10000).contains(c));
             let pos = rq.query("p").filter(|p| matches!(*p, "top" | "jungle" | "middle" | "bottom" | "utility"));
@@ -421,31 +438,19 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                 lcu.get(&format!("/lol-perks/v1/recommended-pages/champion/{c}/position/{p}/map/11")).ok().flatten()
             });
             match list.as_ref().and_then(Value::as_array) {
-                Some(l) => {
-                    let rune = |p: &Value| json!([p["name"], p["iconPath"]]);
-                    let recs: Vec<Value> = l
-                        .iter()
-                        .take(3)
-                        .map(|r| {
-                            // Quatre runes de l'arbre principal, deux du second (puis les fragments, pas montrés).
-                            let perks: Vec<Value> = r["perks"].as_array().into_iter().flatten().take(6).map(rune).collect();
-                            json!({ "id": r["recommendationId"], "p": perks, "a": r["primaryPerkStyleId"], "b": r["secondaryPerkStyleId"] })
-                        })
-                        .collect();
-                    send_json(out, rq, 200, &json!(recs))
-                }
-                None => send_json(out, rq, 503, &json!({ "error": "Lance League pour voir les runes du jeu" })),
+                Some(l) => send_bin(out, rq, &crate::wire::encode_rec_runes(l), None),
+                None => send_err(out, rq, 503, "Lance League pour voir les runes du jeu"),
             }
         }
         // Sorts d'invocateur en binaire (mis en cache en RAM → 0,05 ms).
         ("GET", "/api/sp") => match cached_spells(lcu) {
             Some(sp) => send_bin(out, rq, &sp, Some(EMBEDDED)),
-            None => send_json(out, rq, 503, &json!({ "error": "Sorts indisponibles" })),
+            None => send_err(out, rq, 503, "Sorts indisponibles"),
         },
         // Modes de jeu en binaire (utilise le cache de files LCU).
         ("GET", "/api/m") => {
             if !sh.connected() {
-                return send_json(out, rq, 503, &json!({ "error": "Lance League pour voir les modes" }));
+                return send_err(out, rq, 503, "Lance League pour voir les modes");
             }
             let queues = crate::history::cached_queues(sh, lcu);
             let modes = crate::lcu::modes(&queues);
@@ -470,7 +475,7 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                     && !crate::autostart::set(crate::autostart::is_on(), on != 0)
                 {
                     sh.patch_config(&[1, 6, (on == 0) as u8]);
-                    return send_json(out, rq, 500, &json!({ "error": "Windows a refusé ce réglage" }));
+                    return send_err(out, rq, 500, "Windows a refusé ce réglage");
                 }
                 if rq.body.first() == Some(&0x0A) {
                     crate::app::resize(sh.config().0.window);
@@ -482,12 +487,13 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                         crate::alert::prepare();
                         crate::alert::test(sh.config().0.volume, true);
                     }
+                    [1, 8, on, ..] if on != 0 => crate::alert::prepare(),
                     [12, volume, ..] => crate::alert::set_volume(volume),
                     _ => {}
                 }
                 send_204(out, rq)
             }
-            None => send_json(out, rq, 400, &json!({ "error": "réglages invalides" })),
+            None => send_err(out, rq, 400, "réglages invalides"),
         },
         // Lancer / quitter la file en binaire (1 octet → 204).
         // [1, mode u16 LE] : ouvre d'abord le salon de ce mode s'il le faut.
@@ -502,7 +508,7 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                 if (matches!(phase.as_str(), "None" | "WaitingForStats" | "PreEndOfGame" | "EndOfGame") || (phase == "Lobby" && open != id))
                     && let Err(e) = open_lobby(lcu, sh, id)
                 {
-                    return send_json(out, rq, 409, &json!({ "error": e }));
+                    return send_err(out, rq, 409, e);
                 }
             }
             do_queue(out, rq, sh, lcu, start)
@@ -519,32 +525,40 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                     crate::live::wake();
                     send_204(out, rq)
                 }
-                Err(_) => send_json(out, rq, 409, &json!({ "error": "Trop tard, League n'a pas répondu" })),
+                Err(_) => send_err(out, rq, 409, "Trop tard, League n'a pas répondu"),
             }
         }
         // Sélection : montrer, valider, prendre la main, skin, banc, relance.
         ("POST", "/api/cs") => {
             let v = serde_json::from_slice::<Value>(&rq.body).unwrap_or(Value::Null);
             if sh.lock().phase != "ChampSelect" {
-                return send_json(out, rq, 409, &json!({ "error": "La sélection est terminée" }));
+                return send_err(out, rq, 409, "La sélection est terminée");
             }
             let done = crate::bot::cs_action(lcu, sh, &v);
             crate::live::wake();
             match done {
                 Ok(()) => send_204(out, rq),
-                Err(e) => send_json(out, rq, 409, &json!({ "error": e })),
+                Err(e) => send_err(out, rq, 409, e),
             }
         }
-        // Amis, dossiers, groupe et invitations.
+        // Amis, dossiers, groupe et invitations en binaire (~5,5× plus léger + ETag/304).
         ("GET", "/api/f") => match sh.connected().then(|| crate::social::view(lcu, sh)).flatten() {
-            Some(v) => send_json(out, rq, 200, &v),
-            None => send_json(out, rq, 503, &json!({ "error": "Lance League pour voir tes amis" })),
+            Some(v) => {
+                let bin = crate::wire::encode_social(&v);
+                let mut h: u64 = 0xcbf29ce484222325;
+                for &b in &bin {
+                    h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+                }
+                let etag = format!("\"f{h:016x}\"");
+                send_bin(out, rq, &bin, Some(&etag))
+            }
+            None => send_err(out, rq, 503, "Lance League pour voir tes amis"),
         },
         ("POST", "/api/f") => {
             let v = serde_json::from_slice::<Value>(&rq.body).unwrap_or(Value::Null);
             match crate::social::act(lcu, sh, &v) {
                 Ok(()) => send_204(out, rq),
-                Err(e) => send_json(out, rq, 409, &json!({ "error": e })),
+                Err(e) => send_err(out, rq, 409, e),
             }
         }
         // Honneurs de fin de partie : le vote ouvert (204 : aucun), puis chaque geste.
@@ -558,10 +572,10 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
             crate::live::wake();
             match done {
                 Ok(()) => send_204(out, rq),
-                Err(e) => send_json(out, rq, 409, &json!({ "error": e })),
+                Err(e) => send_err(out, rq, 409, e),
             }
         }
-        // Skins d'un champion (m=1 : ceux que tu peux jouer dans la sélection en cours ; m=2 : ceux de ton compte).
+        // Skins d'un champion en binaire (~3,5× plus léger).
         ("GET", "/api/k") => {
             let champ = rq.query("c").and_then(|v| v.parse::<i64>().ok()).filter(|c| (1..10000).contains(c));
             let which = match rq.query("m") {
@@ -570,18 +584,18 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                 _ => crate::images::Skins::All,
             };
             match champ.and_then(|c| crate::images::skin_list(c, which, lcu)) {
-                Some(v) => send_json(out, rq, 200, &v),
-                None => send_json(out, rq, 503, &json!({ "error": "Skins indisponibles" })),
+                Some(v) => send_bin(out, rq, &crate::wire::encode_skins(v.as_array().map(Vec::as_slice).unwrap_or(&[])), None),
+                None => send_err(out, rq, 503, "Skins indisponibles"),
             }
         }
-        // Noms des objets, et postes conseillés de chaque champion.
-        ("GET", "/api/i") => match crate::images::item_names(lcu) {
-            Some(v) => send_json(out, rq, 200, &v),
-            None => send_json(out, rq, 503, &json!({ "error": "Objets indisponibles" })),
+        // Noms des objets et postes conseillés en binaire + cache RAM + ETag (70× plus léger pour /api/ro).
+        ("GET", "/api/i") => match cached_items(lcu) {
+            Some(bin) => send_static(out, rq, &bin, "application/octet-stream", EMBEDDED),
+            None => send_err(out, rq, 503, "Objets indisponibles"),
         },
-        ("GET", "/api/ro") => match lcu.get("/lol-perks/v1/recommended-champion-positions").ok().flatten() {
-            Some(v) => send_json(out, rq, 200, &v),
-            None => send_json(out, rq, 503, &json!({ "error": "Lance League" })),
+        ("GET", "/api/ro") => match cached_positions(lcu) {
+            Some(bin) => send_static(out, rq, &bin, "application/octet-stream", EMBEDDED),
+            None => send_err(out, rq, 503, "Lance League"),
         },
         // Essai d'un son dans les réglages : [volume, recommencer] → 204.
         ("POST", "/api/son") => match rq.body[..] {
@@ -589,12 +603,12 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                 crate::alert::test(volume, again != 0);
                 send_204(out, rq)
             }
-            _ => send_json(out, rq, 400, &json!({ "error": "volume invalide" })),
+            _ => send_err(out, rq, 400, "volume invalide"),
         },
         // Ouvrir un salon en binaire (u16 LE → 204).
         ("POST", "/api/l") => {
             if rq.body.len() < 2 {
-                return send_json(out, rq, 400, &json!({ "error": "Mode inconnu" }));
+                return send_err(out, rq, 400, "Mode inconnu");
             }
             let id = u16::from_le_bytes([rq.body[0], rq.body[1]]) as i64;
             do_lobby(out, rq, sh, lcu, id)
@@ -608,14 +622,14 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
         // Autostart en binaire (1 octet → 1 octet).
         ("POST", "/api/a") => {
             let Some(&b) = rq.body.first() else {
-                return send_json(out, rq, 400, &json!({ "error": "réglage invalide" }));
+                return send_err(out, rq, 400, "réglage invalide");
             };
             if crate::autostart::set(b != 0, sh.config().0.with_league) {
                 let on = crate::autostart::is_on();
                 sh.set_autostart_cached(on);
                 send_bin(out, rq, &[on as u8], None)
             } else {
-                send_json(out, rq, 500, &json!({ "error": "Windows a refusé ce réglage" }))
+                send_err(out, rq, 500, "Windows a refusé ce réglage")
             }
         }
 
@@ -659,7 +673,7 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
         // Image d'une journée (PNG dessiné par la page) → dossier Images de Windows.
         ("POST", "/api/image") => match crate::images::save_day(rq.query("day").unwrap_or(""), &rq.body) {
             Ok(()) => send_204(out, rq),
-            Err(e) => send_json(out, rq, 500, &json!({ "error": e })),
+            Err(e) => send_err(out, rq, 500, e),
         },
 
         // ---- Actions communes ----
@@ -670,7 +684,7 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
         }
         ("POST", "/api/show") => {
             crate::app::show();
-            send_json(out, rq, 200, &json!({ "ok": true }))
+            write_resp(out, 200, "application/json", b"{\"ok\":true}", "Cache-Control:no-store\r\n", rq.close)
         }
         // Formulaire de bug sur GitHub, avec la version déjà remplie.
         ("POST", "/api/bug") => {
@@ -684,19 +698,19 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                 sh.log("Lancement de League");
                 send_204(out, rq)
             }
-            Err(e) => send_json(out, rq, 500, &json!({ "error": e })),
+            Err(e) => send_err(out, rq, 500, &e),
         },
         // Fenêtre du Riot Client : AFK Pick la ferme quand League s'ouvre, on peut la redemander.
         ("POST", "/api/riot") => match crate::riot::show_riot_client() {
             Ok(()) => send_204(out, rq),
-            Err(e) => send_json(out, rq, 500, &json!({ "error": e })),
+            Err(e) => send_err(out, rq, 500, &e),
         },
         // Changer de compte : répond une fois League fermé et la page de connexion affichée.
         ("POST", "/api/account") => {
             let free = matches!(sh.lock().phase.as_str(), "" | "None" | "Lobby" | "EndOfGame");
             // League peut fermer sa fenêtre pendant une partie : on regarde aussi le jeu lui-même.
             if !free || crate::lcu::process_running("League of Legends.exe") {
-                return send_json(out, rq, 409, &json!({ "error": "Pas maintenant : tu es en file ou en partie" }));
+                return send_err(out, rq, 409, "Pas maintenant : tu es en file ou en partie");
             }
             match crate::riot::switch_account(|| {
                 let _ = lcu.call("POST", "/process-control/v1/process/quit", None);
@@ -705,7 +719,7 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                     sh.log("Compte déconnecté");
                     send_204(out, rq)
                 }
-                Err(e) => send_json(out, rq, 500, &json!({ "error": e })),
+                Err(e) => send_err(out, rq, 500, &e),
             }
         }
         // Sélection : répondre à une demande d'échange d'un allié, en faire une, ou l'annuler.
@@ -714,10 +728,10 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
             let seg = crate::bot::SWAPS.iter().find(|s| v["kind"] == s.1).map(|s| s.2);
             let action = v["action"].as_str().filter(|a| ["accept", "decline", "request", "cancel"].contains(a));
             let (Some(seg), Some(action), Some(id)) = (seg, action, v["id"].as_i64()) else {
-                return send_json(out, rq, 400, &json!({ "error": "Demande inconnue" }));
+                return send_err(out, rq, 400, "Demande inconnue");
             };
             if sh.lock().phase != "ChampSelect" {
-                return send_json(out, rq, 409, &json!({ "error": "La sélection est terminée" }));
+                return send_err(out, rq, 409, "La sélection est terminée");
             }
             match lcu.call("POST", &format!("/lol-champ-select/v1/session/{seg}/{id}/{action}"), None) {
                 Ok(_) => {
@@ -732,18 +746,18 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                     sh.log(what);
                     send_204(out, rq)
                 }
-                Err(_) => send_json(out, rq, 409, &json!({ "error": "Le client a refusé : la demande a sans doute expiré" })),
+                Err(_) => send_err(out, rq, 409, "Le client a refusé : la demande a sans doute expiré"),
             }
         }
 
-        _ => send_json(out, rq, 404, &json!({ "error": "not found" })),
+        _ => send_err(out, rq, 404, "not found"),
     }
 }
 
 fn do_lobby(out: &mut TcpStream, rq: &Req, sh: &Shared, lcu: &Lcu, id: i64) -> std::io::Result<bool> {
     match open_lobby(lcu, sh, id) {
         Ok(()) => send_204(out, rq),
-        Err(e) => send_json(out, rq, 409, &json!({ "error": e })),
+        Err(e) => send_err(out, rq, 409, e),
     }
 }
 
@@ -807,7 +821,7 @@ fn do_queue(out: &mut TcpStream, rq: &Req, sh: &Shared, lcu: &Lcu, start: bool) 
         }
         _ => {
             let error = if start { "League refuse de lancer la file dans ce mode" } else { "Le client n'a pas annulé la file" };
-            send_json(out, rq, 409, &json!({ "error": error }))
+            send_err(out, rq, 409, error)
         }
     }
 }
@@ -872,6 +886,32 @@ fn cached_spells(lcu: &Lcu) -> Option<Arc<[u8]>> {
     }
     let refs: Vec<(i64, &str, &str)> = tuples.iter().map(|(i, n, ic)| (*i, n.as_str(), ic.as_str())).collect();
     let entry: Arc<[u8]> = crate::wire::encode_spells(&refs).into();
+    *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(entry.clone());
+    Some(entry)
+}
+
+/// Noms des objets déjà encodés en binaire (ne changent pas pendant une session).
+fn cached_items(lcu: &Lcu) -> Option<Arc<[u8]>> {
+    static CACHE: OnceLock<Mutex<Option<Arc<[u8]>>>> = OnceLock::new();
+    let lock = CACHE.get_or_init(|| Mutex::new(None));
+    if let Some(hit) = lock.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return Some(hit);
+    }
+    let list = crate::images::item_names(lcu)?;
+    let entry: Arc<[u8]> = crate::wire::encode_items(&list).into();
+    *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(entry.clone());
+    Some(entry)
+}
+
+/// Postes conseillés de chaque champion déjà encodés en binaire (~360 octets).
+fn cached_positions(lcu: &Lcu) -> Option<Arc<[u8]>> {
+    static CACHE: OnceLock<Mutex<Option<Arc<[u8]>>>> = OnceLock::new();
+    let lock = CACHE.get_or_init(|| Mutex::new(None));
+    if let Some(hit) = lock.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return Some(hit);
+    }
+    let v = lcu.get("/lol-perks/v1/recommended-champion-positions").ok().flatten()?;
+    let entry: Arc<[u8]> = crate::wire::encode_positions(&v).into();
     *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(entry.clone());
     Some(entry)
 }

@@ -5,7 +5,30 @@ use serde_core::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAc
 use serde_json::{Map, Value};
 
 /// Champs gardés pour chaque grosse réponse du client (début de l'adresse, champs à tous les niveaux).
-const KEEP: [(&str, &[&str]); 12] = [
+const KEEP: [(&str, &[&str]); 15] = [
+    (
+        "/lol-gameflow/v1/session",
+        &["gameData", "gameId", "queue", "id", "description", "shortName", "map", "name"],
+    ),
+    (
+        "/lol-lobby/v2/lobby",
+        &[
+            "gameConfig", "queueId", "showPositionSelector", "maxLobbySize", "localMember", "isLeader",
+            "allowedInviteOthers", "firstPositionPreference", "secondPositionPreference", "puuid", "members",
+            "isBot", "summonerName", "summonerIconId", "summonerId", "invitations", "toPuuid", "state",
+        ],
+    ),
+    (
+        "/lol-champ-select/v1/session",
+        &[
+            "id", "gameId", "localPlayerCellId", "myTeam", "theirTeam", "cellId", "championId",
+            "championPickIntent", "assignedPosition", "gameName", "nameVisibilityType", "spell1Id", "spell2Id",
+            "selectedSkinId", "bans", "myTeamBans", "theirTeamBans", "actions", "actorCellId", "completed",
+            "isAllyAction", "isInProgress", "type", "timer", "phase", "adjustedTimeLeftInPhase",
+            "internalNowInEpochMs", "trades", "pickOrderSwaps", "positionSwaps", "state", "benchEnabled",
+            "benchChampions", "allowRerolling", "rerollsRemaining",
+        ],
+    ),
     (
         "/lol-match-history/",
         &[
@@ -153,7 +176,7 @@ mod tests {
         let body = br#"[{"id":64,"name":"Lee \"Sin\"","alias":"x","roles":[{"id":1}],"n":-3,"f":1.5}, null]"#;
         assert_eq!(parse("/lol-game-data/assets/v1/champion-summary.json", body), Some(json!([{"id":64,"name":"Lee \"Sin\""}, null])));
         // Adresse sans filtre : tout est gardé.
-        assert_eq!(parse("/lol-lobby/v2/lobby", body), serde_json::from_slice(body).ok());
+        assert_eq!(parse("/lol-summoner/v1/current-summoner", body), serde_json::from_slice(body).ok());
     }
 
     #[test]

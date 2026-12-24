@@ -70,7 +70,7 @@ pub fn check_soon() {
 pub fn spawn(sh: Arc<Shared>) {
     let (tx, rx) = mpsc::channel::<bool>();
     let _ = NOW.set(Mutex::new(tx));
-    std::thread::spawn(move || {
+    let _ = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || {
         let mut wait = FIRST_CHECK;
         loop {
             // Réveil à l'heure prévue, ou tout de suite si on clique sur le bouton.
@@ -86,7 +86,7 @@ pub fn spawn(sh: Arc<Shared>) {
                 continue;
             }
             sh.set_update("checking");
-            let (version, exe) = match check() {
+            let (version, exe) = match check(button) {
                 Ok(Some(found)) => found,
                 Ok(None) => {
                     sh.set_update(if manual { "uptodate" } else { "" });
@@ -142,9 +142,16 @@ fn exe_path() -> Option<PathBuf> {
 /// `Ok(None)` : déjà à jour. `Err` : impossible de vérifier (raison lisible).
 /// Passe par les liens de téléchargement directs de GitHub, pas par son API
 /// (limitée à 60 requêtes par heure et par connexion internet).
-fn check() -> Result<Option<(String, Vec<u8>)>, &'static str> {
+fn check(fresh: bool) -> Result<Option<(String, Vec<u8>)>, &'static str> {
     let base = format!("https://github.com/{REPO}/releases");
-    let latest = format!("{base}/latest/download/{MANIFEST_ASSET}");
+    // GitHub met la redirection « latest » en cache ~2 min sur ses serveurs : au clic sur le bouton,
+    // un paramètre dans l'adresse contourne ce cache pour voir une version tout juste publiée.
+    let latest = if fresh {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        format!("{base}/latest/download/{MANIFEST_ASSET}?t={now}")
+    } else {
+        format!("{base}/latest/download/{MANIFEST_ASSET}")
+    };
     // Ce lien mène à la dernière version, dont le numéro est dans l'adresse : presque toujours la nôtre,
     // et on s'arrête là sans rien télécharger.
     if redirect_of(&latest).and_then(|to| version_in(&to)).is_some_and(|v| !newer(&v, VERSION)) {
@@ -180,17 +187,6 @@ fn version_in(url: &str) -> Option<String> {
     Some(version.to_string())
 }
 
-/// Fonction d'une bibliothèque de Windows, chargée seulement ici : rien n'est gardé en mémoire le reste du temps.
-fn system_fn(dll: &str, name: &std::ffi::CStr) -> Option<unsafe extern "system" fn() -> isize> {
-    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-    let dll = crate::http::wide(dll);
-    // SAFETY: chaînes terminées par zéro ; seulement les bibliothèques du dossier de Windows.
-    unsafe {
-        let h = LoadLibraryExW(dll.as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if h.is_null() { None } else { GetProcAddress(h, name.as_ptr().cast()) }
-    }
-}
-
 /// Le nouveau programme, reconstruit à partir de l'actuel et de ce qui change (MSDelta, fourni par Windows).
 fn patched(old: &[u8], delta: &[u8]) -> Option<Vec<u8>> {
     #[repr(C)]
@@ -201,8 +197,8 @@ fn patched(old: &[u8], delta: &[u8]) -> Option<Vec<u8>> {
     type Free = unsafe extern "system" fn(*mut u8) -> i32;
     // SAFETY: signatures de msdelta.h ; tampons valides pendant l'appel, résultat copié puis rendu à Windows.
     unsafe {
-        let apply: Apply = std::mem::transmute(system_fn("msdelta.dll", c"ApplyDeltaB")?);
-        let free: Free = std::mem::transmute(system_fn("msdelta.dll", c"DeltaFree")?);
+        let apply: Apply = std::mem::transmute(crate::mem::system_fn("msdelta.dll", c"ApplyDeltaB")?);
+        let free: Free = std::mem::transmute(crate::mem::system_fn("msdelta.dll", c"DeltaFree")?);
         let mut out = Output(null_mut(), 0);
         if apply(0, Input(old.as_ptr(), old.len(), 0), Input(delta.as_ptr(), delta.len(), 0), &mut out) == 0 || out.0.is_null() {
             return None;
@@ -215,24 +211,7 @@ fn patched(old: &[u8], delta: &[u8]) -> Option<Vec<u8>> {
 
 /// Décompresse un fichier LZMS (API de compression de Windows) dont on connaît la taille.
 fn unpacked(data: &[u8], size: usize) -> Option<Vec<u8>> {
-    const LZMS: u32 = 5;
-    type Create = unsafe extern "system" fn(u32, *const c_void, *mut *mut c_void) -> i32;
-    type Decompress = unsafe extern "system" fn(*mut c_void, *const u8, usize, *mut u8, usize, *mut usize) -> i32;
-    type Close = unsafe extern "system" fn(*mut c_void) -> i32;
-    // SAFETY: signatures de compressapi.h ; Windows n'écrit pas au-delà de la taille donnée.
-    unsafe {
-        let create: Create = std::mem::transmute(system_fn("cabinet.dll", c"CreateDecompressor")?);
-        let decompress: Decompress = std::mem::transmute(system_fn("cabinet.dll", c"Decompress")?);
-        let close: Close = std::mem::transmute(system_fn("cabinet.dll", c"CloseDecompressor")?);
-        let mut h = null_mut();
-        if create(LZMS, null(), &mut h) == 0 {
-            return None;
-        }
-        let (mut out, mut written) = (vec![0u8; size], 0);
-        let ok = decompress(h, data.as_ptr(), data.len(), out.as_mut_ptr(), size, &mut written);
-        close(h);
-        (ok != 0 && written == size).then_some(out)
-    }
+    crate::mem::decompress_lzms_raw(data, size)
 }
 
 /// Remplace le .exe en cours puis relance la nouvelle version.
