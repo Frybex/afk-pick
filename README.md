@@ -76,7 +76,7 @@ AFK Pick ne cherche alors plus rien tout seul, et le bouton « Chercher une mise
 AFK Pick n'a ni compte, ni publicité, ni statistiques, et n'envoie rien à son auteur. Il parle au client League et au
 Riot Client installés sur ton PC, et se connecte à deux services sur Internet :
 
-- `raw.communitydragon.org`, pour télécharger les noms, les images, les logos de rôles et les sons du jeu ;
+- `raw.communitydragon.org`, pour télécharger les noms, les images, les logos et les sons du jeu ;
 - `github.com`, pour chercher et télécharger les mises à jour (la recherche automatique s'éteint dans les réglages).
   GitHub envoie les fichiers depuis son adresse `release-assets.githubusercontent.com`.
 
@@ -124,4 +124,4 @@ cargo build --release          # target\release\afk-pick.exe (lance-le avec --he
 
 Les polices Inter, Cinzel et Barlow Condensed (`assets/*.woff2`) sont sous licence SIL Open Font License 1.1, voir `assets/INTER-OFL.txt`, `assets/CINZEL-OFL.txt` et `assets/BARLOW-OFL.txt`. Les icônes de l'engrenage et du dossier viennent de [Lucide](https://lucide.dev) (licence ISC, voir `assets/LUCIDE-ISC.txt`).
 
-Aucune image, aucun logo et aucun son de Riot Games n'est rangé dans le programme. Les logos des rôles, les images et les sons du jeu viennent du client League ou de sa copie publique, CommunityDragon. Ils sont téléchargés à l'usage, gardés sur ton PC, et appartiennent à Riot Games. Sans réseau, AFK Pick montre ses propres dessins à la place des logos de rôles.
+Aucune image, aucun logo et aucun son de Riot Games n'est rangé dans le programme. Les logos des rôles et des runes, les images et les sons du jeu viennent du client League ou de sa copie publique, CommunityDragon. Ils sont téléchargés à l'usage, gardés sur ton PC, et appartiennent à Riot Games. Tant qu'un logo n'a pas pu être téléchargé, AFK Pick écrit le nom à la place.
