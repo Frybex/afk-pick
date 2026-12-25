@@ -7,6 +7,7 @@ mod alert;
 mod app;
 mod autostart;
 mod bot;
+mod chat;
 mod hide;
 mod history;
 mod honor;

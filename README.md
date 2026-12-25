@@ -33,6 +33,7 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
 - **Automatique** : quatre interrupteurs pour accepter la partie, bannir, choisir ton champion et cacher le launcher de League.
   Ce qui est éteint, tu le fais toi-même dans AFK Pick.
 - **Amis** : invite, rejoins un groupe, range tes amis dans des dossiers.
+- **Messages** : lis tes messages League et réponds. Une pastille sur l'onglet compte ceux que tu n'as pas lus.
 
 Quand la sélection commence, AFK Pick l'affiche en entier : bans, champions, échanges, skins, chromas, sorts et runes, et le banc en ARAM.
 À la fin de la partie, AFK Pick te propose de rendre honneur aux joueurs, puis l'historique s'ouvre sur la partie que tu viens de jouer.

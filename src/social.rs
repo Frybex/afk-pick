@@ -15,11 +15,11 @@ const RECEIVED: &str = "/lol-lobby/v2/received-invitations";
 /// Ce que le client signale quand ça change (voir `live`). Le salon est déjà suivi par le robot.
 pub const TOPICS: [&str; 3] = [FRIENDS, GROUPS, RECEIVED];
 
-fn list(v: &Value) -> &[Value] {
+pub fn list(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or(&[])
 }
 
-fn text<'a>(v: &'a Value, key: &str) -> &'a str {
+pub fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v[key].as_str().unwrap_or("")
 }
 
@@ -103,7 +103,7 @@ fn compose(friends: &Value, groups: &Value, lobby: &Value, received: &Value, me:
 }
 
 /// Un morceau d'adresse venu de la page : rien qui puisse mener ailleurs dans le client.
-fn safe(id: &str) -> Option<&str> {
+pub fn safe(id: &str) -> Option<&str> {
     (!id.is_empty() && id.len() <= 160 && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_@.".contains(&c)) && !id.contains("..")).then_some(id)
 }
 

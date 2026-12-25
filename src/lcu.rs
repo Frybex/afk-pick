@@ -46,6 +46,11 @@ pub trait Api {
     fn social_changed(&self) -> bool {
         false
     }
+
+    /// Pareil pour les messages.
+    fn chat_changed(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone)]
@@ -146,6 +151,10 @@ impl Api for Lcu {
 
     fn social_changed(&self) -> bool {
         self.current().is_some_and(|c| c.live.social_changed())
+    }
+
+    fn chat_changed(&self) -> bool {
+        self.current().is_some_and(|c| c.live.chat_changed())
     }
 
     fn get_patient(&self, path: &str) -> Result<Option<Value>, ApiError> {

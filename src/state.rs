@@ -367,6 +367,8 @@ pub struct Inner {
     pub cs_manual: [bool; 2],
     /// Augmente quand les amis, le groupe ou les invitations changent : la page les relit.
     pub social_rev: u64,
+    /// Augmente à chaque message arrivé, envoyé ou lu.
+    pub chat_rev: u64,
     /// Où en est la mise à jour : "", "checking", "uptodate", "waiting" (après la partie), "installing", "error".
     pub update: String,
     /// Révision globale de l'état (incrémentée à chaque changement visible) + révision hors timer de file.
@@ -428,6 +430,7 @@ impl Shared {
                 cs: None,
                 cs_manual: [false; 2],
                 social_rev: 0,
+                chat_rev: 0,
                 update: String::new(),
                 state_rev: 1,
                 core_rev: 1,
@@ -600,9 +603,20 @@ impl Shared {
             s.champions_rev,
             hv,
             s.social_rev,
+            s.chat_rev,
             crate::update::VERSION,
             &s.config,
         ))
+    }
+
+    /// La page doit relire les messages.
+    pub fn chat_changed(&self) {
+        let mut s = self.lock();
+        s.chat_rev += 1;
+        s.state_rev += 1;
+        s.core_rev = s.state_rev;
+        drop(s);
+        self.wake();
     }
 
     /// Liste binaire des champions, mise en cache par révision (0 allocation entre deux changements).

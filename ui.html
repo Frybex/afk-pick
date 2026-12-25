@@ -404,6 +404,25 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 .tg1{margin:0 10px 16px 0;padding-bottom:2px;flex:none}.tg1 h3{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;height:40px;font:600 19px Cinzel;color:#f1cf8c}.tg1 .am{padding-right:0}.tg1 .bq{font-family:Inter;color:#fbf3ea}
 .inv{right:44px;top:76px;width:350px;padding:16px;z-index:7}.inv>div:first-child{display:flex;align-items:center;gap:14px;font-weight:700;font-size:19px;line-height:26px;margin-bottom:14px}.inv small{display:block;font:500 17px/24px Inter;color:#e2d6cb}.inv .av{width:52px;height:52px}
 .amis .inv{position:static;width:auto;margin:0 10px 16px 0;padding:14px;box-shadow:inset 0 1px 0 rgb(255 255 255/.2);background:rgb(255 255 255/.1);flex:none}
+/* ---------- Messages ---------- */
+/* La pastille de l'onglet et des conversations : le nombre de messages pas encore lus. */
+.pn{flex:none;min-width:24px;height:24px;padding:0 7px;border-radius:12px;display:grid;place-items:center;font:700 15px/1 Inter;font-variant-numeric:tabular-nums;color:#fff;background:#d23c44}
+.nav [data-p=msg],.haut [data-p=msg]{display:flex;align-items:center;gap:8px}.nav .neuf,.haut [data-p].neuf{opacity:1}
+#w.msg{background:radial-gradient(ellipse 980px 460px at 50% -60px,#26334d,#0000),rgb(var(--k))}
+.mcol{left:72px;top:92px;bottom:40px;width:400px;display:flex;flex-direction:column}
+.mch,.mec input{height:50px;border:0;border-radius:12px;padding:0 16px;font:500 18px Inter;color:#fff;background:rgb(0 0 0/.3);box-shadow:inset 0 2px 5px rgb(0 0 0/.45);outline-offset:-3px;flex:none}.mch::placeholder,.mec input::placeholder{color:#c5b8ad}
+.mls{flex:1;min-height:0;overflow:auto;scrollbar-width:none;margin-top:12px}
+.mc{width:100%;height:76px;padding:0 14px;border-radius:13px;display:flex;align-items:center;gap:14px;text-align:left}.mc:hover{background:rgb(255 255 255/.07)}.mc.on{background:linear-gradient(180deg,rgb(255 255 255/.17),rgb(255 255 255/.09));box-shadow:inset 0 1px 0 rgb(255 255 255/.22)}
+.mc .av{width:48px;height:48px}.mc>span:not(.pn){flex:1;min-width:0}.mc b,.mc small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mc b{font:600 18px/24px Inter}.mc small{font:500 17px/24px Inter;color:#c9bfb8}.mc.neuf small{color:#fff;font-weight:600}
+.mfil{left:512px;right:72px;top:92px;bottom:40px;display:flex;flex-direction:column;border-radius:18px;background:rgb(255 255 255/.06)}
+.mtt{height:76px;padding:0 24px;flex:none;display:flex;align-items:center;gap:14px}.mtt h2{font:600 24px/1 Cinzel;color:#f1cf8c}.mtt em{font:500 17px Inter;color:#d3c7bd}
+/* À l'envers : le bas reste en vue quand un message arrive, sauf si on est remonté lire. */
+.mms{flex:1;min-height:0;overflow:auto;scrollbar-width:none;display:flex;flex-direction:column-reverse;padding:0 24px}
+.mms h4{margin:20px 0 8px;font:600 17px/24px Inter;color:#c9bfb8}
+.bl{display:block;width:fit-content;max-width:680px;margin:4px 0;padding:10px 16px;border-radius:13px;font:500 18px/26px Inter;overflow-wrap:anywhere;white-space:pre-wrap;user-select:text;cursor:text;background:rgb(255 255 255/.13)}
+.bl.moi{margin-left:auto;color:#2c1908;background:#ecca88}.bl.part{opacity:.6}
+.mec{flex:none;display:flex;gap:10px;padding:16px 24px 24px}.mec input{flex:1;min-width:0}.mec button{height:50px;padding:0 24px;border-radius:12px;font-weight:700;font-size:18px}
+.mvid{padding:14px;font:500 18px/26px Inter;color:#d3c7bd}
 @media(prefers-reduced-motion:reduce){.auto,.auto *,.amcol,.amcol *{transition:none!important}}
 /* Survol : toujours plus clair, jamais transparent */
 .ech .ouin button:hover{background:color-mix(in srgb,rgb(var(--k)) 58%,#fff)}
@@ -728,7 +747,7 @@ const ls = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch 
 // ---------- Ce que la page sait ----------
 // S : ce qui est ouvert à l'écran. G : l'état donné par AFK Pick. cfg : tes réglages. F : amis et groupe.
 const S = { page: "play", tab: 0, sel: -1, menu: null, key: 0, cat: 0, amin: !!ls.get("amin"), aopen: false, deux: false, find: "" };
-let G = { connected: false, phase: "", status: "", summoner: "", queue: "", queue_id: 0, leader: null, queue_time: null, cs: null, champions_live: false, champions_rev: 0, history: 0, social: 0, version: "", update: "" };
+let G = { connected: false, phase: "", status: "", summoner: "", queue: "", queue_id: 0, leader: null, queue_time: null, cs: null, champions_live: false, champions_rev: 0, history: 0, social: 0, chat: 0, version: "", update: "" };
 let cfg = null, F = null, notOwned = new Set(), modes = ls.get("modes"), spellList = [], runePages = null, runeAcct = "", items = {}, autostart = false, POSTES = null;
 
 // ---------- Fenêtre ----------
@@ -812,7 +831,8 @@ function tick() {
   if (wait) tickT = setTimeout(tick, wait);
 }
 const reste = at => String(Math.max(0, Math.ceil((at - Date.now()) / 1000)));
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); amisSoon(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); amisSoon(); msgSoon(); } });
+addEventListener("focus", () => msgLu());
 
 // ---------- Images et icônes ----------
 const V = '<svg class="i" style="width:18px;height:18px" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>';
@@ -1052,7 +1072,7 @@ function file() {
     : `<div class="et fi"><span>Partie trouvée, à toi d'accepter</span><b data-qt>${reste(foundAt + 10000)}</b></div>`;
 }
 const fenetre = `<button class="ic" data-win="min" aria-label="Réduire" title="Réduire">${MOINS}</button><button class="ic" data-win="close" aria-label="Fermer" title="Fermer (AFK Pick continue près de l'horloge)">${XX}</button>`;
-const onglets = () => `<button class="${S.page === "play" ? "on" : ""}" data-p="play">Jouer</button><button class="${S.page === "hist" ? "on" : ""}" data-p="hist">Historique</button>`;
+const onglets = () => `<button class="${S.page === "play" ? "on" : ""}" data-p="play">Jouer</button><button class="${S.page === "hist" ? "on" : ""}" data-p="hist">Historique</button><button class="${S.page === "msg" ? "on" : ""} ${nonLus() ? "neuf" : ""}" data-p="msg">Messages${pastille(nonLus())}</button>`;
 // Pendant la sélection, on peut aller voir ailleurs : le chrono reste sous les yeux et ramène à la sélection.
 const chronoSel = () => { const at = cible(); return `<b data-cs>${at ? reste(at) : ""}</b>`; };
 const nav = () => `<div class="nav"><img class="logo" src="/logo.svg" alt="">${onglets()}<span class="sp"></span>${C && S.page !== "play" ? `<button class="ouv enf" data-p="sel">Sélection ${chronoSel()}</button>` : ""}${enFile() && S.page !== "play" ? `<button class="ouv enf" data-p="play">${phase() === "ReadyCheck" ? "Partie trouvée" : `En file <b data-qt>${mmss(G.queue_time ? (Date.now() - G.queue_time.since) / 1000 : 0)}</b>`}</button>` : ""}${rouvrir()}${S.page === "play" ? "" : `<button data-m="ami">Amis</button>`}<button data-m="who">${esc(G.connected && G.summoner || "Compte")}</button><span class="ics"><button class="ic ${S.page === "set" ? "on" : ""}" data-p="set" aria-label="Réglages" title="Réglages">${GEAR}</button>${fenetre}</span></div>`;
@@ -1232,7 +1252,7 @@ function listeA() {
 // Le menu d'un ami (son historique, le changer de dossier ; dans la colonne réduite, l'historique seul) ou d'un dossier (le renommer, le supprimer).
 function menuDos() {
   const a = S.dm && F.amis.find(x => x.id === S.dm), g = S.dg != null && F.dos.find(d => d.id === S.dg);
-  const m = a ? `<button class="li" data-sx="vu:${esc(a.id)}">Voir son historique</button>` + (S.page === "play" && !S.aopen ? "" : `<p>Ranger dans</p>${F.dos.map(d => `<button class="li ${a.d === d.id ? "on" : ""}" data-sx="mv:${esc(a.id)}:${d.id}" title="${esc(d.n)}"><span>${esc(d.n)}</span></button>`).join("")}<button class="li newf" data-sx="newf:${esc(a.id)}">Nouveau dossier</button>`)
+  const m = a ? `<button class="li" data-sx="msg:${esc(a.id)}">Envoyer un message</button><button class="li" data-sx="vu:${esc(a.id)}">Voir son historique</button>` + (S.page === "play" && !S.aopen ? "" : `<p>Ranger dans</p>${F.dos.map(d => `<button class="li ${a.d === d.id ? "on" : ""}" data-sx="mv:${esc(a.id)}:${d.id}" title="${esc(d.n)}"><span>${esc(d.n)}</span></button>`).join("")}<button class="li newf" data-sx="newf:${esc(a.id)}">Nouveau dossier</button>`)
     : g ? `<button class="li" data-sx="rn:${g.id}">Renommer</button><button class="li supd" data-sx="del:${g.id}">Supprimer</button>` : "";
   return m && `<div class="dveil" data-sx="dmc"></div><div class="pop dpop" style="top:${S.dmy || 60}px">${m}</div>`;
 }
@@ -1344,7 +1364,88 @@ const AMIS = {
     return visite(a.p, { nom: a.n, icone: a.i }, page);
   },
   dmc() { S.dm = S.dg = null; draw(); },
+  // Une conversation, depuis la liste ou le menu d'un ami.
+  msg(id) { M.id = id; M.f = ""; if (S.page === "msg") { S.menu = null; range(); ouvreMsg(id); } else aller("msg"); $("[data-mt]")?.focus(); },
+  envoie() { envoieMsg(); },
   mv(id, d) { S.dm = null; deplaceAmi(id, +d); draw(); },
+};
+
+// ---------- Messages ----------
+// l : les conversations. id : celle à l'écran, ses messages dans fil[id]. part : ce qui est en train de partir.
+const M = { l: null, id: "", fil: {}, part: [], brouillon: {}, f: "", vu: -1, en: false };
+const videMsg = () => Object.assign(M, { l: null, id: "", fil: {}, part: [], brouillon: {}, f: "", vu: -1 });
+// Lu ici : gardé, car le compteur de League ne retombe pas toujours tout de suite. t : le dernier message vu, u : son compteur.
+const lus = ls.get("lus") || {};
+const neufs = c => { const v = lus[c.id]; return !c.u || !c.d || c.d.m || v && c.d.t <= v.t ? 0 : v && c.u > v.u ? c.u - v.u : c.u; };
+const nonLus = () => (M.l || []).reduce((n, c) => n + neufs(c), 0);
+const pastille = n => n ? `<span class="pn" aria-label="${n} non ${n > 1 ? "lus" : "lu"}">${n > 99 ? "99+" : n}</span>` : "";
+const convs = () => (M.l || []).filter(c => c.d).sort((a, b) => a.d.t < b.d.t ? 1 : -1);
+const lisMsg = async id => { const r = await fetch("/api/ch" + (id ? "?id=" + id : "")).catch(() => null); return r && r.ok ? r.json().catch(() => null) : null; };
+// Relus quand League signale un changement, seulement si la page est visible.
+async function msgSoon() {
+  if (!cfg || document.hidden || !G.connected || M.en || M.vu === G.chat) return;
+  M.en = true;
+  const rev = G.chat, qui = G.summoner, id = S.page === "msg" ? M.id : "", [l, f] = await Promise.all([lisMsg(), id ? lisMsg(id) : null]);
+  M.en = false;
+  if (G.connected && G.summoner === qui) {
+    M.vu = rev;
+    if (l) M.l = l;
+    if (f) M.fil[id] = f;
+    if (S.page === "msg" && !M.id && convs()[0]) ouvreMsg(convs()[0].id);
+    msgLu(); draw();
+  }
+  if (M.vu !== G.chat) setTimeout(msgSoon, 150);
+}
+async function ouvreMsg(id) {
+  if (!id) return;
+  M.id = id; msgLu(); draw();
+  const f = await lisMsg(id);
+  if (f) M.fil[id] = f; else M.fil[id] ||= [];
+  draw();
+}
+// Lue seulement si elle est vraiment sous tes yeux : la fenêtre au premier plan, la conversation ouverte.
+function msgLu() {
+  const c = S.page === "msg" && document.hasFocus() && !document.hidden && M.l?.find(c => c.id === M.id);
+  if (!c || !neufs(c)) return;
+  lus[c.id] = { t: c.d.t, u: c.u }; ls.set("lus", lus);
+  post("/api/ch", JSON.stringify({ do: "lu", id: c.id }), 1); draw();
+}
+async function envoieMsg() {
+  const id = M.id, b = (M.brouillon[id] || "").trim(), i = $("[data-mt]");
+  if (!b || !id) return i?.focus();
+  // Montré tout de suite, plus pâle tant que League ne l'a pas pris.
+  const p = { id, b, t: new Date().toISOString() };
+  M.part.push(p); M.brouillon[id] = ""; if (i) { i.value = ""; i.focus(); } draw();
+  const $m = $(".mms"); if ($m) $m.scrollTop = 0;
+  const ok = await post("/api/ch", JSON.stringify({ do: "envoyer", id, t: b })), f = ok && await lisMsg(id);
+  M.part = M.part.filter(x => x !== p);
+  if (f) M.fil[id] = f; else if (ok) (M.fil[id] ||= []).push({ m: true, t: p.t, b });
+  // Pas parti : le texte revient, sauf si tu écris déjà autre chose.
+  else if (!M.brouillon[id]) { M.brouillon[id] = b; const j = $("[data-mt]"); if (j && M.id === id) j.value = b; }
+  draw();
+}
+function quandMsg(t) {
+  const d = new Date(t), j = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()), n = Math.round((j(new Date()) - j(d)) / 864e5);
+  return (n < 1 ? "Aujourd'hui" : n === 1 ? "Hier" : d.toLocaleDateString("fr", { weekday: "long", day: "numeric", month: "long" }).replace(/^./, c => c.toUpperCase())) + " à " + d.toLocaleTimeString("fr", { hour: "2-digit", minute: "2-digit" });
+}
+const ETATS = ["En ligne", "En partie", "En sélection", "Absent", "Pas sur LoL", "Hors ligne"];
+PAGES.msg = () => {
+  const k = "13 17 28", amis = F?.amis || [], ami = id => amis.find(a => a.id === id), f = norm(M.f.trim()), l = convs();
+  const nomC = id => ami(id)?.n || M.l?.find(c => c.id === id)?.n || "Joueur";
+  const fin = `${S.menu ? `<div class="veil" data-x></div>` : ""}${whoM()}`;
+  if (!G.connected) return { c: "msg", k, h: nav() + `<div class="mcol"><p class="mvid">Ouvre League pour voir tes messages.</p></div>` + fin };
+  const ligneC = (id, c) => { const n = c ? neufs(c) : 0, a = ami(id); return `<button class="mc ${id === M.id ? "on" : ""} ${n ? "neuf" : ""}" data-sx="msg:${esc(id)}" data-key="${esc(id)}">${av(a?.i)}<span><b>${esc(nomC(id))}</b><small>${c?.d ? (c.d.m ? "Toi : " : "") + esc(c.d.b) : a ? ETATS[a.s] : ""}</small></span>${pastille(n)}</button>`; };
+  // Une recherche montre aussi les amis à qui tu n'as jamais écrit.
+  const vus = f ? l.filter(c => norm(nomC(c.id)).includes(f)) : l, autres = f ? tri(amis.filter(a => norm(a.n).includes(f) && !l.some(c => c.id === a.id))) : [];
+  const rangs = vus.map(c => ligneC(c.id, c)).join("") + autres.map(a => ligneC(a.id)).join("");
+  let h = nav() + `<div class="mcol"><input class="mch" data-key="mf" data-mf placeholder="Écrire à un ami" aria-label="Chercher un ami à qui écrire" value="${esc(M.f)}"><div class="mls">${rangs || (M.l ? `<p class="mvid">${f ? "Aucun ami à ce nom." : "Aucun message. Cherche un ami au-dessus pour lui écrire."}</p>` : "")}</div></div>`;
+  if (M.id) {
+    const a = ami(M.id), ms = [...(M.fil[M.id] || []), ...M.part.filter(p => p.id === M.id).map(p => ({ m: true, t: p.t, b: p.b, p: 1 }))];
+    // L'heure revient après un quart d'heure de silence.
+    const bulles = ms.map((m, i) => (i && new Date(m.t) - new Date(ms[i - 1].t) < 9e5 ? "" : `<h4>${quandMsg(m.t)}</h4>`) + `<span class="bl ${m.m ? "moi" : ""} ${m.p ? "part" : ""}">${esc(m.b)}</span>`).join("");
+    h += `<section class="mfil"><div class="mtt">${av(a?.i)}<h2>${esc(nomC(M.id))}</h2>${a ? `<em>${ETATS[a.s]}</em>` : ""}</div><div class="mms" data-key="f${esc(M.id)}"><div>${bulles}</div></div><div class="mec"><input data-key="mt${esc(M.id)}" data-mt maxlength="500" autocomplete="off" placeholder="Écris ton message" aria-label="Message pour ${esc(nomC(M.id))}" value="${esc(M.brouillon[M.id] || "")}"><button class="add1" data-sx="envoie">Envoyer</button></div></section>`;
+  }
+  return { c: "msg", k, h: h + fin };
 };
 
 // ---------- Sélection ----------
@@ -1929,6 +2030,7 @@ function aller(p) {
   win(p === "hist" ? "tab-hist" : "tab-play");
   if (p === "hist" && histDirty) { histDirty = false; loadHistory(); }
   if (p === "set") { loadModes(); if (!hist) loadHistory(); fetch("/api/a").then(r => r.arrayBuffer()).then(b => { autostart = !!new Uint8Array(b)[0]; draw(); }).catch(() => {}); }
+  if (p === "msg") ouvreMsg(M.id || convs()[0]?.id);
   draw(); amisSoon();
 }
 const ferme = () => { S.menu = null; S.sur = false; S.find = ""; if (C) C.fc = ""; fa = ""; range(); draw(); };
@@ -2002,6 +2104,8 @@ addEventListener("input", e => {
   if (t.closest(".adds")) { S.find = t.value; $(".gr").scrollTop = 0; }
   else if ("fc" in t.dataset) { C.fc = t.value; $(".tous").scrollTop = 0; }
   else if ("fa" in t.dataset) { fa = t.value; $(".lis").scrollTop = 0; }
+  else if ("mf" in t.dataset) { M.f = t.value; $(".mls").scrollTop = 0; }
+  else if ("mt" in t.dataset) { M.brouillon[M.id] = t.value; return; }
   else if ("vol" in t.dataset) { const muet = !cfg.volume; cfg.volume = +t.value; if (muet) essai(1); else sonT ||= setTimeout(essai, 60); }
   else if ("new" in t.dataset) { S.newv = t.value; return; }
   else if (t.dataset.rn) { S.rnv = t.value; return; }
@@ -2019,6 +2123,8 @@ addEventListener("contextmenu", e => { const b = e.target.closest?.(".lis .dhd.m
 addEventListener("keydown", e => {
   const t = e.target, d = t.dataset || {};
   if (e.key === "Enter") {
+    if ("mt" in d) { e.preventDefault(); return e.repeat || e.isComposing ? undefined : envoieMsg(); }
+    if ("mf" in d && M.f.trim()) return $(".mls .mc")?.click();
     if ("new" in d) { e.preventDefault(); return cree(); }
     if (d.rn) { e.preventDefault(); return renomme(+d.rn, t.value); }
     // Entrée dans une recherche : prend le premier possible.
@@ -2088,7 +2194,7 @@ function applyState(buf) {
     s.summoner = r.str(); s.queue = r.str(); s.queue_id = r.uleb();
     if (fl & 4) r.u8();
     s.leader = fl & 8 ? r.str() : null;
-    s.champions_rev = r.uleb(); s.history = r.uleb(); s.social = r.uleb(); s.version = r.str();
+    s.champions_rev = r.uleb(); s.history = r.uleb(); s.social = r.uleb(); s.chat = r.uleb(); s.version = r.str();
     if (!(fl & 64)) s.cs = null;
   }
   if (mask & 2) s.queue_time = r.u8() ? { since: Date.now() - r.uleb() * 1000, estimate: r.uleb() } : null;
@@ -2102,6 +2208,7 @@ function recoit(s) {
   G = s; mort = ""; coupe = 0;
   if (version && s.version && s.version !== version) return location.reload();
   version = s.version || version;
+  if (!s.connected || s.summoner !== before.summoner) videMsg();
   if (!s.connected) { F = null; amisVu = -1; }
   else if (!before.connected) { amisAt = 0; amisVu = -1; loadModes(); }
   if (s.connected && s.summoner !== before.summoner) { F = null; amisVu = -1; mesSkins = {}; if (S.menu === "sk") S.menu = null; }
@@ -2140,7 +2247,7 @@ function recoit(s) {
   }
   if (s.update === "installing" && before.update !== "installing") toast("Nouvelle version trouvée : AFK Pick redémarre tout seul");
   if (s.phase !== before.phase) voitHonneurs();
-  checkHistory(); amisSoon(); draw();
+  checkHistory(); amisSoon(); msgSoon(); draw();
 }
 if (/^#(hist$|fin=)/.test(location.hash)) S.page = "hist";
 if (/^#fin=/.test(location.hash)) win("tab-hist");

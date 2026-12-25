@@ -561,6 +561,24 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                 Err(e) => send_err(out, rq, 409, e),
             }
         }
+        // Messages : les conversations, ou une seule (`?id=`), puis chaque geste.
+        ("GET", "/api/ch") => {
+            let v = sh.connected().then(|| match rq.query("id") {
+                Some(id) => crate::chat::thread(lcu, id),
+                None => crate::chat::view(lcu),
+            });
+            match v.flatten() {
+                Some(v) => send_json(out, rq, 200, &v),
+                None => send_err(out, rq, 503, "Ouvre League pour voir tes messages"),
+            }
+        }
+        ("POST", "/api/ch") => {
+            let v = serde_json::from_slice::<Value>(&rq.body).unwrap_or(Value::Null);
+            match crate::chat::act(lcu, &v) {
+                Ok(()) => send_204(out, rq),
+                Err(e) => send_err(out, rq, 409, e),
+            }
+        }
         // Honneurs de fin de partie : le vote ouvert (204 : aucun), puis chaque geste.
         ("GET", "/api/hn") => match crate::honor::view(lcu, |id| crate::history::detail(sh, Some(lcu), id, None, false)) {
             Some(v) => send_json(out, rq, 200, &v),

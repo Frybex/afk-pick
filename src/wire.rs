@@ -626,6 +626,7 @@ pub fn encode_state(
     champions_rev: u64,
     history_ver: u64,
     social_rev: u64,
+    chat_rev: u64,
     version: &str,
     cfg: &Config,
 ) -> Vec<u8> {
@@ -681,6 +682,7 @@ pub fn encode_state(
         put_uleb(&mut buf, champions_rev);
         put_uleb(&mut buf, history_ver);
         put_uleb(&mut buf, social_rev);
+        put_uleb(&mut buf, chat_rev);
         put_str(&mut buf, version);
     }
 

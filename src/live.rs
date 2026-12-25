@@ -39,6 +39,8 @@ pub struct Live {
     owned: AtomicBool,
     /// Amis, dossiers ou invitations : quelque chose a changé.
     social: AtomicBool,
+    /// Un message est arrivé, parti ou lu.
+    chat: AtomicBool,
     slots: Mutex<[Slot; FOLLOWED.len()]>,
 }
 
@@ -60,6 +62,11 @@ impl Live {
     /// Les amis, leurs dossiers ou les invitations ont-ils changé depuis le dernier appel ?
     pub fn social_changed(&self) -> bool {
         self.social.swap(false, Ordering::Relaxed)
+    }
+
+    /// Les conversations ont-elles changé depuis le dernier appel ?
+    pub fn chat_changed(&self) -> bool {
+        self.chat.swap(false, Ordering::Relaxed)
     }
 
     /// Valeur suivie encore bonne ; sinon va la chercher avec `fetch` et la garde.
@@ -85,6 +92,10 @@ impl Live {
     /// AFK Pick vient de changer quelque chose dans le client : on oublie seulement l'adresse concernée
     /// (évite de relire 30 Ko de `/lol-gameflow/v1/session` à chaque PATCH de sélection).
     pub fn forget_for(&self, path: &str) {
+        // Un message ne change rien à ce qu'on suit.
+        if path.starts_with(crate::chat::TOPIC) {
+            return;
+        }
         let mut slots = self.slots();
         let target = if path.starts_with("/lol-champ-select/") {
             Some(4)
@@ -128,6 +139,9 @@ impl Live {
         // Les amis non plus : la page les relira si elle est ouverte. Un seul réveil tant que le robot n'a pas vu.
         if crate::social::TOPICS.iter().any(|t| msg.starts_with(format!("[8,\"{}\"", topic(t)).as_bytes())) {
             return !self.social.swap(true, Ordering::Relaxed);
+        }
+        if msg.starts_with(format!("[8,\"{}\"", topic(crate::chat::TOPIC)).as_bytes()) {
+            return !self.chat.swap(true, Ordering::Relaxed);
         }
         // Parse léger : pour les gros événements WAMP (session 30 Ko, lobby 12 Ko, champ-select),
         // ne garde que les champs utiles + l'enveloppe WAMP (`data`, `eventType`, `uri`).
@@ -176,10 +190,12 @@ impl Live {
                 let socket = c.websocket("/");
                 drop(c);
                 if let Some(ws) = socket
-                    && FOLLOWED.iter().map(|f| f.0).chain([OWNED, SOUNDS]).chain(crate::social::TOPICS).all(|p| ws.send(&format!("[5,\"{}\"]", topic(p))))
+                    && FOLLOWED.iter().map(|f| f.0).chain([OWNED, SOUNDS, crate::chat::TOPIC]).chain(crate::social::TOPICS).all(|p| ws.send(&format!("[5,\"{}\"]", topic(p))))
                 {
                     retry = 5;
                     live.forget();
+                    // Des messages ont pu arriver pendant la coupure.
+                    live.chat.store(true, Ordering::Relaxed);
                     live.on.store(true, Ordering::Relaxed);
                     wake();
                     let mut buf = Vec::new();

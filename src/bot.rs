@@ -666,6 +666,11 @@ impl Bot {
             soft(load_champions(api, sh))?;
         }
 
+        // Messages : signalés tout de suite, même en partie (la page ne les lit que si elle est visible).
+        if api.chat_changed() {
+            sh.chat_changed();
+        }
+
         // Amis : au plus toutes les deux secondes, et jamais en partie (personne ne les regarde).
         if !in_game_now {
             self.social_due |= !api.live() || api.social_changed();
@@ -673,6 +678,9 @@ impl Bot {
             if self.social_due && self.social_at.is_none_or(|t| t.elapsed() >= every) {
                 (self.social_at, self.social_due) = (Some(Instant::now()), false);
                 crate::social::changed(sh);
+                if !api.live() {
+                    sh.chat_changed();
+                }
             }
         }
 
