@@ -5,7 +5,7 @@ use serde_core::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAc
 use serde_json::{Map, Value};
 
 /// Champs gardés pour chaque grosse réponse du client (début de l'adresse, champs à tous les niveaux).
-const KEEP: [(&str, &[&str]); 15] = [
+const KEEP: [(&str, &[&str]); 17] = [
     (
         "/lol-gameflow/v1/session",
         &["gameData", "gameId", "queue", "id", "description", "shortName", "map", "name"],
@@ -22,7 +22,8 @@ const KEEP: [(&str, &[&str]); 15] = [
         "/lol-champ-select/v1/session",
         &[
             "id", "gameId", "localPlayerCellId", "myTeam", "theirTeam", "cellId", "championId",
-            "championPickIntent", "assignedPosition", "gameName", "nameVisibilityType", "spell1Id", "spell2Id",
+            "championPickIntent", "assignedPosition", "gameName", "nameVisibilityType", "puuid", "obfuscatedPuuid",
+            "spell1Id", "spell2Id",
             "selectedSkinId", "bans", "myTeamBans", "theirTeamBans", "actions", "actorCellId", "completed",
             "isAllyAction", "isInProgress", "type", "timer", "phase", "adjustedTimeLeftInPhase",
             "internalNowInEpochMs", "trades", "pickOrderSwaps", "positionSwaps", "state", "benchEnabled",
@@ -42,7 +43,10 @@ const KEEP: [(&str, &[&str]); 15] = [
     ("/lol-champions/v1/owned-champions-minimal", &["id", "name", "ownership", "owned", "freeToPlay"]),
     ("/lol-game-data/assets/v1/champion-summary.json", &["id", "name"]),
     ("/lol-game-data/assets/v1/summoner-spells.json", &["id", "name", "iconPath", "gameModes"]),
-    ("/lol-perks/v1/pages", &["id", "name", "isDeletable", "isTemporary", "pageKeystone", "iconPath"]),
+    ("/lol-perks/v1/pages", &["id", "name", "isDeletable", "isTemporary", "pageKeystone", "iconPath", "primaryStyleId", "subStyleId",
+        "selectedPerkIds", "current", "order", "isEditable", "isValid", "quickPlayChampionIds", "runeRecommendationId", "recommendationChampionId"]),
+    ("/lol-perks/v1/perks", &["id", "name", "iconPath", "shortDesc"]),
+    ("/lol-perks/v1/styles", &["id", "name", "iconPath", "slots", "perks", "defaultPerks"]),
     (
         "/lol-perks/v1/recommended-pages/",
         &[

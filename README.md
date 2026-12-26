@@ -28,6 +28,8 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
 - **Skin** : clique sur le portrait du champion affiché, ou clic droit sur n'importe lequel. AFK Pick met ce skin une fois le champion verrouillé.
 - **Sorts et runes** : sous le nom du champion. Clique pour les changer. Sans choix de ta part, les runes sont les premières
   recommandées par le jeu et les sorts restent ceux du client.
+  Pendant la sélection, **Modifier** sous une proposition du jeu change ses runes pour cette partie.
+  Le crayon à côté d'une de tes pages la modifie, et League l'enregistre pour de bon.
 - **Bans** : dans l'ordre. Si le premier est déjà banni ou qu'un allié veut le jouer, il passe au suivant : mets-en 2 ou 3.
 - **Lancer la file** lance la recherche dans le mode écrit à côté. En groupe, seul le chef peut la lancer, mais tout le monde peut l'annuler.
 - **Automatique** : quatre interrupteurs pour accepter la partie, bannir, choisir ton champion et cacher le launcher de League.

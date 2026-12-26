@@ -442,6 +442,50 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
                 None => send_err(out, rq, 503, "Lance League pour voir les runes du jeu"),
             }
         }
+        // Toutes les runes du jeu et tes pages, pour les modifier, et tes changements de cette sélection.
+        ("GET", "/api/ru") => {
+            let read = |path: &str| lcu.get(path).ok().flatten().filter(Value::is_array);
+            match read("/lol-perks/v1/styles").zip(read("/lol-perks/v1/perks")) {
+                Some((styles, perks)) => {
+                    let edit = sh.lock().rune_edit.as_ref().map(crate::state::RuneEdit::to_json);
+                    let mine: Vec<Value> = read("/lol-perks/v1/pages")
+                        .as_ref()
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter(|p| crate::lcu::is_user_page(p) && p["isEditable"] != false)
+                        .map(|p| json!({ "id": p["id"], "name": p["name"], "a": p["primaryStyleId"], "b": p["subStyleId"], "ids": p["selectedPerkIds"] }))
+                        .collect();
+                    send_json(out, rq, 200, &json!({ "styles": styles, "perks": perks, "edit": edit, "pages": mine }))
+                }
+                None => send_err(out, rq, 503, "League n'a pas donné ses runes"),
+            }
+        }
+        // Une de tes pages (`page`) : enregistrée dans League. Sinon une proposition du jeu, pour cette
+        // sélection (sans runes : celles du jeu reviennent) : le robot refait la page aussitôt.
+        ("POST", "/api/ru") => {
+            let v = serde_json::from_slice::<Value>(&rq.body).unwrap_or(Value::Null);
+            if !v["page"].is_null() {
+                return match crate::bot::save_rune_page(lcu, &v) {
+                    Ok(()) => send_204(out, rq),
+                    Err(e) => send_err(out, rq, 409, e),
+                };
+            }
+            let edit = crate::state::RuneEdit::parse(&v);
+            if edit.is_none() && !v["p"].is_null() {
+                return send_err(out, rq, 400, "Page de runes incomplète");
+            }
+            {
+                let mut l = sh.lock();
+                if l.phase != "ChampSelect" {
+                    drop(l);
+                    return send_err(out, rq, 409, "La sélection est terminée");
+                }
+                l.rune_edit = edit;
+            }
+            crate::live::wake();
+            send_204(out, rq)
+        }
         // Sorts d'invocateur en binaire (mis en cache en RAM → 0,05 ms).
         ("GET", "/api/sp") => match cached_spells(lcu) {
             Some(sp) => send_bin(out, rq, &sp, Some(EMBEDDED)),

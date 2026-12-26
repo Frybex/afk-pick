@@ -38,6 +38,39 @@ pub struct RunePage {
     pub name: String,
 }
 
+/// Une proposition du jeu que tu as modifiée pendant la sélection en cours.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RuneEdit {
+    pub champ: i64,
+    /// La proposition de départ (`recommendationId`).
+    pub rec: String,
+    pub main: i64,
+    pub sub: i64,
+    /// Les neuf runes, dans l'ordre du client : quatre, deux, puis trois petits bonus.
+    pub perks: Vec<i64>,
+}
+
+impl RuneEdit {
+    pub fn parse(v: &Value) -> Option<RuneEdit> {
+        let champ = v["champ"].as_i64().filter(|c| (1..100_000).contains(c))?;
+        let (main, sub, perks) = Self::parse_page(v)?;
+        let rec = v["rec"].as_str().filter(|r| !r.is_empty() && r.len() <= 64)?.to_string();
+        Some(RuneEdit { champ, rec, main, sub, perks })
+    }
+
+    /// Une page entière : ses deux arbres et ses neuf runes.
+    pub fn parse_page(v: &Value) -> Option<(i64, i64, Vec<i64>)> {
+        let id = |v: &Value| v.as_i64().filter(|n| (1..100_000).contains(n));
+        let perks: Vec<i64> = v["p"].as_array()?.iter().map(id).collect::<Option<_>>()?;
+        let (main, sub) = (id(&v["a"])?, id(&v["b"])?);
+        (perks.len() == 9 && main != sub).then_some((main, sub, perks))
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({ "champ": self.champ, "rec": self.rec, "a": self.main, "b": self.sub, "p": self.perks })
+    }
+}
+
 /// Les runes à mettre pour un champion sur le compte connecté.
 #[derive(Debug, PartialEq)]
 pub enum RuneChoice {
@@ -367,6 +400,8 @@ pub struct Inner {
     pub cs: Option<Value>,
     /// Tu as pris la main pendant cette sélection : pour le ban, pour le choix.
     pub cs_manual: [bool; 2],
+    /// Runes du jeu modifiées pendant cette sélection.
+    pub rune_edit: Option<RuneEdit>,
     /// Augmente quand les amis, le groupe ou les invitations changent : la page les relit.
     pub social_rev: u64,
     /// Augmente à chaque message arrivé, envoyé ou lu.
@@ -432,6 +467,7 @@ impl Shared {
                 queue_time: None,
                 cs: None,
                 cs_manual: [false; 2],
+                rune_edit: None,
                 social_rev: 0,
                 chat_rev: 0,
                 update: String::new(),

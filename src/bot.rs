@@ -1,7 +1,7 @@
 //! Le robot : accepte la partie, règle les rôles du salon, bannit et choisit le champion.
 
 use crate::lcu::{Api, ApiError, Lcu, Process};
-use crate::state::{Config, RuneChoice, Shared, role_name};
+use crate::state::{Config, RuneChoice, RuneEdit, Shared, role_name};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -99,6 +99,33 @@ pub const SWAPS: [(&str, &str, &str); 3] = [
     ("pickOrderSwaps", "order", "pick-order-swaps"),
     ("positionSwaps", "position", "position-swaps"),
 ];
+
+/// En classé, League cache les pseudos derrière ces surnoms, un par place dans l'équipe (ceux de son interface).
+const ALIASES: [&str; 5] = ["Gromp", "Krug", "Lycan", "Corbin", "Carapateur"];
+
+/// Écrit les noms comme League : « Gromp » pour un inconnu, « Pseudo (Lycan) » pour toi et ton duo.
+/// Un joueur garde le surnom de sa première place, même s'il échange son tour : `places` s'en souvient.
+fn name_allies(s: &Value, places: &mut Vec<(String, usize)>, view: &mut Value) {
+    for (i, p) in arr(s, "myTeam").iter().enumerate() {
+        let id = ["obfuscatedPuuid", "puuid"].iter().filter_map(|k| p[*k].as_str()).find(|x| !x.is_empty()).unwrap_or("");
+        let place = match places.iter().find(|(x, _)| x == id) {
+            Some(&(_, first)) => first,
+            None => {
+                if !id.is_empty() {
+                    places.push((id.into(), i));
+                }
+                i
+            }
+        };
+        let Some(alias) = ALIASES.get(place) else { continue };
+        let name = p["gameName"].as_str().unwrap_or("");
+        match p["nameVisibilityType"].as_str() {
+            Some("HIDDEN") => view["ally"][i]["name"] = json!(alias),
+            Some("UNHIDDEN") if !name.is_empty() => view["ally"][i]["name"] = json!(format!("{name} ({alias})")),
+            _ => {}
+        }
+    }
+}
 
 /// Ce que la page montre pendant la sélection : les deux équipes, leurs bans, le temps
 /// restant et les échanges (demandés par un allié, envoyés par toi, ou possibles).
@@ -253,6 +280,33 @@ pub fn cs_action(api: &dyn Api, sh: &Shared, v: &Value) -> Result<(), &'static s
     done
 }
 
+/// Enregistre dans League une de tes pages de runes modifiée. Il accepte sans rien dire une page
+/// invalide : on relit, et l'ancienne revient si la nouvelle n'est pas bonne.
+pub fn save_rune_page(api: &dyn Api, v: &Value) -> Result<(), &'static str> {
+    const REFUSED: &str = "League n'a pas enregistré ta page";
+    let id = int(v, "page");
+    let (main, sub, perks) = RuneEdit::parse_page(v).ok_or("Page de runes incomplète")?;
+    let pages = api.get("/lol-perks/v1/pages").map_err(|_| "Lance League pour modifier tes pages")?.unwrap_or_default();
+    let mut old = pages
+        .as_array()
+        .and_then(|l| l.iter().find(|p| int(p, "id") == id && crate::lcu::is_user_page(p) && p["isEditable"] != false))
+        .cloned()
+        .ok_or("Cette page n'existe plus dans League")?;
+    if let Some(o) = old.as_object_mut() {
+        o.remove("pageKeystone");
+    }
+    let mut new = old.clone();
+    (new["primaryStyleId"], new["subStyleId"], new["selectedPerkIds"]) = (json!(main), json!(sub), json!(perks));
+    let path = format!("/lol-perks/v1/pages/{id}");
+    api.call("PUT", &path, Some(&new)).map_err(|_| REFUSED)?;
+    let now = api.get(&path).ok().flatten().ok_or(REFUSED)?;
+    if now["isValid"] != false && ["primaryStyleId", "subStyleId", "selectedPerkIds"].iter().all(|k| now[*k] == new[*k]) {
+        return Ok(());
+    }
+    let _ = api.call("PUT", &path, Some(&old));
+    Err(REFUSED)
+}
+
 /// Valide, puis vérifie : League répond parfois « d'accord » sans rien faire. Un clic ne reste jamais sans effet.
 fn lock_sure(api: &dyn Api, act: &Value, lock: impl Fn() -> Result<(), &'static str>) -> Result<(), &'static str> {
     for _ in 0..4 {
@@ -299,6 +353,8 @@ pub struct Bot {
     lobby_queue: i64,
     /// Identifiant de la sélection en cours.
     cs_key: Option<String>,
+    /// La première place de chaque allié dans cette sélection (voir `name_allies`).
+    places: Vec<(String, usize)>,
     /// Champion que le robot a survolé lui-même.
     my_hover: i64,
     /// Tirage de la sélection en cours pour les listes « au hasard ».
@@ -329,6 +385,8 @@ pub struct Bot {
     last_call: Option<(Instant, Duration)>,
     /// Réglages déjà suivis pour cette sélection (changés : on refait tes runes et tes sorts).
     cfg_seen: Option<Config>,
+    /// Runes du jeu modifiées déjà suivies.
+    edit_seen: Option<RuneEdit>,
     /// Sorts ou runes choisis pendant la sélection : on les met, quels que soient les réglages.
     asked: bool,
     /// Délais « humains » activés (désactivés dans les tests).
@@ -1022,9 +1080,13 @@ impl Bot {
         let key = format!("{}|{}", s["gameId"], s["id"]);
         if self.cs_key.as_deref() != Some(key.as_str()) {
             self.act = (0, 0);
-            sh.lock().cs_manual = [false; 2];
+            self.places.clear();
+            let mut l = sh.lock();
+            l.cs_manual = [false; 2];
+            l.rune_edit = None;
         }
         let mut view = cs_view(&s);
+        name_allies(&s, &mut self.places, &mut view);
         self.act = (0, 0);
         self.last_call = None;
         let done = self.play(api, sh, cfg, &s, &mut view, key);
@@ -1056,6 +1118,7 @@ impl Bot {
         if self.cs_key.as_deref() != Some(key.as_str()) {
             self.cs_key = Some(key);
             self.cfg_seen = Some(cfg.clone());
+            self.edit_seen = None;
             self.asked = false;
             self.cs_pickable = None;
             self.cs_bannable = None;
@@ -1104,6 +1167,13 @@ impl Bot {
                     self.runes_champ = 0;
                 }
             }
+        }
+        // Runes du jeu modifiées (ou remises comme avant) : une nouvelle page.
+        let edit = sh.lock().rune_edit.clone();
+        if self.edit_seen != edit {
+            self.edit_seen = edit;
+            self.asked = true;
+            self.runes_champ = 0;
         }
         if role != self.cs_role {
             self.cs_role = role.clone();
@@ -1372,7 +1442,8 @@ impl Bot {
     }
 
     /// Crée la page des runes recommandées par le jeu pour ce champion à ce poste, comme le client le
-    /// fait lui-même (page temporaire) : la proposition `want`, sinon la première (autre poste, nouveau patch). Faux si le jeu n'en donne pas ou la refuse.
+    /// fait lui-même (page temporaire) : la proposition `want`, sinon la première (autre poste, nouveau patch),
+    /// avec tes changements si tu l'as modifiée. Faux si le jeu n'en donne pas ou la refuse.
     fn make_game_page(&mut self, api: &dyn Api, sh: &Shared, champ: i64, pos: &str, want: &str) -> Result<bool, ApiError> {
         if pos.is_empty() {
             return Ok(false);
@@ -1385,16 +1456,28 @@ impl Bot {
         let list = soft(api.get(&format!("/lol-perks/v1/recommended-pages/champion/{champ}/position/{pos}/map/11")))?;
         let list = list.as_ref().and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
         let Some(rec) = list.iter().find(|r| r["recommendationId"] == want).or(list.first()) else { return Ok(false) };
-        let perks: Vec<i64> = arr(rec, "perks").iter().map(|p| int(p, "id")).collect();
+        let edit = self.edit_seen.as_ref().filter(|e| e.champ == champ && rec["recommendationId"] == e.rec.as_str());
+        let (main, sub, perks) = match edit {
+            Some(e) => (e.main, e.sub, e.perks.clone()),
+            None => (int(rec, "primaryPerkStyleId"), int(rec, "secondaryPerkStyleId"), arr(rec, "perks").iter().map(|p| int(p, "id")).collect()),
+        };
         let name = format!("{} - {}", sh.name(champ), rec["keystone"]["name"].as_str().unwrap_or("Runes du jeu"));
         let body = json!({
             "name": name, "current": true, "isTemporary": true,
-            "primaryStyleId": rec["primaryPerkStyleId"], "subStyleId": rec["secondaryPerkStyleId"],
+            "primaryStyleId": main, "subStyleId": sub,
             "selectedPerkIds": perks,
             "runeRecommendationId": rec["recommendationId"], "recommendationChampionId": champ,
         });
         let made = soft(api.call("POST", "/lol-perks/v1/pages", Some(&body)))?;
-        let Some(id) = made.as_ref().and_then(|p| p["id"].as_i64()).filter(|&id| id > 0) else { return Ok(false) };
+        let Some(id) = made.as_ref().and_then(|p| p["id"].as_i64()).filter(|&id| id > 0) else {
+            if edit.is_some() {
+                sh.log("Le client refuse tes runes modifiées");
+            }
+            return Ok(false);
+        };
+        if edit.is_some() {
+            sh.log("Runes du jeu modifiées");
+        }
         let old = std::mem::replace(&mut self.game_page, id);
         self.game_page_ready = true;
         // Celle qu'on avait faite avant (autre champion, autre proposition) ne sert plus.
@@ -1839,6 +1922,8 @@ mod tests {
         recommended: Value,
         /// Propositions dont une page a été créée.
         made: RefCell<Vec<String>>,
+        /// Les runes de chaque page créée.
+        perks: RefCell<Vec<Value>>,
         /// Réglage du client « mettre les runes du jeu au verrouillage ».
         auto: RefCell<bool>,
         /// Tes pages de runes (id, nom) ; aucune : le client ne les donne pas.
@@ -1882,6 +1967,7 @@ mod tests {
                 // La page créée devient active (l'identifiant est 9000 + le champion).
                 if let Some(r) = body.and_then(|b| b["runeRecommendationId"].as_str()) {
                     self.made.borrow_mut().push(r.into());
+                    self.perks.borrow_mut().push(body.unwrap()["selectedPerkIds"].clone());
                 }
                 return Ok(champ.map(|c| {
                     *self.page.borrow_mut() = (9000 + c, body.unwrap()["name"].as_str().unwrap().into());
@@ -1997,6 +2083,7 @@ mod tests {
             page: RefCell::new((1, "Recommandée".into())),
             recommended: Value::Null,
             made: RefCell::new(vec![]),
+            perks: RefCell::new(vec![]),
             auto: RefCell::new(true),
             pages: vec![],
         }
@@ -2701,6 +2788,82 @@ mod tests {
     }
 
     #[test]
+    fn page_du_joueur_modifiee_et_enregistree() {
+        /// Tes pages dans le client. Comme le vrai, il garde une page invalide (rune 9999) sans rien dire.
+        struct Pages(RefCell<Vec<Value>>);
+        impl Api for Pages {
+            fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Option<Value>, ApiError> {
+                let mut l = self.0.borrow_mut();
+                if path == "/lol-perks/v1/pages" {
+                    return Ok(Some(json!(*l)));
+                }
+                let id: i64 = path.rsplit('/').next().unwrap().parse().unwrap();
+                let p = l.iter_mut().find(|p| p["id"] == id).unwrap();
+                if method == "PUT" {
+                    *p = body.unwrap().clone();
+                    p["isValid"] = json!(!arr(p, "selectedPerkIds").contains(&json!(9999)));
+                }
+                Ok(Some(p.clone()))
+            }
+        }
+        let page = |id: i64, temp: bool| json!({
+            "id": id, "name": "Ma page", "order": 1, "current": true, "isDeletable": true, "isEditable": true, "isTemporary": temp,
+            "isValid": true, "primaryStyleId": 8000, "subStyleId": 8100, "selectedPerkIds": [1, 2, 3, 4, 5, 6, 7, 8, 9], "quickPlayChampionIds": [64]
+        });
+        let api = Pages(RefCell::new(vec![page(7, false), page(8, true)]));
+        let save = |id: i64, p: &[i64]| save_rune_page(&api, &json!({ "page": id, "a": 8200, "b": 8300, "p": p }));
+        assert_eq!(save(7, &[11, 12, 13, 14, 15, 16, 17, 18, 19]), Ok(()));
+        let mut want = page(7, false);
+        (want["primaryStyleId"], want["subStyleId"], want["selectedPerkIds"]) = (json!(8200), json!(8300), json!([11, 12, 13, 14, 15, 16, 17, 18, 19]));
+        assert_eq!(api.0.borrow()[0], want, "le nom, l'ordre et le reste ne changent pas");
+        // Refusée : l'ancienne revient.
+        assert!(save(7, &[9999, 12, 13, 14, 15, 16, 17, 18, 19]).is_err());
+        assert_eq!(api.0.borrow()[0], want);
+        // Incomplète, disparue, ou page temporaire du jeu : rien n'est touché.
+        assert!(save(7, &[11]).is_err() && save(99, &[1; 9]).is_err() && save(8, &[1; 9]).is_err());
+        assert_eq!(*api.0.borrow(), [want, page(8, true)]);
+    }
+
+    #[test]
+    fn runes_du_jeu_modifiees_pendant_la_selection() {
+        let cfg = config(&[]);
+        let sh = shared(cfg.clone());
+        let mut f = fake(session("jungle", false, false, &[], 0));
+        f.recommended = json!([{
+            "keystone": {"name": "Conquérant"}, "perks": [{"id": 8010}], "primaryPerkStyleId": 8000,
+            "secondaryPerkStyleId": 8100, "recommendationId": "r1"
+        }]);
+        let mine = json!([8005, 9111, 9104, 8014, 8233, 8236, 5005, 5008, 5001]);
+        let edit = |champ: i64, rec: &str| RuneEdit::parse(&json!({ "champ": champ, "rec": rec, "a": 8000, "b": 8200, "p": mine }));
+        // Reste de la sélection d'avant : oublié.
+        sh.lock().rune_edit = edit(64, "r1");
+        let mut bot = Bot::default();
+        let mut play = |e: Option<Option<RuneEdit>>| {
+            if let Some(e) = e {
+                sh.lock().rune_edit = e;
+            }
+            for _ in 0..3 {
+                bot.champ_select(&f, &sh, &cfg).unwrap();
+            }
+            f.perks.borrow().clone()
+        };
+        assert_eq!(play(None), [json!([8010])]);
+        // Modifiées : une seule nouvelle page, avec tes runes.
+        assert_eq!(play(Some(edit(64, "r1"))), [json!([8010]), mine.clone()]);
+        // Celles d'un autre champion ou d'une autre proposition ne s'appliquent pas.
+        assert_eq!(play(Some(edit(234, "r1"))).last(), Some(&json!([8010])));
+        assert_eq!(play(Some(edit(64, "r2"))).last(), Some(&json!([8010])));
+        // Après le verrouillage aussi, puis remises comme avant.
+        f.sess.borrow_mut()["myTeam"][0]["championId"] = json!(64);
+        f.sess.borrow_mut()["actions"][1][0]["completed"] = json!(true);
+        assert_eq!(play(Some(edit(64, "r1"))).last(), Some(&mine));
+        assert_eq!(f.page.borrow().0, 9064);
+        assert_eq!(play(Some(None)).last(), Some(&json!([8010])));
+        // Une page incomplète n'est jamais envoyée au client.
+        assert_eq!(RuneEdit::parse(&json!({ "champ": 64, "rec": "r1", "a": 8000, "b": 8200, "p": [8005] })), None);
+    }
+
+    #[test]
     fn runes_remises_si_le_client_passe_par_dessus_au_verrouillage() {
         let mut cfg = config(&[]);
         set_rune(&mut cfg, "", 64, 777, "Ma page");
@@ -2954,6 +3117,27 @@ mod tests {
             ])
         );
         assert_eq!((v["phase"].as_str(), v["ends"].as_i64()), (Some("BAN_PICK"), Some(31000)));
+    }
+
+    #[test]
+    fn surnoms_du_classe_comme_dans_league() {
+        let hidden = |cell: i64, id: &str| json!({"cellId": cell, "nameVisibilityType": "HIDDEN", "gameName": "", "puuid": "", "obfuscatedPuuid": id});
+        let known = |cell: i64, name: &str| json!({"cellId": cell, "nameVisibilityType": "UNHIDDEN", "gameName": name, "puuid": name, "obfuscatedPuuid": ""});
+        let mut places = vec![];
+        let mut names = |team: Value| -> Vec<String> {
+            let s = json!({"localPlayerCellId": 7, "myTeam": team});
+            let mut v = cs_view(&s);
+            name_allies(&s, &mut places, &mut v);
+            arr(&v, "ally").iter().map(|p| p["name"].as_str().unwrap().into()).collect()
+        };
+        // Côté rouge : les cases vont de 5 à 9, les surnoms partent quand même du premier.
+        let start = json!([hidden(5, "a"), hidden(6, "b"), known(7, "Moi"), hidden(8, "c"), known(9, "Duo")]);
+        assert_eq!(names(start), ["Gromp", "Krug", "Moi (Lycan)", "Corbin", "Duo (Carapateur)"]);
+        // Le duo échange son tour : chacun garde son surnom.
+        let swapped = json!([hidden(5, "a"), known(6, "Duo"), known(7, "Moi"), hidden(8, "c"), hidden(9, "b")]);
+        assert_eq!(names(swapped), ["Gromp", "Duo (Carapateur)", "Moi (Lycan)", "Corbin", "Krug"]);
+        // Hors classé : les pseudos, sans surnom.
+        assert_eq!(names(json!([{"cellId": 0, "nameVisibilityType": "VISIBLE", "gameName": "Léa", "puuid": "l"}])), ["Léa"]);
     }
 
     #[test]

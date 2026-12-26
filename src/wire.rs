@@ -1161,6 +1161,12 @@ pub fn encode_rec_runes(list: &[Value]) -> Vec<u8> {
                 put_str(&mut buf, &prefixed);
             }
         }
+        // Tous les numéros (petits bonus compris), pour modifier la page.
+        let ids = &perks[..perks.len().min(9)];
+        buf.push(ids.len() as u8);
+        for p in ids {
+            put_uleb(&mut buf, p["id"].as_i64().unwrap_or(0).max(0) as u64);
+        }
     }
     buf
 }
