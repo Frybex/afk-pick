@@ -359,6 +359,8 @@ pub struct Inner {
     pub queue: String,
     /// Identifiant de ce mode (0 hors salon), pour cocher le bon dans le menu des modes.
     pub queue_id: i64,
+    /// Honneurs terminés : essais restants pour revenir dans le groupe dès que League le permet.
+    pub back: u8,
     /// Début de la file et temps estimé (secondes), pendant la recherche. Le début, pas la durée : elle vieillirait ici.
     pub queue_time: Option<(std::time::Instant, f64)>,
     /// Pendant la sélection : les équipes, les bans et les échanges (voir `bot::cs_view`).
@@ -426,6 +428,7 @@ impl Shared {
                 leader: None,
                 queue: String::new(),
                 queue_id: 0,
+                back: 0,
                 queue_time: None,
                 cs: None,
                 cs_manual: [false; 2],

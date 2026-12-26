@@ -777,6 +777,30 @@ fn do_lobby(out: &mut TcpStream, rq: &Req, sh: &Shared, lcu: &Lcu, id: i64) -> s
     }
 }
 
+pub const PLAY_AGAIN: &str = "/lol-lobby/v2/play-again";
+
+/// Fin de partie : revient dans le groupe avec lequel on vient de jouer. Rien : il n'y en a plus, il faut un salon neuf
+/// (en créer un alors que le groupe existe encore ferait perdre l'équipe).
+fn rejoin(api: &dyn Api) -> Result<Option<Value>, &'static str> {
+    let read = |path: &str| api.call("GET", path, None).ok().flatten();
+    let phase = || read("/lol-gameflow/v1/gameflow-phase").unwrap_or_default();
+    // Jusqu'à deux secondes : League passe d'un écran à l'autre un peu après avoir répondu.
+    let wait = |ready: &dyn Fn() -> bool| (0..20).any(|_| ready() || { std::thread::sleep(Duration::from_millis(100)); false });
+    if phase() == "PreEndOfGame" {
+        let _ = api.call("POST", "/lol-pre-end-of-game/v1/skip-pre-end-of-game", None);
+        wait(&|| phase() != "PreEndOfGame");
+    }
+    // Déjà revenu dans le groupe entre-temps : rien à demander.
+    if phase() == "Lobby" || api.call("POST", PLAY_AGAIN, None).is_ok() {
+        wait(&|| phase() == "Lobby");
+        if let Some(lobby) = read("/lol-lobby/v2/lobby") {
+            return Ok(Some(lobby));
+        }
+    }
+    let team = read("/lol-lobby/v2/party/eog-status").and_then(|s| s["partySize"].as_i64()).unwrap_or(0);
+    if team > 1 { Err("League termine la partie, réessaie dans un instant") } else { Ok(None) }
+}
+
 /// Ouvre un salon dans ce mode, avec tes deux rôles si le mode en a. L'erreur est montrée telle quelle.
 pub fn open_lobby(api: &dyn Api, sh: &Shared, id: i64) -> Result<(), &'static str> {
     let (phase, chef) = {
@@ -789,7 +813,15 @@ pub fn open_lobby(api: &dyn Api, sh: &Shared, id: i64) -> Result<(), &'static st
     if phase == "Lobby" && !chef {
         return Err("Seul le chef du groupe peut changer de mode");
     }
-    let lobby = api.call("POST", "/lol-lobby/v2/lobby", Some(&json!({ "queueId": id }))).map_err(|_| "Le client a refusé ce mode")?;
+    let group = if matches!(phase.as_str(), "None" | "Lobby") { None } else { rejoin(api)? };
+    if group.as_ref().is_some_and(|l| l["localMember"]["isLeader"] == false) {
+        sh.wake();
+        return Err("Te revoilà dans le groupe : c'est au chef de lancer la file");
+    }
+    let lobby = match group {
+        Some(l) if l["gameConfig"]["queueId"] == id => Some(l),
+        _ => api.call("POST", "/lol-lobby/v2/lobby", Some(&json!({ "queueId": id }))).map_err(|_| "Le client a refusé ce mode")?,
+    };
     // Tout de suite, sans attendre le robot : la file peut partir juste après.
     if lobby.is_some_and(|l| l["gameConfig"]["showPositionSelector"] == true) {
         let [r1, r2] = sh.config().0.roles;
@@ -935,6 +967,64 @@ fn cached_positions(lcu: &Lcu) -> Option<Arc<[u8]>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lcu::ApiError;
+    use std::cell::RefCell;
+
+    /// League à la fin d'une partie en flex : `chef` du groupe ou non, `again` : « Rejouer » marche.
+    struct End {
+        phase: RefCell<&'static str>,
+        chef: bool,
+        again: bool,
+        team: i64,
+        sent: RefCell<Vec<String>>,
+    }
+
+    impl Api for End {
+        fn call(&self, method: &str, path: &str, _: Option<&Value>) -> Result<Option<Value>, ApiError> {
+            if method == "GET" {
+                return Ok(match path {
+                    "/lol-gameflow/v1/gameflow-phase" => Some(json!(*self.phase.borrow())),
+                    "/lol-lobby/v2/lobby" if *self.phase.borrow() == "Lobby" => {
+                        Some(json!({ "gameConfig": { "queueId": 440 }, "localMember": { "isLeader": self.chef } }))
+                    }
+                    "/lol-lobby/v2/party/eog-status" => Some(json!({ "partySize": self.team })),
+                    _ => None,
+                });
+            }
+            self.sent.borrow_mut().push(path.rsplit('/').next().unwrap().into());
+            if path.ends_with("skip-pre-end-of-game") {
+                *self.phase.borrow_mut() = "EndOfGame";
+            } else if path == PLAY_AGAIN {
+                if !self.again || *self.phase.borrow() != "EndOfGame" {
+                    return Err(ApiError::Http(400));
+                }
+                *self.phase.borrow_mut() = "Lobby";
+            }
+            Ok(None)
+        }
+    }
+
+    #[test]
+    fn relancer_apres_une_partie_garde_le_groupe() {
+        let run = |phase: &'static str, chef, again, team, id| {
+            let sh = Shared::new(std::env::temp_dir().join("afk-pick-test-inexistant.json"));
+            sh.lock().phase = phase.into();
+            let api = End { phase: RefCell::new(phase), chef, again, team, sent: Default::default() };
+            let ok = open_lobby(&api, &sh, id).is_ok();
+            (ok, api.sent.into_inner().join(" "))
+        };
+        // Même mode : aucun salon neuf.
+        assert_eq!(run("EndOfGame", true, true, 3, 440), (true, "play-again".into()));
+        assert_eq!(run("PreEndOfGame", true, true, 3, 440), (true, "skip-pre-end-of-game play-again".into()));
+        // Autre mode : changé dans le groupe retrouvé, sauf si on n'en est pas le chef.
+        assert_eq!(run("EndOfGame", true, true, 3, 400), (true, "play-again lobby".into()));
+        assert_eq!(run("EndOfGame", false, true, 3, 440), (false, "play-again".into()));
+        // League refuse : on ne quitte jamais un groupe ; seul, un salon neuf suffit.
+        assert_eq!(run("EndOfGame", true, false, 3, 440), (false, "play-again".into()));
+        assert_eq!(run("EndOfGame", true, false, 1, 440), (true, "play-again lobby".into()));
+        // Hors fin de partie, rien ne change.
+        assert_eq!(run("None", true, true, 0, 440), (true, "lobby".into()));
+    }
 
     /// Envoie une vraie requête au serveur : (première ligne de la réponse, la route a-t-elle été appelée).
     fn send(headers: &str) -> (String, bool) {

@@ -76,6 +76,8 @@ pub fn act(api: &dyn Api, sh: &Shared, v: &Value, hidden: bool) -> Result<(), &'
     if v["fin"] != true {
         return Err("Demande inconnue");
     }
+    // Ensuite, le robot revient dans le groupe (voir `back`).
+    sh.lock().back = 3;
     // Déjà rendu dans League : rien à faire.
     if api.get(STEP).ok().flatten().is_none_or(|s| s["name"] != VOTE) {
         return Ok(());
@@ -86,6 +88,26 @@ pub fn act(api: &dyn Api, sh: &Shared, v: &Value, hidden: bool) -> Result<(), &'
         let _ = api.call("POST", "/lol-pre-end-of-game/v1/skip-pre-end-of-game", None);
     }
     Ok(())
+}
+
+/// Après les honneurs : « Rejouer », comme le bouton de League. Sans lui on reste sur l'écran de fin, hors du groupe.
+pub fn back(api: &dyn Api, sh: &Shared, phase: &str) {
+    let left = sh.lock().back;
+    if left == 0 {
+        return;
+    }
+    match phase {
+        // Pas encore : le bulletin part, ou League montre encore un défi ou un rang.
+        "WaitingForStats" | "PreEndOfGame" => {}
+        "EndOfGame" => {
+            let done = api.call("POST", crate::server::PLAY_AGAIN, None).is_ok();
+            sh.lock().back = if done { 0 } else { left - 1 };
+            if done {
+                sh.log("De retour dans le groupe");
+            }
+        }
+        _ => sh.lock().back = 0,
+    }
 }
 
 #[cfg(test)]
@@ -165,5 +187,16 @@ mod tests {
         let over = fake("", 2);
         act(&over, &sh, &json!({ "fin": true }), true).unwrap();
         assert!(over.sent.borrow().is_empty());
+        // Puis retour dans le groupe, une seule fois, et seulement à l'écran de fin.
+        back(&over, &sh, "PreEndOfGame");
+        assert!(over.sent.borrow().is_empty());
+        back(&over, &sh, "EndOfGame");
+        back(&over, &sh, "EndOfGame");
+        assert_eq!(*over.sent.borrow(), [(crate::server::PLAY_AGAIN.to_string(), Value::Null)]);
+        // Déjà reparti autrement : on oublie.
+        act(&over, &sh, &json!({ "fin": true }), false).unwrap();
+        back(&over, &sh, "Lobby");
+        back(&over, &sh, "EndOfGame");
+        assert_eq!(over.sent.borrow().len(), 1);
     }
 }

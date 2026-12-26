@@ -536,6 +536,7 @@ pub fn run(lcu: &Lcu, sh: &Shared, mut guard: Option<crate::watch::League>) -> !
                 s.cs = None;
                 s.queue.clear();
                 s.queue_id = 0;
+                s.back = 0;
                 s.queue_time = None;
                 s.leader = None;
                 s.lobby_roles = None;
@@ -773,6 +774,7 @@ impl Bot {
         };
 
         self.history.tick(api, sh, &phase, session.as_ref());
+        crate::honor::back(api, sh, &phase);
         soft(self.queue_info(api, sh, &phase, session.as_ref()))?;
 
         // Lecture unique de /lol-lobby/v2/lobby (partagée entre leader et sync_lobby_roles).
