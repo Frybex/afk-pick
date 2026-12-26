@@ -3,8 +3,7 @@
 //! son à jouer (`/lol-champ-select/v1/sfx-notifications`, voir `live`), sa fenêtre ne fait que suivre. Les
 //! quelques sons que la fenêtre décide seule sont retrouvés en comparant deux états de la sélection.
 //!
-//! En plus, un rappel quand la partie se charge, seulement si personne ne touche au PC ; bouger la souris
-//! ou appuyer sur une touche l'arrête.
+//! En plus, un rappel quand la partie se charge, une seule fois et seulement si personne ne touche au PC.
 //!
 //! Aucun son n'est dans AFK Pick : ils sont téléchargés une fois, comme les images du jeu, et rangés à côté
 //! des réglages (dossier `sons`). Les voix et les bruitages des champions viennent du client.
@@ -60,9 +59,6 @@ const OTHERS: [&str; 6] = [READY, BANS_START, BANS_DONE, PICKS_START, SWAP, ROLE
 
 /// Sans souris ni clavier depuis ce temps (ms), la personne n'est plus devant le PC.
 const AWAY: u32 = 15_000;
-/// La partie se charge : on rappelle plusieurs fois, sans insister pendant toute la partie.
-const REPEATS: u32 = 5;
-const EVERY: Duration = Duration::from_secs(8);
 
 static CTX: OnceLock<(Arc<Shared>, Arc<Lcu>)> = OnceLock::new();
 /// Le même volume pour tous : League les a déjà équilibrés entre eux.
@@ -174,27 +170,12 @@ fn steps(before: &Value, now: &Value) -> Vec<&'static str> {
     out
 }
 
-/// La partie se charge : plusieurs fois, jusqu'au premier geste.
+/// La partie se charge : une seule fois. Sans toucher à rien, on est souvent juste devant l'écran de
+/// chargement : répété, le rappel passe pour un bug.
 pub fn loading() {
-    if CTX.get().is_none() || !away() {
-        return;
+    if away() {
+        start(LOADING, Source::Game(YOUR_PICK), Duration::ZERO, false);
     }
-    stop(LOADING);
-    let (me, before) = (CURRENT[LOADING].load(Relaxed), last_input());
-    std::thread::spawn(move || {
-        for _ in 0..REPEATS {
-            start(LOADING, Source::Game(YOUR_PICK), Duration::ZERO, false);
-            for _ in 0..EVERY.as_millis() / 200 {
-                std::thread::sleep(Duration::from_millis(200));
-                if CURRENT[LOADING].load(Relaxed) != me {
-                    return;
-                }
-                if last_input() != before {
-                    return stop(LOADING);
-                }
-            }
-        }
-    });
 }
 
 /// Fait taire une sorte de sons.

@@ -38,7 +38,7 @@ de l'horloge : un clic rouvre la fenêtre, clic droit puis **Quitter** pour l'ar
 - **Messages** : lis tes messages League et réponds. Une pastille sur l'onglet compte ceux que tu n'as pas lus.
 
 Quand la sélection commence, AFK Pick l'affiche en entier : bans, champions, échanges, skins, chromas, sorts et runes, et le banc en ARAM.
-À la fin de la partie, AFK Pick te propose de rendre honneur aux joueurs, te ramène dans ton groupe, puis l'historique s'ouvre sur la partie que tu viens de jouer.
+À la fin de la partie, clique sur **Continuer** dans le jeu : AFK Pick te propose de rendre honneur aux joueurs, te ramène dans ton groupe, puis l'historique s'ouvre sur la partie que tu viens de jouer.
 Dans une partie ouverte, clique sur un joueur pour voir ses 20 dernières parties ; **Retour** te ramène à la tienne.
 
 **Cacher le launcher LoL** ferme la fenêtre de League, qui continue de tourner derrière. **Ouvrir League** la rouvre et éteint l'interrupteur : rallume-le pour la recacher.

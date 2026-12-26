@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const BALLOT: &str = "/lol-honor-v2/v1/ballot";
-/// Ce que le client attend avant de quitter l'écran de fin.
+/// Ce que le client attend avant de quitter l'écran de fin : le vote, puis un défi, une mission, un rang…
 const STEP: &str = "/lol-pre-end-of-game/v1/currentSequenceEvent";
 const VOTE: &str = "honor-vote";
 
@@ -58,7 +58,7 @@ fn compose(ballot: &Value, game: &Value, grades: &[(String, String)]) -> Option<
 }
 
 /// `{"p": joueur}` : l'honorer. `{"fin": true}` : rendre le bulletin.
-pub fn act(api: &dyn Api, sh: &Shared, v: &Value, hidden: bool) -> Result<(), &'static str> {
+pub fn act(api: &dyn Api, sh: &Shared, v: &Value) -> Result<(), &'static str> {
     const LATE: &str = "Trop tard, League a fermé le vote";
     if let Some(p) = v["p"].as_str() {
         // Seulement quelqu'un du bulletin en cours, et une seule fois.
@@ -83,11 +83,16 @@ pub fn act(api: &dyn Api, sh: &Shared, v: &Value, hidden: bool) -> Result<(), &'
         return Ok(());
     }
     api.call("POST", "/lol-honor/v1/ballot", None).map_err(|_| LATE)?;
-    // Sans sa fenêtre, personne ne ferme les écrans suivants (défis, missions, rang) : le client les attendrait.
-    if hidden {
-        let _ = api.call("POST", "/lol-pre-end-of-game/v1/skip-pre-end-of-game", None);
-    }
     Ok(())
+}
+
+/// Termine l'étape en cours, comme la fenêtre de League. Jamais `skip-pre-end-of-game` : il efface aussi les
+/// étapes des parties suivantes, et le vote ne s'ouvre plus jusqu'au redémarrage de League.
+pub fn pass(api: &dyn Api, vote_too: bool) {
+    let step = api.get(STEP).ok().flatten().unwrap_or_default();
+    if let Some(name) = step["name"].as_str().filter(|n| !n.is_empty() && (vote_too || *n != VOTE)) {
+        let _ = api.call("POST", &format!("/lol-pre-end-of-game/v1/complete/{name}"), None);
+    }
 }
 
 /// Après les honneurs : « Rejouer », comme le bouton de League. Sans lui on reste sur l'écran de fin, hors du groupe.
@@ -172,20 +177,16 @@ mod tests {
     fn honorer_puis_rendre_le_bulletin() {
         let sh = Shared::new(std::env::temp_dir().join(format!("afk-pick-honneur-{}.json", std::process::id())));
         let api = fake(VOTE, 2);
-        assert!(act(&api, &sh, &json!({ "p": "inconnu" }), false).is_err());
-        assert!(act(&api, &sh, &json!({ "p": "b" }), false).is_ok(), "déjà honoré");
+        assert!(act(&api, &sh, &json!({ "p": "inconnu" })).is_err());
+        assert!(act(&api, &sh, &json!({ "p": "b" })).is_ok(), "déjà honoré");
         assert!(api.sent.borrow().is_empty());
-        act(&api, &sh, &json!({ "p": "a" }), false).unwrap();
-        act(&api, &sh, &json!({ "fin": true }), false).unwrap();
+        act(&api, &sh, &json!({ "p": "a" })).unwrap();
+        act(&api, &sh, &json!({ "fin": true })).unwrap();
         let ballot = || ("/lol-honor/v1/ballot".to_string(), Value::Null);
         assert_eq!(*api.sent.borrow(), [("/lol-honor/v1/honor".into(), json!({ "recipientPuuid": "a", "honorType": "HEART" })), ballot()]);
-        // League sans fenêtre : on passe aussi les écrans suivants.
-        api.sent.borrow_mut().clear();
-        act(&api, &sh, &json!({ "fin": true }), true).unwrap();
-        assert_eq!(*api.sent.borrow(), [ballot(), ("/lol-pre-end-of-game/v1/skip-pre-end-of-game".into(), Value::Null)]);
         // Déjà rendu dans League.
         let over = fake("", 2);
-        act(&over, &sh, &json!({ "fin": true }), true).unwrap();
+        act(&over, &sh, &json!({ "fin": true })).unwrap();
         assert!(over.sent.borrow().is_empty());
         // Puis retour dans le groupe, une seule fois, et seulement à l'écran de fin.
         back(&over, &sh, "PreEndOfGame");
@@ -194,9 +195,22 @@ mod tests {
         back(&over, &sh, "EndOfGame");
         assert_eq!(*over.sent.borrow(), [(crate::server::PLAY_AGAIN.to_string(), Value::Null)]);
         // Déjà reparti autrement : on oublie.
-        act(&over, &sh, &json!({ "fin": true }), false).unwrap();
+        act(&over, &sh, &json!({ "fin": true })).unwrap();
         back(&over, &sh, "Lobby");
         back(&over, &sh, "EndOfGame");
         assert_eq!(over.sent.borrow().len(), 1);
+    }
+
+    #[test]
+    fn etape_sans_fenetre_terminee_mais_pas_le_vote() {
+        let sent = |step, vote_too| {
+            let api = fake(step, 2);
+            pass(&api, vote_too);
+            api.sent.into_inner().into_iter().map(|s| s.0).collect::<Vec<_>>()
+        };
+        assert_eq!(sent("clash", false), ["/lol-pre-end-of-game/v1/complete/clash"]);
+        assert!(sent(VOTE, false).is_empty(), "le vote attend la personne");
+        assert_eq!(sent(VOTE, true), ["/lol-pre-end-of-game/v1/complete/honor-vote"]);
+        assert!(sent("", true).is_empty());
     }
 }

@@ -630,7 +630,7 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
         },
         ("POST", "/api/hn") => {
             let v = serde_json::from_slice::<Value>(&rq.body).unwrap_or(Value::Null);
-            let done = crate::honor::act(lcu, sh, &v, crate::hide::on());
+            let done = crate::honor::act(lcu, sh, &v);
             crate::live::wake();
             match done {
                 Ok(()) => send_204(out, rq),
@@ -833,8 +833,8 @@ fn rejoin(api: &dyn Api) -> Result<Option<Value>, &'static str> {
     // Jusqu'à deux secondes : League passe d'un écran à l'autre un peu après avoir répondu.
     let wait = |ready: &dyn Fn() -> bool| (0..20).any(|_| ready() || { std::thread::sleep(Duration::from_millis(100)); false });
     if phase() == "PreEndOfGame" {
-        let _ = api.call("POST", "/lol-pre-end-of-game/v1/skip-pre-end-of-game", None);
-        wait(&|| phase() != "PreEndOfGame");
+        // Une étape à la fois : vote, défis, missions, rang.
+        wait(&|| phase() != "PreEndOfGame" || { crate::honor::pass(api, true); false });
     }
     // Déjà revenu dans le groupe entre-temps : rien à demander.
     if phase() == "Lobby" || api.call("POST", PLAY_AGAIN, None).is_ok() {
@@ -1033,12 +1033,13 @@ mod tests {
                     "/lol-lobby/v2/lobby" if *self.phase.borrow() == "Lobby" => {
                         Some(json!({ "gameConfig": { "queueId": 440 }, "localMember": { "isLeader": self.chef } }))
                     }
+                    "/lol-pre-end-of-game/v1/currentSequenceEvent" => Some(json!({ "name": "honor-vote" })),
                     "/lol-lobby/v2/party/eog-status" => Some(json!({ "partySize": self.team })),
                     _ => None,
                 });
             }
             self.sent.borrow_mut().push(path.rsplit('/').next().unwrap().into());
-            if path.ends_with("skip-pre-end-of-game") {
+            if path.ends_with("complete/honor-vote") {
                 *self.phase.borrow_mut() = "EndOfGame";
             } else if path == PLAY_AGAIN {
                 if !self.again || *self.phase.borrow() != "EndOfGame" {
@@ -1061,7 +1062,7 @@ mod tests {
         };
         // Même mode : aucun salon neuf.
         assert_eq!(run("EndOfGame", true, true, 3, 440), (true, "play-again".into()));
-        assert_eq!(run("PreEndOfGame", true, true, 3, 440), (true, "skip-pre-end-of-game play-again".into()));
+        assert_eq!(run("PreEndOfGame", true, true, 3, 440), (true, "honor-vote play-again".into()));
         // Autre mode : changé dans le groupe retrouvé, sauf si on n'en est pas le chef.
         assert_eq!(run("EndOfGame", true, true, 3, 400), (true, "play-again lobby".into()));
         assert_eq!(run("EndOfGame", false, true, 3, 440), (false, "play-again".into()));

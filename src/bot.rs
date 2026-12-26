@@ -676,6 +676,8 @@ impl Bot {
             Some("Lobby" | "Matchmaking") if !live => 1000,
             // Une partie trouvée s'accepte en dix secondes : même une alerte perdue ne la fait pas rater.
             Some("Matchmaking") => 4000,
+            // Les étapes de fin de partie se suivent sans que le client prévienne.
+            Some("WaitingForStats" | "PreEndOfGame") => 1000,
             // Fin de partie classée : on guette les LP.
             _ if !live || self.history.waiting() => 2000,
             Some("GameStart" | "InProgress" | "Reconnect") => 30_000,
@@ -774,7 +776,11 @@ impl Bot {
                 crate::alert::stop(crate::alert::LOADING);
                 if finished(&phase) {
                     let id = self.history.game().or_else(|| crate::history::game_id(api));
-                    crate::app::ended(id.unwrap_or(0));
+                    // League annonce la fin alors que le jeu montre encore « Victoire » et son bouton « Continuer ».
+                    std::thread::spawn(move || {
+                        game_closed(|| crate::lcu::process_running("League of Legends.exe"), Duration::from_millis(300));
+                        crate::app::ended(id.unwrap_or(0));
+                    });
                 } else {
                     crate::app::game(false);
                 }
@@ -833,6 +839,10 @@ impl Bot {
 
         self.history.tick(api, sh, &phase, session.as_ref());
         crate::honor::back(api, sh, &phase);
+        // Sans sa fenêtre, League attendrait pour toujours les étapes qu'elle seule termine (« clash »).
+        if phase == "PreEndOfGame" && crate::hide::on() {
+            crate::honor::pass(api, false);
+        }
         soft(self.queue_info(api, sh, &phase, session.as_ref()))?;
 
         // Lecture unique de /lol-lobby/v2/lobby (partagée entre leader et sync_lobby_roles).
@@ -1896,6 +1906,14 @@ fn spell_name(id: i64) -> &'static str {
     }
 }
 
+/// Attend que le jeu se ferme (« Continuer »), cinq minutes au plus.
+fn game_closed(running: impl Fn() -> bool, every: Duration) {
+    let since = Instant::now();
+    while running() && since.elapsed() < Duration::from_secs(300) {
+        std::thread::sleep(every);
+    }
+}
+
 /// La partie est allée au bout. (Annulée ou quittée, le client revient directement au salon ou à l'accueil.)
 fn finished(phase: &str) -> bool {
     matches!(phase, "WaitForStats" | "WaitingForStats" | "PreEndOfGame" | "EndOfGame")
@@ -2100,6 +2118,13 @@ mod tests {
 
     fn c(m: &str, last: &str, champ: Option<i64>) -> (String, String, Option<i64>) {
         (m.into(), last.into(), champ)
+    }
+
+    #[test]
+    fn attend_que_le_jeu_se_ferme() {
+        let left = std::cell::Cell::new(3);
+        game_closed(|| left.replace(left.get() - 1) > 0, Duration::ZERO);
+        assert_eq!(left.get(), -1);
     }
 
     #[test]
