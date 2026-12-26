@@ -213,7 +213,7 @@ button.mode{color:#d3c7bd}button.mode:hover,button.mode.op{color:#fff}
 .pan.tall{top:104px}
 .o{width:100%;min-height:60px;display:flex;align-items:center;justify-content:space-between;gap:20px;font-weight:600;font-size:19px;text-align:left}
 .o[aria-checked=false],.o.dim{color:#bdb2a9}
-.bt2{height:44px;padding:0 18px;border-radius:11px;font-weight:600;font-size:18px;color:#fbf3ea;background:linear-gradient(180deg,rgb(255 255 255/.2),rgb(255 255 255/.1));box-shadow:inset 0 1px 0 rgb(255 255 255/.25)}
+.bt2{flex:none;white-space:nowrap;height:44px;padding:0 18px;border-radius:11px;font-weight:600;font-size:18px;color:#fbf3ea;background:linear-gradient(180deg,rgb(255 255 255/.2),rgb(255 255 255/.1));box-shadow:inset 0 1px 0 rgb(255 255 255/.25)}
 .big{padding:6px 0 14px}.big .o{min-height:50px}.big .seg{width:100%}.big .seg button{flex:1;padding:0;height:42px}
 .vol{display:grid;grid-template-columns:1fr 110px;align-items:center;gap:8px 20px;padding:12px 0 14px;font-weight:600;font-size:19px}.vol b{font-weight:600;color:#f1cf8c;text-align:right;font-variant-numeric:tabular-nums}.vol .bt2{padding:0}
 .vol.no{color:#bdb2a9}.vol.no b,.vol.no input,.vol :disabled{opacity:.45;cursor:default}
@@ -395,7 +395,7 @@ button.lm:hover .ex,.lm .ex.on{color:#2c1908;background:linear-gradient(180deg,#
 .lis .err{margin:6px 6px 2px!important;font:600 17px/22px Inter;color:#ffadb5}
 .dveil{position:absolute;inset:0;z-index:9;border-radius:18px}
 .dpop{position:absolute;right:18px;width:228px;max-height:360px;overflow:auto;scrollbar-width:none;padding:8px!important;z-index:10;box-shadow:inset 0 1px 0 rgb(255 255 255/.26),0 18px 42px rgb(0 0 0/.78)!important}
-.dpop .li{height:44px;font-size:17px;padding:0 12px}.dpop .li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gpop{right:auto;bottom:calc(100% + 10px)}.dpop .li{height:44px;font-size:17px;padding:0 12px}.dpop .li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dpop .newf{margin-top:6px;color:#f1cf8c}.dpop .supd{color:#ffadb5}
 .dpop p{margin:0;padding:8px 12px 10px;font:600 17px/22px Inter;color:#d3c7bd}
 .nvd{width:50px;height:50px;border-radius:12px;flex:none;display:grid;place-items:center;color:#e2d6cb;background:linear-gradient(180deg,rgb(255 255 255/.22),rgb(255 255 255/.1));box-shadow:inset 0 1px 0 rgb(255 255 255/.25),0 3px 8px rgb(0 0 0/.25)}.nvd:hover{color:#fff;background:linear-gradient(180deg,rgb(255 255 255/.34),rgb(255 255 255/.2))}.nvd svg{width:23px;height:23px}
@@ -1200,7 +1200,7 @@ const GESTES = {
   rnd() { const k = cle(); cfg.random = cfg.random.includes(k) ? cfg.random.filter(x => x !== k) : [...cfg.random, k]; S.sel = -1; saveRandom(); draw(); },
   def() { const k = cle(); S.menu = null; saveSpell(k + ":" + liste(k)[S.sel], null); draw(); },
   plus() { S.shown += 20; draw(); },
-  maj() { if (["checking", "installing", "waiting"].includes(G.update)) return; G.update = "checking"; draw(); return post("/api/update"); },
+  maj() { if (["checking", "installing"].includes(G.update)) return; G.update = G.update === "waiting" ? "installing" : "checking"; draw(); return post("/api/update"); },
 };
 
 // ---------- Amis et groupe ----------
@@ -1250,9 +1250,14 @@ function listeA() {
   return ajout + nouveau + F.dos.map(dossier).join("") + (hl.length ? `<div class="db" data-key="dbhl">${titre("hl", "Hors ligne", hl.length, clh)}${clh ? "" : hl.map(a => ami(a, 1)).join("")}</div>` : "");
 }
 // Le menu d'un ami (son historique, le changer de dossier ; dans la colonne réduite, l'historique seul) ou d'un dossier (le renommer, le supprimer).
+// Quelqu'un du groupe qui n'est pas un ami : son historique, et l'ajouter.
+const lien = a => a.id ? `<button class="li" data-sx="msg:${esc(a.id)}">Envoyer un message</button><button class="li" data-sx="vu:${esc(a.id)}">Voir son historique</button>`
+  : `<button class="li" data-sx="vu:${esc(a.p)}">Voir son historique</button>` + (ajoutes.has(a.p) ? "<p>Demande envoyée</p>" : `<button class="li" data-sx="ajp:${esc(a.p)}">Ajouter en ami</button>`);
+const quiA = id => F.amis.find(x => x.id === id) || F.gr.find(m => m.p === id && !m.me);
 function menuDos() {
-  const a = S.dm && F.amis.find(x => x.id === S.dm), g = S.dg != null && F.dos.find(d => d.id === S.dg);
-  const m = a ? `<button class="li" data-sx="msg:${esc(a.id)}">Envoyer un message</button><button class="li" data-sx="vu:${esc(a.id)}">Voir son historique</button>` + (S.page === "play" && !S.aopen ? "" : `<p>Ranger dans</p>${F.dos.map(d => `<button class="li ${a.d === d.id ? "on" : ""}" data-sx="mv:${esc(a.id)}:${d.id}" title="${esc(d.n)}"><span>${esc(d.n)}</span></button>`).join("")}<button class="li newf" data-sx="newf:${esc(a.id)}">Nouveau dossier</button>`)
+  if (S.gx != null) return "";
+  const a = S.dm && quiA(S.dm), g = S.dg != null && F.dos.find(d => d.id === S.dg);
+  const m = a ? lien(a) + (!a.id || S.page === "play" && !S.aopen ? "" : `<p>Ranger dans</p>${F.dos.map(d => `<button class="li ${a.d === d.id ? "on" : ""}" data-sx="mv:${esc(a.id)}:${d.id}" title="${esc(d.n)}"><span>${esc(d.n)}</span></button>`).join("")}<button class="li newf" data-sx="newf:${esc(a.id)}">Nouveau dossier</button>`)
     : g ? `<button class="li" data-sx="rn:${g.id}">Renommer</button><button class="li supd" data-sx="del:${g.id}">Supprimer</button>` : "";
   return m && `<div class="dveil" data-sx="dmc"></div><div class="pop dpop" style="top:${S.dmy || 60}px">${m}</div>`;
 }
@@ -1270,13 +1275,13 @@ function apercu() {
 function amisCol() {
   const ok = F && G.connected, open = S.aopen && ok;
   const hd = `<button class="amh" data-sx="aopen" aria-expanded="${!!open}" ${ok ? "" : "disabled"}><h2>Amis</h2><span class="acnt">${ok ? F.amis.filter(a => a.s < 5).length : ""}</span>${ok ? V : ""}</button>`;
-  return `<section class="amcol ${open ? S.deux ? "open court" : "open" : S.amin ? "tall" : ""} ${ok && (S.dm || S.dg != null) ? "up" : ""}">${carte()}<div class="amhd">${hd}</div>${open ? `<div class="amb">${corps()}</div>` : apercu()}${ok ? menuDos() : ""}</section>`;
+  return `<section class="amcol ${open ? S.deux ? "open court" : "open" : S.amin ? "tall" : ""} ${ok && S.gx == null && (S.dm || S.dg != null) ? "up" : ""}">${carte()}<div class="amhd">${hd}</div>${open ? `<div class="amb">${corps()}</div>` : apercu()}${ok ? menuDos() : ""}</section>`;
 }
 const panneau = () => `<div class="pop amis">${F && G.connected ? carte() + corps() + menuDos() : `<p class="vm">Ouvre League pour voir tes amis.</p>`}</div>`;
 // Sur l'accueil : le groupe au-dessus du bouton qui lance, avec les pseudos, seulement quand on n'est pas seul.
-const groupe = () => F && G.connected && F.gr.length ? `<div class="grp">${F.gr.map(m => `<button class="gm" data-sx="aopen" title="${esc(m.n)}" aria-label="${esc(m.n)}">${av(m.i)}<span>${esc(m.n)}</span></button>`).join("")}${peutInviter() ? `<button class="plus" data-sx="aopen" title="Inviter un ami" aria-label="Inviter un ami">${PL}</button>` : ""}</div>` : "";
+const groupe = () => F && G.connected && F.gr.length ? `<div class="grp">${F.gr.map(m => `<button class="gm" data-sx="aopen" data-key="g${esc(m.p)}" data-gp="${esc(m.p)}" title="${esc(m.n)}" aria-label="${esc(m.n)}">${av(m.i)}<span>${esc(m.n)}</span></button>`).join("")}${peutInviter() ? `<button class="plus" data-sx="aopen" title="Inviter un ami" aria-label="Inviter un ami">${PL}</button>` : ""}${S.gx != null && S.dm && quiA(S.dm) ? `<div class="pop dpop gpop" style="left:${S.gx}px">${lien(quiA(S.dm))}</div>` : ""}</div>` : "";
 
-const range = () => { S.dm = S.dg = S.del = S.rn = S.newFor = S.err = null; S.newd = false; S.newv = S.rnv = ""; };
+const range = () => { S.dm = S.dg = S.del = S.rn = S.newFor = S.err = S.gx = null; S.newd = false; S.newv = S.rnv = ""; };
 range();
 const nomDossier = (t, skip) => !t.trim() ? "Écris un nom pour ce dossier." : F.dos.some(d => d.id !== skip && norm(d.n) === norm(t.trim())) ? "Un dossier porte déjà ce nom." : "";
 // Entrée : un nom refusé reste à corriger. Clic ailleurs (`loin`) : l'ancien nom revient.
@@ -1345,6 +1350,7 @@ const AMIS = {
   async quit() { const g = F.gr; F.gr = []; draw(); if (!await fAct({ do: "quitter" })) { F.gr = g; draw(); } },
   async rec(v) { const r = F.rec.shift(); S.menu = null; draw(); if (r) await fAct({ do: +v ? "rejoindre" : "refuser", id: r.id }); if (+v) aller("play"); },
   async aj() { const n = fa.trim(); ajoutes.add(n); draw(); if (!await fAct({ do: "ajouter", n })) { ajoutes.delete(n); draw(); } },
+  async ajp(p) { const n = quiA(p)?.n; range(); ajoutes.add(p); draw(); if (await fAct({ do: "ajouter", p })) toast(`Demande envoyée à ${n}`); else { ajoutes.delete(p); draw(); } },
   fold(v) { const p = ls.get("plie") || {}; p[v] = !p[v]; ls.set("plie", p); draw(); },
   new() { range(); fa = ""; S.newd = true; draw(); $(".lis").scrollTop = 0; $("[data-new]").focus(); },
   newf(id) { AMIS.new(); S.newFor = id; },
@@ -1357,7 +1363,7 @@ const AMIS = {
   dm(id, b) { range(); S.dm = id; pose(b); },
   // Depuis une autre page : « Retour » y ramène.
   vu(id) {
-    const a = F.amis.find(x => x.id === id), page = S.page;
+    const a = quiA(id), page = S.page;
     if (!a) return AMIS.dmc();
     if (page === "hist") { S.menu = null; fa = ""; range(); } else aller("hist");
     if (chez && hist.account.puuid === a.p) return draw();
@@ -2002,7 +2008,7 @@ PAGES.set = () => {
       const v = cfg.volume, no = cfg.sound ? "" : "disabled";
       return `${o("sound", "Jouer les sons de League")}<div class="vol ${cfg.sound ? "" : "no"}"><span>Volume</span><b>${v ? v + " %" : "Coupé"}</b><input type="range" min="0" max="100" step="5" value="${v}" style="--v:${v / 100}" data-vol aria-label="Volume des sons" ${no}><button class="bt2" data-do="ecoute" ${v ? no : "disabled"}>Écouter</button></div>${cfg.sound && !cfg.hide_league ? `<div class="o dim"><span>Launcher affiché : c'est lui qui joue les sons de la partie trouvée, des bans et des choix.</span></div>` : ""}`;
     },
-    () => `${o("auto_update", "Installer les mises à jour automatiquement")}<div class="o"><span>${MAJ[G.update] || "Version " + esc(G.version)}</span><button class="bt2" data-do="maj">Chercher une mise à jour</button></div>${G.update ? `<div class="o dim"><span>Version ${esc(G.version)}</span></div>` : ""}`,
+    () => `${o("auto_update", "Installer les mises à jour automatiquement")}<div class="o"><span>${MAJ[G.update] || "Version " + esc(G.version)}</span><button class="bt2" data-do="maj">${G.update === "waiting" ? "Installer maintenant" : "Chercher une mise à jour"}</button></div>${G.update ? `<div class="o dim"><span>Version ${esc(G.version)}</span></div>` : ""}`,
   ];
   return {
     c: "set", k: teinteS(face1),
@@ -2114,10 +2120,12 @@ addEventListener("input", e => {
 });
 addEventListener("change", e => { if ("vol" in (e.target.dataset || {})) patchCfg([12, cfg.volume = +e.target.value]); });
 addEventListener("focusout", e => { if ("new" in (e.target.dataset || {})) return cree(1); if (e.target.dataset?.rn) renomme(+e.target.dataset.rn, e.target.value, 1); });
-// Clic droit sur un ami (liste, colonne réduite ou groupe) ou un dossier : le même menu.
+// Clic droit sur un ami, quelqu'un du groupe (liste, colonne réduite ou portraits de l'accueil) ou un dossier : le même menu.
 addEventListener("contextmenu", e => {
-  const l = e.target.closest?.(".amcol .am,.amis .am"), a = l && F?.amis.find(x => x.p === l.dataset.key);
-  if (a) { e.preventDefault(); AMIS.dm(a.id, l); }
+  const l = e.target.closest?.(".amcol .am,.amis .am"), a = l && F && (F.amis.find(x => x.p === l.dataset.key) || quiA(l.dataset.key));
+  if (a) { e.preventDefault(); AMIS.dm(a.id || a.p, l); }
+  const b = e.target.closest?.(".grp .gm"), p = b?.dataset.gp, m = b && F && (F.amis.find(x => x.p === p) || quiA(p));
+  if (m) { e.preventDefault(); range(); S.dm = m.id || m.p; S.gx = b.offsetLeft; draw(); }
 });
 addEventListener("contextmenu", e => { const b = e.target.closest?.(".lis .dhd.m")?.querySelector(".plusd"); if (b) { e.preventDefault(); b.click(); } });
 addEventListener("keydown", e => {

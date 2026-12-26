@@ -100,19 +100,20 @@ pub fn spawn(sh: Arc<Shared>) {
                     continue;
                 }
             };
-            // On n'interrompt jamais une file, une partie trouvée, une sélection ni une partie en cours.
+            // On n'interrompt pas une file, une partie trouvée, une sélection ni une partie en cours,
+            // sauf si on clique sur « Installer maintenant ».
             let busy = |sh: &Shared| {
                 matches!(
                     sh.lock().phase.as_str(),
                     "Matchmaking" | "ReadyCheck" | "ChampSelect" | "GameStart" | "InProgress" | "Reconnect"
                 )
             };
+            // Clics faits pendant la recherche : ils demandaient de chercher, pas d'installer.
+            while rx.try_recv().is_ok() {}
             if busy(&sh) {
                 sh.set_update("waiting");
             }
-            while busy(&sh) {
-                std::thread::sleep(Duration::from_secs(5));
-            }
+            hold(&rx, Duration::from_secs(5), || busy(&sh));
             sh.set_update("installing");
             sh.log(format!("Mise à jour vers la version {version}"));
             // La page est réveillée en <1 ms via Condvar : 400 ms suffisent largement pour afficher la bannière.
@@ -124,6 +125,16 @@ pub fn spawn(sh: Arc<Shared>) {
             }
         }
     });
+}
+
+/// Attend que ce ne soit plus occupé, ou un clic sur « Installer maintenant ».
+fn hold(rx: &mpsc::Receiver<bool>, every: Duration, busy: impl Fn() -> bool) {
+    while busy() {
+        // Fenêtre rouverte (`false`) : ce n'est pas une demande d'installer.
+        if rx.recv_timeout(every) == Ok(true) {
+            return;
+        }
+    }
 }
 
 /// Supprime les restes de la dernière mise à jour (ancienne version, téléchargement raté).
@@ -406,6 +417,20 @@ fn rsa_verify(modulus: &[u8], message: &[u8], signature: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installer_maintenant_sans_attendre_la_fin_de_partie() {
+        let (tx, rx) = mpsc::channel();
+        // Une fenêtre rouverte ne suffit pas, le bouton oui (sinon ce test ne finirait jamais).
+        tx.send(false).unwrap();
+        tx.send(true).unwrap();
+        hold(&rx, Duration::from_secs(60), || true);
+        assert!(rx.try_recv().is_err());
+        // Partie finie : installée seule.
+        let left = std::cell::Cell::new(3);
+        hold(&rx, Duration::from_millis(1), || left.replace(left.get() - 1) > 0);
+        assert_eq!(left.get(), -1);
+    }
     use serde_json::json;
 
     // Clé de test jetable (pas la vraie clé) et manifeste signé avec elle par openssl.

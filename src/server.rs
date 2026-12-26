@@ -694,7 +694,9 @@ fn handle(rq: &Req, out: &mut TcpStream, sh: &Shared, lcu: &Lcu) -> std::io::Res
 
         // ---- Actions communes ----
         ("POST", "/api/update") => {
-            sh.set_update("checking");
+            // Version déjà prête, qui attend la fin de la partie : le bouton est « Installer maintenant ».
+            let ready = sh.lock().update == "waiting";
+            sh.set_update(if ready { "installing" } else { "checking" });
             crate::update::check_now();
             send_204(out, rq)
         }

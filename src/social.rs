@@ -153,7 +153,15 @@ pub fn act(api: &dyn Api, sh: &Shared, v: &Value) -> Result<(), &'static str> {
             send("POST", &format!("{RECEIVED}/{}/decline", id()?), None)?;
         }
         "ajouter" => {
-            let (n, t) = v["n"].as_str().unwrap_or("").split_once('#').ok_or("Écris son nom complet, comme Nono#EUW")?;
+            // Quelqu'un de ton groupe : son nom complet est lu dans League.
+            let full = match v["p"].as_str() {
+                Some(p) => {
+                    let s = send("GET", &format!("/lol-summoner/v2/summoners/puuid/{}", safe(p).ok_or(UNKNOWN)?), None)?.unwrap_or_default();
+                    format!("{}#{}", text(&s, "gameName"), text(&s, "tagLine"))
+                }
+                None => text(v, "n").into(),
+            };
+            let (n, t) = full.split_once('#').ok_or("Écris son nom complet, comme Nono#EUW")?;
             let body = json!({ "gameName": n.trim(), "tagLine": t.trim(), "gameTag": t.trim() });
             send("POST", "/lol-chat/v2/friend-requests", Some(&body)).map_err(|_| "Personne à ce nom, ou demande déjà envoyée")?;
         }
@@ -243,6 +251,28 @@ mod tests {
         // Tout seul dans son salon : pas de groupe à montrer.
         let seul = compose(&friends, &groups, &json!({ "members": [{ "puuid": "MOI" }] }), &json!(null), "MOI", |_| Default::default());
         assert_eq!((&seul["gr"], &seul["chef"], &seul["rec"]), (&json!([]), &json!(true), &json!([])));
+    }
+
+    #[test]
+    fn ajouter_quelqu_un_du_groupe() {
+        struct Fake(std::cell::RefCell<Vec<Value>>);
+        impl Api for Fake {
+            fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Option<Value>, crate::lcu::ApiError> {
+                if method == "GET" {
+                    return Ok((path == "/lol-summoner/v2/summoners/puuid/P-1").then(|| json!({ "gameName": "Zoé", "tagLine": "EUW" })));
+                }
+                assert_eq!(path, "/lol-chat/v2/friend-requests");
+                self.0.borrow_mut().push(body.cloned().unwrap());
+                Ok(None)
+            }
+        }
+        let sh = Shared::new(std::env::temp_dir().join("afk-pick-test-inexistant.json"));
+        let api = Fake(Default::default());
+        act(&api, &sh, &json!({ "do": "ajouter", "p": "P-1" })).unwrap();
+        act(&api, &sh, &json!({ "do": "ajouter", "n": "Zoé#EUW" })).unwrap();
+        let zoe = json!({ "gameName": "Zoé", "tagLine": "EUW", "gameTag": "EUW" });
+        assert_eq!(*api.0.borrow(), [zoe.clone(), zoe]);
+        assert!(act(&api, &sh, &json!({ "do": "ajouter", "p": "../x" })).is_err());
     }
 
     #[test]
