@@ -28,6 +28,8 @@ const RETRY: Duration = Duration::from_secs(60);
 const TRIES: u32 = 2;
 /// League met une quinzaine de secondes à s'arrêter, le Riot Client quelques-unes à démarrer.
 const SWITCH_STEP: Duration = Duration::from_secs(40);
+/// Sa fenêtre n'est toujours pas là après ce temps : la demande s'est perdue, on la refait.
+const REOPEN: Duration = Duration::from_secs(6);
 /// Les réponses attendues sont minuscules.
 const MAX: usize = 1024 * 1024;
 
@@ -145,31 +147,34 @@ pub fn switch_account(quit_league: impl Fn()) -> Result<(), String> {
         std::thread::sleep(STEP);
     }
 
+    // League fermé, le Riot Client sans fenêtre s'arrête à moitié pour passer en arrière-plan : pendant deux
+    // secondes, une déconnexion ou une ouverture se perd. Sa fenêtre affichée, il reste là : on l'attend
+    // d'abord, et on ne finit qu'en voyant vraiment la page de connexion.
     let start = Instant::now();
-    let mut opened = false;
+    let mut opened: Option<Instant> = None;
     loop {
-        match RiotClient::open() {
-            Some(rc) if rc.signed_in() => {
-                if !rc.sign_out() {
-                    return Err("Le Riot Client a refusé la déconnexion".into());
-                }
-                break;
-            }
-            // Personne n'était connecté : la page de connexion est déjà là.
+        let rc = if window_open() { RiotClient::open() } else { None };
+        let signed_in = rc.as_ref().is_some_and(|rc| rc.signed_in());
+        match rc {
+            Some(rc) if signed_in => rc.sign_out(),
             Some(rc) if rc.asks_to_sign_in() => break,
+            // Sa fenêtre est là, il finit de charger.
             Some(_) => {}
-            None if !opened => {
+            None if opened.is_none_or(|t| t.elapsed() > REOPEN) => {
                 open_riot_client()?;
-                opened = true;
+                opened = Some(Instant::now());
             }
             None => {}
         }
         if start.elapsed() > SWITCH_STEP {
-            return Err("Le Riot Client ne répond pas".into());
+            return Err(if signed_in { "Le Riot Client a refusé la déconnexion" } else { "Le Riot Client ne répond pas" }.into());
         }
         std::thread::sleep(STEP);
     }
-    open_riot_client()?;
+    // Déjà ouverte derrière une autre fenêtre : on la ramène devant.
+    if opened.is_none() {
+        open_riot_client()?;
+    }
     set_step(turn, Step::SignIn);
     std::thread::spawn(move || watch(turn, false, false));
     Ok(())
@@ -183,6 +188,11 @@ fn open_riot_client() -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|_| "Impossible d'ouvrir le Riot Client".to_string())
+}
+
+/// La fenêtre du Riot Client est-elle ouverte ? (Son programme s'arrête quand on la ferme.)
+fn window_open() -> bool {
+    process_running("Riot Client.exe") || process_running("RiotClientUx.exe")
 }
 
 /// Vérifie que League s'ouvre vraiment, réessaie sinon, et tient à jour l'étape affichée.
@@ -235,7 +245,7 @@ fn watch(mine: u64, launched: bool, mut closing: bool) {
     }
     let opened = Instant::now();
     while opened.elapsed() < CLOSE_FOR && league_running() && !replaced() {
-        if (process_running("Riot Client.exe") || process_running("RiotClientUx.exe"))
+        if window_open()
             && let Some(rc) = RiotClient::open()
         {
             rc.close_window();
@@ -311,9 +321,9 @@ impl RiotClient {
         self.get(SESSION).is_some_and(|s| s["actionRequired"] == true)
     }
 
-    /// Le même appel que « Se déconnecter » dans le Riot Client.
-    fn sign_out(&self) -> bool {
-        self.send("DELETE", SESSION) || !self.signed_in()
+    /// Le même appel que « Se déconnecter » dans le Riot Client. À vérifier ensuite : il peut se perdre.
+    fn sign_out(&self) {
+        self.send("DELETE", SESSION);
     }
 
     /// Ferme la fenêtre du Riot Client, comme sa croix ; ses services restent là pour League.
